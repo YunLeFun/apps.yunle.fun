@@ -62,6 +62,7 @@ final class NativeGameCatalogStore: ObservableObject {
     private let service: NativeGameCatalogServing
     private let cacheURL: URL
     private var didAttemptLoad = false
+    private var lastOnlineLoadAt: Date?
     private let logger = Logger(subsystem: "fun.yunle.apps", category: "game-catalog")
 
     init(service: NativeGameCatalogServing = NativeGameCatalogService(), cacheURL: URL? = nil,
@@ -69,17 +70,39 @@ final class NativeGameCatalogStore: ObservableObject {
         self.service = service
         self.cacheURL = cacheURL ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(NativeGameHostEnvironment.previewOrigin == nil ? "Games/catalog-v1.json" : "Games/Preview18146/catalog-v1.json")
-        if let data = try? Data(contentsOf: self.cacheURL), let saved = try? NativeGameCatalog.decode(data) {
-            catalog = saved
+        let saved = (try? Data(contentsOf: self.cacheURL)).flatMap { try? NativeGameCatalog.decode($0) }
+        let bundled = bundledData.flatMap { try? NativeGameCatalog.decode($0) }
+        switch (saved, bundled) {
+        case let (.some(savedCatalog), .some(bundledCatalog)):
+            let savedDate = NativeGameCatalog.date(savedCatalog.generatedAt) ?? .distantPast
+            let bundledDate = NativeGameCatalog.date(bundledCatalog.generatedAt) ?? .distantPast
+            if bundledDate > savedDate {
+                catalog = bundledCatalog
+                source = .bundled
+            } else {
+                catalog = savedCatalog
+                source = .saved
+            }
+        case let (.some(savedCatalog), .none):
+            catalog = savedCatalog
             source = .saved
-        } else if let bundledData, let bundled = try? NativeGameCatalog.decode(bundledData) {
-            catalog = bundled
+        case let (.none, .some(bundledCatalog)):
+            catalog = bundledCatalog
             source = .bundled
+        case (.none, .none):
+            break
         }
     }
 
     var games: [NativeGame] { catalog?.games.filter(\.matchesFirstRelease) ?? [] }
     func game(id: String) -> NativeGame? { games.first { $0.gameId == id } }
+
+    func refreshIfNeeded(maxAge: TimeInterval = 300) async {
+        let isStale = lastOnlineLoadAt.map { Date().timeIntervalSince($0) >= maxAge } ?? true
+        if source != .online || isStale {
+            await load(force: true)
+        }
+    }
 
     func load(force: Bool = false) async {
         guard !isLoading, force || !didAttemptLoad else { return }
@@ -92,6 +115,7 @@ final class NativeGameCatalogStore: ObservableObject {
             try next.validate()
             catalog = next
             source = .online
+            lastOnlineLoadAt = Date()
             error = nil
             do {
                 let data = try JSONEncoder().encode(next)
@@ -107,6 +131,7 @@ final class NativeGameCatalogStore: ObservableObject {
         } catch let issue as URLError where issue.code == .cancelled {
             didAttemptLoad = false
         } catch {
+            didAttemptLoad = false
             self.error = (error as? LocalizedError)?.errorDescription ?? "游戏列表暂时无法更新，请稍后刷新。"
         }
     }

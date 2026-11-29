@@ -29,6 +29,7 @@ struct GamesView: View {
     var createRoom: ((String?) -> Void)? = nil
     @EnvironmentObject private var accounts: AccountStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.scenePhase) private var scenePhase
     @State private var query = ""
     @State private var filter = GameFilter.all
     @State private var joinSheet: JoinSheet?
@@ -37,25 +38,61 @@ struct GamesView: View {
     @State private var pendingCreation: UUID?
 
     private struct JoinSheet: Identifiable { let id = UUID(); let identity: UUID; var publicRooms = false }
-    private enum GameFilter: String, CaseIterable, Identifiable {
-        case all = "全部", solo = "单人", local = "同屏", online = "联机"
+    enum GameFilter: String, CaseIterable, Identifiable {
+        case all = "全部", solo = "单人", local = "同屏", online = "联机", board = "棋类", party = "派对", arcade = "街机"
         var id: Self { self }
+        var systemImage: String {
+            switch self {
+            case .all: return "square.grid.2x2"
+            case .solo: return "person"
+            case .local: return "person.2"
+            case .online: return "globe"
+            case .board: return "checkerboard.rectangle"
+            case .party: return "sparkles"
+            case .arcade: return "gamecontroller"
+            }
+        }
         func matches(_ game: NativeGame) -> Bool {
             switch self {
             case .all: return true
-            case .solo: return game.launchModes.contains { ["computer", "tutorial", "pve"].contains($0.id) }
-            case .local: return game.launchModes.contains { $0.id == "local" }
+            case .solo:
+                return game.launchModes.contains { ["computer", "tutorial", "pve"].contains($0.id) }
+                    || game.players?.min == 1
+            case .local:
+                return game.launchModes.contains { $0.id == "local" }
+                    && (game.players?.max ?? 1) > 1
+                    && !game.launchModes.contains { $0.id == "local" && ($0.title.contains("单人") || $0.title.contains("练习")) }
             case .online: return game.launchModes.contains { $0.id == "online" }
+            case .board: return game.type == "board"
+            case .party: return game.type == "party"
+            case .arcade: return game.type == "arcade"
             }
         }
     }
 
     private var isBrowsing: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filter == .all }
-    private var visibleGames: [NativeGame] {
+    private var gamesMatchingQuery: [NativeGame] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return store.games.filter { game in
-            filter.matches(game) && (term.isEmpty || ([game.name, game.description] + game.launchModes.map(\.title))
-                .contains { $0.localizedStandardContains(term) })
+            term.isEmpty || ([game.name, game.description, game.typeLabel ?? ""] + game.launchModes.map(\.title))
+                .contains { $0.localizedStandardContains(term) }
+        }
+    }
+    private var visibleGames: [NativeGame] {
+        gamesMatchingQuery.filter { filter.matches($0) }
+    }
+    private var filterOptions: [FilterChipOption<GameFilter>] {
+        let pool = gamesMatchingQuery
+        return GameFilter.allCases.compactMap { candidate in
+            let count = pool.filter { candidate.matches($0) }.count
+            guard candidate == .all || candidate == filter || count > 0 else { return nil }
+            return FilterChipOption(
+                id: candidate,
+                title: candidate.rawValue,
+                systemImage: candidate.systemImage,
+                count: count,
+                accessibilityID: "games.filter.\(candidate)"
+            )
         }
     }
     private var recentGames: [(NativeGameHistoryEntry, NativeGame, NativeGameMode)] {
@@ -68,6 +105,15 @@ struct GamesView: View {
     var body: some View {
         List {
             catalogNotice
+            if !store.games.isEmpty {
+                Section {
+                    FilterChipBar(options: filterOptions, selection: $filter, accessibilityIdentifierPrefix: "games.filter")
+                        .accessibilityIdentifier("games.filter")
+                }
+                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
             if isBrowsing {
                 runningSection
                 publicRoomsSection
@@ -91,17 +137,6 @@ struct GamesView: View {
                     .accessibilityIdentifier("games.join-room")
                     .disabled(accounts.isRestoring || accounts.isInitialRestorePending)
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Menu {
-                    Picker("玩法", selection: $filter) {
-                        ForEach(GameFilter.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                } label: {
-                    Label("玩法", systemImage: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                }
-                .accessibilityValue(filter.rawValue)
-                .accessibilityIdentifier("games.filter")
-            }
         }
         .sheet(item: $joinSheet, onDismiss: continueRequestedRoom) { sheet in
             if sheet.publicRooms {
@@ -120,6 +155,11 @@ struct GamesView: View {
         .task(id: accounts.identityGeneration) {
             history.activate(accountID: accounts.user?.id)
             await store.load()
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                Task { await store.refreshIfNeeded() }
+            }
         }
         .onChange(of: accounts.identityGeneration) { _ in
             pendingRoom = nil
@@ -258,18 +298,7 @@ struct GamesView: View {
 
     private func gameCard(_ game: NativeGame) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            if isBrowsing, let cover = GameCover(game.gameId) {
-                cover.header(for: game, showsArt: !dynamicTypeSize.isAccessibilitySize)
-            } else {
-                HStack(alignment: .top, spacing: 14) {
-                    gameIcon(game, size: 48)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(game.name).font(.headline)
-                        if let players = game.players { Label(players.label, systemImage: "person.2").font(.caption).foregroundStyle(.secondary) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
+            GameCardHeader(game: game, isBrowsing: isBrowsing, showsArt: !dynamicTypeSize.isAccessibilitySize)
             Text(game.description).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 180 : 112), alignment: .leading)], alignment: .leading, spacing: 10) {
                 ForEach(game.launchModes) { mode in
@@ -311,7 +340,7 @@ struct GamesView: View {
 
     private func gameSummary(_ game: NativeGame, subtitle: String, systemImage: String) -> some View {
         HStack(spacing: 12) {
-            gameIcon(game, size: 44)
+            GameArtworkIcon(game: game, size: 44)
             VStack(alignment: .leading, spacing: 4) {
                 Text(game.name).foregroundStyle(Color.primary)
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
@@ -320,16 +349,6 @@ struct GamesView: View {
             Image(systemName: systemImage).foregroundStyle(.secondary).accessibilityHidden(true)
         }
         .contentShape(Rectangle())
-    }
-
-    @ViewBuilder private func gameIcon(_ game: NativeGame, size: CGFloat) -> some View {
-        if game.iconURL == nil, let cover = GameCover(game.gameId) {
-            Image(cover.asset).resizable().scaledToFill().frame(width: size, height: size)
-                .background(cover.color).clipShape(RoundedRectangle(cornerRadius: size * 0.22))
-                .accessibilityHidden(true)
-        } else {
-            ApplicationIcon(application: game.iconApplication, size: size)
-        }
     }
 
     private func continueRequestedRoom() {
@@ -369,46 +388,6 @@ struct GameInteractionSettingsView: View {
         }
         .navigationTitle("游戏交互设置")
         .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private enum GameCover: String {
-    case gomoku, flight = "flight-chess", star = "paper-star"
-
-    init?(_ gameID: String) { self.init(rawValue: gameID) }
-    var asset: String {
-        switch self {
-        case .gomoku: return "GameCoverGomoku"
-        case .flight: return "GameCoverFlight"
-        case .star: return "GameCoverPaperStar"
-        }
-    }
-    var color: Color {
-        switch self {
-        case .gomoku: return Color(red: 0.12, green: 0.26, blue: 0.24)
-        case .flight: return Color(red: 0.10, green: 0.31, blue: 0.40)
-        case .star: return Color(red: 0.18, green: 0.17, blue: 0.34)
-        }
-    }
-
-    func header(for game: NativeGame, showsArt: Bool) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(game.name).font(.title3.bold())
-                if let players = game.players { Label(players.label, systemImage: "person.2").font(.subheadline) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(14)
-            .layoutPriority(1)
-            Spacer(minLength: 0)
-            if showsArt {
-                Image(asset).resizable().scaledToFit().frame(maxWidth: 136)
-                    .accessibilityHidden(true)
-            }
-        }
-        .foregroundStyle(.white)
-        .background(LinearGradient(colors: [color, color, color.opacity(0.88)], startPoint: .leading, endPoint: .trailing))
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 

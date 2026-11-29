@@ -5,7 +5,8 @@ struct NativeRoomCreationDraft: Codable, Equatable {
     var isPublic = false
 
     static let rulesets = ["gomoku": "freestyle-15", "stone-chess": "erdingyi-4", "animal-chess": "classic-7x9",
-                           "dark-animal-chess": "basic-4x4", "flight-chess": "classic-4", "ganyandyan": "classic-wild", "snake": "arena-24-v1"]
+                           "dark-animal-chess": "basic-4x4", "flight-chess": "classic-4", "ganyandyan": "classic-wild",
+                           "storm-cloud": "cloud-4", "snake": "arena-24-v1"]
     func payload() throws -> Data {
         var fields: [String: Any] = ["roomCapacity": 4, "visibility": isPublic ? "public" : "private"]
         if let gameID {

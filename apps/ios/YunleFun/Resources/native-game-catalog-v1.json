@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "9a958c92b8a560fdad6cdbb95d950cd722db0b76a391803a6f68212968915a5d",
-  "generatedAt": "2026-11-29T08:35:37.090Z",
+  "catalogVersion": "02609c571c383c44d898eb07fe2590f305e133ba0179a9154f06c87e934dcb39",
+  "generatedAt": "2026-11-29T15:20:58.547Z",
   "games": [
     {
       "gameId": "gomoku",
@@ -10,6 +10,8 @@
       "description": "十五路自由规则，可挑战电脑、同屏轮流或邀请朋友联机。无需登录也能单人开局。",
       "fallbackURL": "https://play.yunle.fun/games/gomoku",
       "iconURL": null,
+      "emoji": "⚫",
+      "accent": "sky",
       "type": "board",
       "lifecycle": "playable",
       "players": {
@@ -46,7 +48,121 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/gomoku-v1.json",
-      "resourceVersion": "b8480ab20777ebe2f79a935331a2f2a4f20e8e207c019bf4e1d2d2bc6d07b6fa"
+      "resourceVersion": "6dd5a1867586f66442ede16bb60bd7b8d7bb86f218976d2a87b1723f9c620024"
+    },
+    {
+      "gameId": "stone-chess",
+      "appId": "stone-chess",
+      "name": "石子棋",
+      "description": "四格二顶一，每人四子。移动、围堵、吃子，几步之间就会起风云。",
+      "fallbackURL": "https://play.yunle.fun/games/stone-chess",
+      "iconURL": null,
+      "emoji": "🪨",
+      "accent": "sky",
+      "type": "board",
+      "lifecycle": "beta",
+      "players": {
+        "min": 2,
+        "max": 2
+      },
+      "launchModes": [
+        {
+          "id": "local",
+          "title": "同屏双人",
+          "requiresLogin": false,
+          "requiresNetwork": false,
+          "launchURL": "https://play.yunle.fun/games/stone-chess/local",
+          "orientation": "system",
+          "available": true
+        },
+        {
+          "id": "online",
+          "title": "邀请联机",
+          "requiresLogin": true,
+          "requiresNetwork": true,
+          "launchURL": "https://play.yunle.fun/games/stone-chess/online",
+          "orientation": "system",
+          "available": true
+        }
+      ],
+      "resourceManifestURL": "https://play.yunle.fun/native/resources/stone-chess-v1.json",
+      "resourceVersion": "62336613bc4f3fc831408ce15427bb26dbd421a375b4f227e8eba66ba21b62ba"
+    },
+    {
+      "gameId": "animal-chess",
+      "appId": "animal-chess",
+      "name": "斗兽棋",
+      "description": "七乘九经典棋盘，八兽相克、鼠游狮虎跃。同屏轮流，也可邀请朋友联机。",
+      "fallbackURL": "https://play.yunle.fun/games/animal-chess",
+      "iconURL": null,
+      "emoji": "🦁",
+      "accent": "sunset",
+      "type": "board",
+      "lifecycle": "beta",
+      "players": {
+        "min": 2,
+        "max": 2
+      },
+      "launchModes": [
+        {
+          "id": "local",
+          "title": "同屏双人",
+          "requiresLogin": false,
+          "requiresNetwork": false,
+          "launchURL": "https://play.yunle.fun/games/animal-chess/local",
+          "orientation": "system",
+          "available": true
+        },
+        {
+          "id": "online",
+          "title": "邀请联机",
+          "requiresLogin": true,
+          "requiresNetwork": true,
+          "launchURL": "https://play.yunle.fun/games/animal-chess/online",
+          "orientation": "system",
+          "available": true
+        }
+      ],
+      "resourceManifestURL": "https://play.yunle.fun/native/resources/animal-chess-v1.json",
+      "resourceVersion": "c164e4a397e1702088ac9700a38216d961452bc42d105babfa7af80e6ab9a1cd"
+    },
+    {
+      "gameId": "dark-animal-chess",
+      "appId": "dark-animal-chess",
+      "name": "暗兽棋",
+      "description": "四乘四翻棋对弈，首翻定阵营。暗棋先翻再走，八兽等级相克，短局也有反转。",
+      "fallbackURL": "https://play.yunle.fun/games/dark-animal-chess",
+      "iconURL": null,
+      "emoji": "🐾",
+      "accent": "sunset",
+      "type": "board",
+      "lifecycle": "beta",
+      "players": {
+        "min": 2,
+        "max": 2
+      },
+      "launchModes": [
+        {
+          "id": "local",
+          "title": "同屏双人",
+          "requiresLogin": false,
+          "requiresNetwork": false,
+          "launchURL": "https://play.yunle.fun/games/dark-animal-chess/local",
+          "orientation": "system",
+          "available": true
+        },
+        {
+          "id": "online",
+          "title": "邀请联机",
+          "requiresLogin": true,
+          "requiresNetwork": true,
+          "launchURL": "https://play.yunle.fun/games/dark-animal-chess/online",
+          "orientation": "system",
+          "available": true
+        }
+      ],
+      "resourceManifestURL": "https://play.yunle.fun/native/resources/dark-animal-chess-v1.json",
+      "resourceVersion": "d0604de22119e052fd65bb716e538ad1f8f88a65dbfbb6e6c47766f23c13ae01"
     },
     {
       "gameId": "flight-chess",
@@ -55,6 +171,8 @@
       "description": "掷骰起飞、跳跃撞机，可单人挑战三个机器人，也支持好友邀请联机。",
       "fallbackURL": "https://play.yunle.fun/games/flight-chess",
       "iconURL": null,
+      "emoji": "✈️",
+      "accent": "sky",
       "type": "board",
       "lifecycle": "beta",
       "players": {
@@ -73,7 +191,36 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/flight-chess-v1.json",
-      "resourceVersion": "3a4b9723810a8cc50c8791699b8533198efa58ba2da9eeea792c8a579075d1ce"
+      "resourceVersion": "b5605699eb6a29f17c30a97dbfef4272d617e9c484ca23855a21e1c6bf0a6695"
+    },
+    {
+      "gameId": "ganyandyan",
+      "appId": "ganyandyan",
+      "name": "干瞪眼",
+      "description": "只能刚好大一，接不上就干瞪眼。支持 2–4 名好友邀请联机，手牌仅自己可见。",
+      "fallbackURL": "https://play.yunle.fun/games/ganyandyan",
+      "iconURL": null,
+      "emoji": "🃏",
+      "accent": "sunset",
+      "type": "party",
+      "lifecycle": "beta",
+      "players": {
+        "min": 2,
+        "max": 4
+      },
+      "launchModes": [
+        {
+          "id": "online",
+          "title": "邀请联机",
+          "requiresLogin": true,
+          "requiresNetwork": true,
+          "launchURL": "https://play.yunle.fun/games/ganyandyan/online",
+          "orientation": "system",
+          "available": true
+        }
+      ],
+      "resourceManifestURL": "https://play.yunle.fun/native/resources/ganyandyan-v1.json",
+      "resourceVersion": "004c0d1b204fd140fd2689d4c914f850390376765e2209ed72b37848b1d9f2a0"
     },
     {
       "gameId": "storm-cloud",
@@ -82,6 +229,8 @@
       "description": "4–8 人云乐坊阵营推理。晴云派要点亮三朵晴云台，乌云派暗中捣乱并伺机终局反杀。",
       "fallbackURL": "https://play.yunle.fun/games/storm-cloud",
       "iconURL": null,
+      "emoji": "☁️",
+      "accent": "sky",
       "type": "party",
       "lifecycle": "beta",
       "players": {
@@ -100,7 +249,45 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/storm-cloud-v1.json",
-      "resourceVersion": "3257ed603ebe8edaf2e8f1467b344796fc79ab9b78c1a1b13a1d7f99ef426502"
+      "resourceVersion": "004c0d1b204fd140fd2689d4c914f850390376765e2209ed72b37848b1d9f2a0"
+    },
+    {
+      "gameId": "snake",
+      "appId": "snake",
+      "name": "联机贪吃蛇",
+      "description": "24×24 蛇阵生存战，可单人挑战三条街机蛇，也支持好友邀请联机。",
+      "fallbackURL": "https://play.yunle.fun/games/snake",
+      "iconURL": null,
+      "emoji": "🐍",
+      "accent": "sky",
+      "type": "party",
+      "lifecycle": "beta",
+      "players": {
+        "min": 1,
+        "max": 4
+      },
+      "launchModes": [
+        {
+          "id": "local",
+          "title": "单人街机",
+          "requiresLogin": false,
+          "requiresNetwork": false,
+          "launchURL": "https://play.yunle.fun/games/snake/local",
+          "orientation": "system",
+          "available": true
+        },
+        {
+          "id": "online",
+          "title": "邀请联机",
+          "requiresLogin": true,
+          "requiresNetwork": true,
+          "launchURL": "https://play.yunle.fun/games/snake/online",
+          "orientation": "system",
+          "available": true
+        }
+      ],
+      "resourceManifestURL": "https://play.yunle.fun/native/resources/snake-v1.json",
+      "resourceVersion": "ee6ec04a854305773bd84f9a415b3f5f8ecf38ec0f2ac740158f7247361f36e9"
     },
     {
       "gameId": "paper-star",
@@ -109,6 +296,7 @@
       "description": "持续滑翔、转向加速与反弹射击；既可在星域竞技，也可与 1–4 名队员合作挑战五阶段 NPC 与黑洞 Boss。",
       "fallbackURL": "https://play.yunle.fun/games/paper-star",
       "iconURL": "https://assets.play.yunle.fun/games/paper-star/runtime/v2/icon.png",
+      "accent": "sky",
       "type": "arcade",
       "lifecycle": "beta",
       "players": {
@@ -155,7 +343,36 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/paper-star-v1.json",
-      "resourceVersion": "6b7de6f5d981196ca1395c424d2ce6e2ce7dde7f951c1c92e95816390367f8c6"
+      "resourceVersion": "99edafa3b5a31a784fdd6225ac1cec72701af2d55b38b6a0c3573fe0bc7c4ddb"
+    },
+    {
+      "gameId": "pachinko",
+      "appId": "pachinko",
+      "name": "云乐弹珠",
+      "description": "投入云币、下拉机械拉杆，挑战 2–5 个随机幸运口；低倍多口、高倍少口，命中后按倍率吐币。",
+      "fallbackURL": "https://play.yunle.fun/games/pachinko",
+      "iconURL": "https://play.yunle.fun/games/pachinko/icon-512.png",
+      "emoji": "🔴",
+      "accent": "sunset",
+      "type": "arcade",
+      "lifecycle": "playable",
+      "players": {
+        "min": 1,
+        "max": 1
+      },
+      "launchModes": [
+        {
+          "id": "local",
+          "title": "投币开玩",
+          "requiresLogin": false,
+          "requiresNetwork": false,
+          "launchURL": "https://play.yunle.fun/games/pachinko/local",
+          "orientation": "portrait",
+          "available": true
+        }
+      ],
+      "resourceManifestURL": "https://play.yunle.fun/native/resources/pachinko-v1.json",
+      "resourceVersion": "82b6746e0ea93e6b73733845a154cbf8b7de727b2fc86e5a064dc21c9223c2fd"
     },
     {
       "gameId": "watermelon",
@@ -164,6 +381,8 @@
       "description": "拖动瞄准、松手落果，相同水果碰撞合成更大果实；用 Q 弹物理手感一路冲向大西瓜。",
       "fallbackURL": "https://play.yunle.fun/games/watermelon",
       "iconURL": null,
+      "emoji": "🍉",
+      "accent": "sunset",
       "type": "arcade",
       "lifecycle": "playable",
       "players": {
@@ -182,7 +401,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/watermelon-v1.json",
-      "resourceVersion": "eebcea04ab1265e31d993fd0efa13c11bf54bc0e763b516999bdd540fe46eb32"
+      "resourceVersion": "b7fa2286aaf1a4c019ce7d1065bbfec772efe82305d6ea74b62414f17c529f3a"
     }
   ]
 }

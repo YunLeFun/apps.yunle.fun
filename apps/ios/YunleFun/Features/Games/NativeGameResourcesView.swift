@@ -25,7 +25,7 @@ struct NativeGameResourcesView: View {
             Form {
                 Section {
                     HStack(spacing: 14) {
-                        ApplicationIcon(application: selection.game.iconApplication, size: 52)
+                        GameArtworkIcon(game: selection.game, size: 52)
                         Text(selection.game.name).font(.headline)
                     }
                     if let entry {

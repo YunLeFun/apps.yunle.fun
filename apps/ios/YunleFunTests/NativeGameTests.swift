@@ -108,7 +108,13 @@ final class NativeGameTests: XCTestCase {
 
         let bundledURL = try XCTUnwrap(Bundle.main.url(forResource: "native-game-catalog-v1", withExtension: "json"))
         let bundledCatalog = try NativeGameCatalog.decode(Data(contentsOf: bundledURL))
-        XCTAssertTrue(bundledCatalog.games.contains(where: { $0.gameId == "watermelon" }))
+        XCTAssertEqual(bundledCatalog.games.map(\.gameId), [
+            "gomoku", "stone-chess", "animal-chess", "dark-animal-chess",
+            "flight-chess", "ganyandyan", "storm-cloud", "snake",
+            "paper-star", "pachinko", "watermelon",
+        ])
+        XCTAssertEqual(bundledCatalog.games.first(where: { $0.gameId == "watermelon" })?.displayEmoji, "🍉")
+        XCTAssertEqual(bundledCatalog.games.first(where: { $0.gameId == "pachinko" })?.iconURL, "https://play.yunle.fun/games/pachinko/icon-512.png")
     }
 
     func testCatalogCannotRepurposeAnotherMarketIdentityOrResourceManifest() throws {
@@ -278,6 +284,89 @@ final class NativeGameTests: XCTestCase {
         do { _ = try await html.catalog(); XCTFail("HTML fallback cannot become a game catalog") } catch { }
     }
 
+    @MainActor
+    func testNewerBundledCatalogOverridesStaleSavedCacheAndFailedLoadRetries() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let cache = directory.appendingPathComponent("catalog.json")
+        let olderSaved = try catalogData(generatedAt: "2026-11-19T00:00:00.000Z")
+        try olderSaved.write(to: cache, options: .atomic)
+        var watermelon = gameFields()
+        watermelon["gameId"] = "watermelon"
+        watermelon["appId"] = "watermelon"
+        watermelon["name"] = "合成大西瓜"
+        watermelon["launchModes"] = [[
+            "id": "local", "title": "开始合成", "requiresLogin": false, "requiresNetwork": false,
+            "launchURL": "https://play.yunle.fun/games/watermelon", "available": true,
+        ]]
+        let newerBundled = try catalogData(games: [gameFields(), watermelon], generatedAt: "2026-11-29T12:00:00.000Z")
+        let networkCatalog = try NativeGameCatalog.decode(newerBundled)
+        let stub = SequenceCatalogStub(outcomes: [.failure(NativeGameError.http(503)), .success(networkCatalog)])
+        let store = NativeGameCatalogStore(service: stub, cacheURL: cache, bundledData: newerBundled)
+        XCTAssertEqual(store.source, .bundled)
+        XCTAssertEqual(store.games.map(\.gameId), ["gomoku", "watermelon"])
+        await store.load()
+        XCTAssertNotNil(store.error)
+        XCTAssertEqual(store.source, .bundled)
+        await store.load()
+        XCTAssertNil(store.error)
+        XCTAssertEqual(store.source, .online)
+    }
+
+    func testGameFiltersAndMetadataValidation() throws {
+        let bundledURL = try XCTUnwrap(Bundle.main.url(forResource: "native-game-catalog-v1", withExtension: "json"))
+        let catalog = try NativeGameCatalog.decode(Data(contentsOf: bundledURL))
+        let watermelon = try XCTUnwrap(catalog.games.first(where: { $0.gameId == "watermelon" }))
+        let pachinko = try XCTUnwrap(catalog.games.first(where: { $0.gameId == "pachinko" }))
+        let snake = try XCTUnwrap(catalog.games.first(where: { $0.gameId == "snake" }))
+        let stone = try XCTUnwrap(catalog.games.first(where: { $0.gameId == "stone-chess" }))
+        let gomoku = try XCTUnwrap(catalog.games.first(where: { $0.gameId == "gomoku" }))
+        let storm = try XCTUnwrap(catalog.games.first(where: { $0.gameId == "storm-cloud" }))
+
+        XCTAssertTrue(GamesView.GameFilter.solo.matches(watermelon))
+        XCTAssertTrue(GamesView.GameFilter.arcade.matches(watermelon))
+        XCTAssertFalse(GamesView.GameFilter.local.matches(watermelon))
+
+        XCTAssertTrue(GamesView.GameFilter.solo.matches(pachinko))
+        XCTAssertTrue(GamesView.GameFilter.arcade.matches(pachinko))
+        XCTAssertFalse(GamesView.GameFilter.local.matches(pachinko))
+
+        XCTAssertTrue(GamesView.GameFilter.solo.matches(snake))
+        XCTAssertTrue(GamesView.GameFilter.online.matches(snake))
+        XCTAssertTrue(GamesView.GameFilter.party.matches(snake))
+        XCTAssertFalse(GamesView.GameFilter.local.matches(snake))
+
+        XCTAssertFalse(GamesView.GameFilter.solo.matches(stone))
+        XCTAssertTrue(GamesView.GameFilter.local.matches(stone))
+        XCTAssertTrue(GamesView.GameFilter.online.matches(stone))
+        XCTAssertTrue(GamesView.GameFilter.board.matches(stone))
+
+        XCTAssertTrue(GamesView.GameFilter.solo.matches(gomoku))
+        XCTAssertTrue(GamesView.GameFilter.local.matches(gomoku))
+        XCTAssertTrue(GamesView.GameFilter.online.matches(gomoku))
+        XCTAssertTrue(GamesView.GameFilter.board.matches(gomoku))
+
+        XCTAssertTrue(GamesView.GameFilter.online.matches(storm))
+        XCTAssertTrue(GamesView.GameFilter.party.matches(storm))
+        XCTAssertFalse(GamesView.GameFilter.solo.matches(storm))
+
+        var custom = gameFields()
+        custom["emoji"] = "🎯"
+        custom["accent"] = "sunset"
+        let decoded = try XCTUnwrap(NativeGameCatalog.decode(catalogData(games: [custom])).games.first)
+        XCTAssertEqual(decoded.iconApplication.emoji, "🎯")
+        XCTAssertEqual(decoded.accent, "sunset")
+
+        var invalidAccent = custom
+        invalidAccent["accent"] = "neon"
+        XCTAssertThrowsError(try NativeGameCatalog.decode(catalogData(games: [invalidAccent])))
+
+        var invalidEmoji = custom
+        invalidEmoji["emoji"] = ""
+        XCTAssertThrowsError(try NativeGameCatalog.decode(catalogData(games: [invalidEmoji])))
+    }
+
     private func gameFields() -> [String: Any] {
         ["gameId": "gomoku", "appId": "gomoku", "name": "五子棋", "description": "测试规则与启动入口",
          "lifecycle": "playable", "players": ["min": 1, "max": 2], "type": "board", "launchModes": [
@@ -288,13 +377,22 @@ final class NativeGameTests: XCTestCase {
          ]]
     }
 
-    private func catalogData(schema: Int = 1, games: [[String: Any]]? = nil) throws -> Data {
+    private func catalogData(schema: Int = 1, games: [[String: Any]]? = nil, generatedAt: String = "2026-10-28T09:00:00.000Z") throws -> Data {
         try JSONSerialization.data(withJSONObject: ["schemaVersion": schema, "catalogVersion": "test-v1",
-                                                    "generatedAt": "2026-10-28T09:00:00.000Z", "games": games ?? [gameFields()]])
+                                                    "generatedAt": generatedAt, "games": games ?? [gameFields()]])
     }
 }
 
 private struct GameCatalogStub: NativeGameCatalogServing {
     let result: Result<NativeGameCatalog, Error>
     func catalog() async throws -> NativeGameCatalog { try result.get() }
+}
+
+private final class SequenceCatalogStub: NativeGameCatalogServing, @unchecked Sendable {
+    private var outcomes: [Result<NativeGameCatalog, Error>]
+    init(outcomes: [Result<NativeGameCatalog, Error>]) { self.outcomes = outcomes }
+    func catalog() async throws -> NativeGameCatalog {
+        let next = outcomes.removeFirst()
+        return try next.get()
+    }
 }

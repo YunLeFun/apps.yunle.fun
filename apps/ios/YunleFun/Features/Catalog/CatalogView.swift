@@ -19,8 +19,27 @@ struct CatalogView: View {
         query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && category == "全部"
     }
 
+    private var applicationsMatchingQuery: [CloudApplication] {
+        catalog.applications.filter { $0.matches(query) }
+    }
+
     private var filtered: [CloudApplication] {
-        catalog.applications.filter { (category == "全部" || $0.browseCategory == category) && $0.matches(query) }
+        applicationsMatchingQuery.filter { category == "全部" || $0.browseCategory == category }
+    }
+
+    private var categoryOptions: [FilterChipOption<String>] {
+        let pool = applicationsMatchingQuery
+        return catalog.categories.compactMap { name in
+            let count = name == "全部" ? pool.count : pool.filter { $0.browseCategory == name }.count
+            guard name == "全部" || name == category || count > 0 else { return nil }
+            return FilterChipOption(
+                id: name,
+                title: name,
+                systemImage: name == "全部" ? "square.grid.2x2" : nil,
+                count: count,
+                accessibilityID: "catalog.filter.\(name)"
+            )
+        }
     }
 
     var body: some View {
@@ -50,22 +69,20 @@ struct CatalogView: View {
                 Button { showScanner = true } label: { Label("扫描工坊二维码", systemImage: "qrcode.viewfinder") }
                     .accessibilityIdentifier("catalog.scan")
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Menu {
-                    Picker("分类", selection: $category) {
-                        ForEach(catalog.categories, id: \.self) { Text($0).tag($0) }
-                    }
-                } label: {
-                    // A filled glyph tells people a filter is hiding part of the catalog.
-                    Label("分类", systemImage: category == "全部" ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
-                }
-                .accessibilityValue(category)
-            }
         }
     }
 
     private var content: some View {
         List {
+            if !catalog.applications.isEmpty {
+                Section {
+                    FilterChipBar(options: categoryOptions, selection: $category, accessibilityIdentifierPrefix: "catalog.filter")
+                        .accessibilityIdentifier("catalog.filter")
+                }
+                .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
             if isBrowsing {
                 Section {
                     shortcut("AI 找应用", systemImage: "sparkles", entry: .assistant) { AssistantView() }

@@ -53,15 +53,53 @@ struct NativeGame: Codable, Identifiable, Hashable {
     let resourceManifestURL: String?
     let players: Players?
     let type: String?
+    var emoji: String? = nil
+    var accent: String? = nil
     var fallbackURL: String? = nil
     var resourceVersion: String? = nil
+
+    private static let fallbackEmojis: [String: String] = [
+        "gomoku": "⚫",
+        "stone-chess": "🪨",
+        "animal-chess": "🦁",
+        "dark-animal-chess": "🐾",
+        "flight-chess": "✈️",
+        "ganyandyan": "🃏",
+        "storm-cloud": "☁️",
+        "snake": "🐍",
+        "paper-star": "✈️",
+        "pachinko": "🔴",
+        "watermelon": "🍉",
+    ]
 
     var id: String { gameId }
     var isPlayable: Bool { ["playable", "beta"].contains(lifecycle) }
     var availableModes: [NativeGameMode] { isPlayable ? launchModes.filter(\.available) : [] }
     var matchesFirstRelease: Bool { Self.validIdentifier(gameId) && appId == gameId }
+    var displayEmoji: String {
+        if let emoji = emoji?.trimmingCharacters(in: .whitespacesAndNewlines), !emoji.isEmpty {
+            return emoji
+        }
+        if let known = Self.fallbackEmojis[gameId] {
+            return known
+        }
+        switch type {
+        case "board": return "♟️"
+        case "party": return "🎉"
+        case "arcade": return "🕹️"
+        default: return "🎮"
+        }
+    }
+    var typeLabel: String? {
+        switch type {
+        case "board": return "棋类"
+        case "party": return "派对"
+        case "arcade": return "街机"
+        default: return nil
+        }
+    }
     var iconApplication: CloudApplication {
-        CloudApplication(id: appId, name: name, logo: iconURL, category: "游戏")
+        CloudApplication(id: appId, name: name, logo: iconURL, emoji: displayEmoji, category: "游戏")
     }
 
     func mode(id: String) -> NativeGameMode? { launchModes.first { $0.id == id } }
@@ -83,6 +121,17 @@ struct NativeGame: Codable, Identifiable, Hashable {
         }
         if let iconURL {
             guard let url = URL(string: iconURL), Self.publicHTTPS(url) else { throw NativeGameError.invalidCatalog }
+        }
+        if let emoji {
+            let trimmed = emoji.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed.utf8.count <= 16,
+                  trimmed.rangeOfCharacter(from: .newlines) == nil,
+                  !trimmed.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) else {
+                throw NativeGameError.invalidCatalog
+            }
+        }
+        if let accent {
+            guard ["sky", "sunset"].contains(accent) else { throw NativeGameError.invalidCatalog }
         }
         if let manifest = resourceManifestURL {
             guard let url = URL(string: manifest), Self.publicHTTPS(url),

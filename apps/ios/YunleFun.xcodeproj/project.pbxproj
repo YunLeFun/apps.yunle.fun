@@ -272,12 +272,14 @@
 		D8CB17B8E3CC04DBF7E93536 /* ApplicationCacheAutomaticUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67734F7A82BF89CCF204CDB8 /* ApplicationCacheAutomaticUpdateTests.swift */; };
 		DA2672907935E271C58C1246 /* DiagnosticUploadStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 838F22A64C2B019D2A43DD41 /* DiagnosticUploadStoreTests.swift */; };
 		DA492F7F1D211251BF37ACEE /* SupportBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01311601B8DBE8DEEE84ADD2 /* SupportBrowserView.swift */; };
+		DA98E3D65D562199188D9590 /* GameArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6927C9A9D32EDF41CC95AEBD /* GameArtwork.swift */; };
 		DAE782629EF66C9AC921F161 /* ApplicationIconTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41BED686047B5CD8FB88FBC4 /* ApplicationIconTests.swift */; };
 		DAEBCD07889FBD108AE3A9D2 /* AccountInitialRestoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C51E41F139CDC1277FA6094 /* AccountInitialRestoreTests.swift */; };
 		DB3A4170E6DFBB2464E74DF8 /* NativePublicRoomTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DFA6CF97823B2438DD83624 /* NativePublicRoomTests.swift */; };
 		DDA67E24DC024383D33B1E41 /* WeChatAuthorizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E9AC71E8D81BC27E32E42FB /* WeChatAuthorizationTests.swift */; };
 		DE1881121F42276DB02DC59B /* HomeLibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 597E70F3FA8FB89CD3D35EFB /* HomeLibraryTests.swift */; };
 		DE606CD50A7CB90BDF527B71 /* CatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B795359C3562F4F6C3DE7B87 /* CatalogView.swift */; };
+		DEDDF2467C0EF61BE8EC9C07 /* FilterChipBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5C0E50DA471BE84471D9E2 /* FilterChipBar.swift */; };
 		DF4AC86744990D73FE5FB317 /* Products.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 61A353AB1764009D8EE3CD56 /* Products.storekit */; };
 		DF69D953E666002E7EB0F05D /* NativeGameRuntimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B36E7FEA7AF38DB760F584C /* NativeGameRuntimeTests.swift */; };
 		E067005EF5C5E53C5FDCC18B /* ApplicationCacheDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA8E6A4FB2F8992204C1F9DB /* ApplicationCacheDownloader.swift */; };
@@ -506,6 +508,7 @@
 		67734F7A82BF89CCF204CDB8 /* ApplicationCacheAutomaticUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCacheAutomaticUpdateTests.swift; sourceTree = "<group>"; };
 		689DAEF73DD6293F5CEF194C /* FeedbackChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackChannel.swift; sourceTree = "<group>"; };
 		68A0E51542E203BB9145187F /* DiscoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoveryView.swift; sourceTree = "<group>"; };
+		6927C9A9D32EDF41CC95AEBD /* GameArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameArtwork.swift; sourceTree = "<group>"; };
 		692B0B5A46452EC83A8192FE /* AssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantView.swift; sourceTree = "<group>"; };
 		6A3AB4A80B4BD642F4ECF189 /* HomeSyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeSyncSettingsView.swift; sourceTree = "<group>"; };
 		6B4852DB61BBB9719B249882 /* ManagedAccountLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManagedAccountLiveTests.swift; sourceTree = "<group>"; };
@@ -586,6 +589,7 @@
 		ABA6045E4BCB5121375F4190 /* CaptchaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptchaView.swift; sourceTree = "<group>"; };
 		ABDFCD812CABADCC882733A5 /* NativeGameRoomStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGameRoomStore.swift; sourceTree = "<group>"; };
 		AC6883DE98E7C209F7EC8513 /* ApplicationCacheUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCacheUITests.swift; sourceTree = "<group>"; };
+		AD5C0E50DA471BE84471D9E2 /* FilterChipBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterChipBar.swift; sourceTree = "<group>"; };
 		AD6E0B9CC64DCA548A613609 /* NativeGame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGame.swift; sourceTree = "<group>"; };
 		AD804D62654B41804A44BBB0 /* FeedbackShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackShareViewController.swift; sourceTree = "<group>"; };
 		AE2E41DF2D5702E2D2F13493 /* Diagnostic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostic.swift; sourceTree = "<group>"; };
@@ -1051,6 +1055,7 @@
 		98C42DD9D880CA77D8DAAB1D /* Games */ = {
 			isa = PBXGroup;
 			children = (
+				6927C9A9D32EDF41CC95AEBD /* GameArtwork.swift */,
 				222F49174154E525E67FBD58 /* GamesView.swift */,
 				D81CB195503D86B90D25F256 /* NativeGameLoginCoordinator.swift */,
 				C9C4E60632F33A88D7B4803E /* NativeGameResourcesView.swift */,
@@ -1109,6 +1114,7 @@
 				FB0BEBE6F399E0E22ADEBDFB /* ApplicationIcon.swift */,
 				75B3D92D4DF1E4235BAD0269 /* ApplicationIconImage.swift */,
 				EC1B63E1B44278210C81D0B6 /* ContentStateView.swift */,
+				AD5C0E50DA471BE84471D9E2 /* FilterChipBar.swift */,
 				4F6D25A6EDE058B21133D56F /* Motion.swift */,
 				C7D8EAF48B171B2AE64776D2 /* SettingsIcon.swift */,
 			);
@@ -1618,6 +1624,8 @@
 				B42EDABCA70FB1D63624283F /* FeedbackScreenshot.swift in Sources */,
 				AE93FFC7074EFAD618C10B14 /* FeedbackScreenshotSection.swift in Sources */,
 				49A6E5B5EC885C80FA393D23 /* FeedbackView.swift in Sources */,
+				DEDDF2467C0EF61BE8EC9C07 /* FilterChipBar.swift in Sources */,
+				DA98E3D65D562199188D9590 /* GameArtwork.swift in Sources */,
 				65C239969E5B491B1A3EE5E7 /* GamesView.swift in Sources */,
 				983BB7164609A7793EBCE44B /* HelpView.swift in Sources */,
 				E20938681ED5D7ED227D63B1 /* HomeBackup.swift in Sources */,
@@ -1976,7 +1984,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = QT792GAY4C;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -2155,7 +2163,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = QT792GAY4C;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -2304,7 +2312,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 11;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = QT792GAY4C;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

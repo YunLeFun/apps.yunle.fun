@@ -32,6 +32,7 @@ export interface ReviewRecord {
 export interface ReviewPublic {
   _id: string
   appKey: string
+  authorBlockId: string
   authorName: string
   authorAvatar?: string
   rating: number

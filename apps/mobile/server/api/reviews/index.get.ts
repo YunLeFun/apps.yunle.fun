@@ -1,4 +1,5 @@
 import type { ReviewListResponse, ReviewPublic, ReviewRecord } from '~/types/review'
+import { createHash } from 'node:crypto'
 import { createError, getQuery, getRequestHeader, setResponseHeader } from 'h3'
 import { useCloudbaseAdmin } from '../../utils/cloudbase-admin'
 import { requireCloudbaseUser } from '../../utils/cloudbase-auth'
@@ -65,6 +66,7 @@ function normalizePublicReview(value: unknown): ReviewPublic | null {
   return {
     _id: record._id,
     appKey: record.appKey,
+    authorBlockId: createHash('sha256').update(`yunlefun-review-author-v1:${record.uid}`).digest('hex'),
     authorName: record.authorName,
     authorAvatar: record.authorAvatar,
     rating: record.rating,

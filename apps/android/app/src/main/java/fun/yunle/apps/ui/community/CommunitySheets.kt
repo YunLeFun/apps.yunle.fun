@@ -72,6 +72,9 @@ internal fun ApplicationReviewsSheet(
     app: CatalogApp,
     accounts: AccountStore,
     service: CommunityServing,
+    blockedUsers: Set<String>,
+    onBlockUser: (String) -> Unit,
+    onReportUser: (String) -> Unit,
     onNavigateToMe: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -166,6 +169,18 @@ internal fun ApplicationReviewsSheet(
                     ) {
                         Text("举报应用")
                     }
+                }
+            }
+
+            app.ownerLogin?.takeIf { app.isPublic && !app.isOfficial }?.let { login ->
+                Row {
+                    TextButton(onClick = { onReportUser("举报开发者 @$login\n应用：${app.name} (${app.id})\n请补充举报原因：") }) {
+                        Text("举报开发者")
+                    }
+                    TextButton(onClick = {
+                        onBlockUser("developer:$login")
+                        onDismiss()
+                    }) { Text("屏蔽开发者") }
                 }
             }
 
@@ -463,20 +478,20 @@ internal fun ApplicationReviewsSheet(
                     }
                 }
 
-                // Public reviews list
+                val visibleReviews = loaded.reviews.filterNot { "review:${it.authorBlockId}" in blockedUsers }
                 Text(
-                    text = "社区评价 (${loaded.reviews.size})",
+                    text = "社区评价 (${visibleReviews.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (loaded.reviews.isEmpty()) {
+                if (visibleReviews.isEmpty()) {
                     Text(
-                        text = "还没有公开评价，欢迎成为第一位评价者。",
+                        text = "暂无可显示的公开评价。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    loaded.reviews.forEach { review ->
+                    visibleReviews.forEach { review ->
                         Surface(
                             shape = MaterialTheme.shapes.medium,
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -527,6 +542,18 @@ internal fun ApplicationReviewsSheet(
                                     Text(it, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 }
                                 Text(review.content, style = MaterialTheme.typography.bodyMedium)
+                                if (review.id != loaded.myReview?.id) {
+                                    Row {
+                                        TextButton(onClick = {
+                                            onReportUser("举报评价作者 ${review.authorName}\n评价编号：${review.id}\n请补充举报原因：")
+                                        }) { Text("举报此用户") }
+                                        review.authorBlockId?.let { id ->
+                                            TextButton(onClick = { onBlockUser("review:$id") }) {
+                                                Text("屏蔽此用户")
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

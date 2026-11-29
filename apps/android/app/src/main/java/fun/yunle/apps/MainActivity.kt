@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -102,6 +103,7 @@ import `fun`.yunle.apps.ui.workshop.HomeWorkspacePickerSheet
 import `fun`.yunle.apps.ui.workshop.MyWorkshopsSheet
 import `fun`.yunle.apps.ui.workshop.PublicWorkshopSheet
 import `fun`.yunle.apps.ui.workshop.WorkshopLookupDialog
+import `fun`.yunle.apps.wallet.OnlineWebBillingProvider
 import `fun`.yunle.apps.webruntime.HostAuthorizationError
 import `fun`.yunle.apps.webruntime.HostAuthorizationException
 import `fun`.yunle.apps.webruntime.HostSsoPolicy
@@ -117,11 +119,25 @@ class MainActivity : ComponentActivity() {
     private var pendingDestination by mutableStateOf<NativeDestination?>(null)
     private var showScreenshotBanner by mutableStateOf(false)
     private var screenCaptureCallback: Any? = null
+    private var appStarted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (AndroidPrivacyConsent.isAccepted(this)) {
+            startApp(savedInstanceState)
+        } else {
+            showPrivacyConsent { startApp(null) }
+        }
+    }
+
+    private fun startApp(savedInstanceState: Bundle?) {
+        if (appStarted) return
         YunleContainer.ensureInitialized(applicationContext)
+        appStarted = true
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            startScreenCaptureDetection()
+        }
 
         val initialDetailKey = if (savedInstanceState == null) {
             intent.getStringExtra(EXTRA_KEY)?.takeIf(CatalogApp::validKey)
@@ -153,7 +169,14 @@ class MainActivity : ComponentActivity() {
 
             YunleTheme(darkTheme = darkTheme) {
                 val viewModel: CatalogViewModel = viewModel()
-                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val unfilteredUiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val blockedUsers by YunleContainer.preferences.blockedCommunityUsers.collectAsStateWithLifecycle()
+                fun appIsVisible(app: CatalogApp): Boolean = app.isOfficial || "developer:${app.ownerLogin}" !in blockedUsers
+                val uiState = remember(unfilteredUiState, blockedUsers) {
+                    val feed = unfilteredUiState.feed as? CatalogFeedState.Loaded
+                    if (feed == null || blockedUsers.isEmpty()) unfilteredUiState
+                    else unfilteredUiState.copy(feed = CatalogFeedState.Loaded(feed.apps.filter(::appIsVisible)))
+                }
                 val accountOverview by YunleContainer.accounts.overview.collectAsStateWithLifecycle()
                 val isRestoringAccount by YunleContainer.accounts.isRestoring.collectAsStateWithLifecycle()
                 val accountNotice by YunleContainer.accounts.notice.collectAsStateWithLifecycle()
@@ -185,6 +208,7 @@ class MainActivity : ComponentActivity() {
                 var showWallet by rememberSaveable { mutableStateOf(false) }
                 var showMyApplications by rememberSaveable { mutableStateOf(false) }
                 var showSupportCenter by rememberSaveable { mutableStateOf(false) }
+                var supportDraft by rememberSaveable { mutableStateOf("") }
                 var showHelpAndDiagnostics by rememberSaveable { mutableStateOf(false) }
                 var publicRooms by remember { mutableStateOf<List<NativePublicRoom>>(emptyList()) }
                 var isLoadingRooms by remember { mutableStateOf(false) }
@@ -206,6 +230,10 @@ class MainActivity : ComponentActivity() {
                     if (initialDetailKey != null) DetailRoute(initialDetailKey) else CatalogRoute
                 }
                 val workshopBackStack = rememberNavBackStack(startRoute)
+                fun openSupportReport(description: String) {
+                    supportDraft = description
+                    showSupportCenter = true
+                }
 
                 LaunchedEffect(Unit) {
                     YunleContainer.accounts.prepareInitialRestore()
@@ -292,8 +320,8 @@ class MainActivity : ComponentActivity() {
                     activeWorkshopApps = null
                 }
 
-                LaunchedEffect(uiState.feed) {
-                    val loaded = uiState.feed as? CatalogFeedState.Loaded ?: return@LaunchedEffect
+                LaunchedEffect(unfilteredUiState.feed) {
+                    val loaded = unfilteredUiState.feed as? CatalogFeedState.Loaded ?: return@LaunchedEffect
                     YunleContainer.updateCatalogApps(loaded.apps)
                 }
 
@@ -340,12 +368,14 @@ class MainActivity : ComponentActivity() {
                 }
 
                 fun openApplication(app: CatalogApp) {
+                    if (!appIsVisible(app)) return
                     YunleContainer.homeLibrary.recordUse(app)
                     HostSession.open(this@MainActivity, app)
                     if (launchedFromApp) finish()
                 }
 
                 fun openTransientAppDetail(app: CatalogApp) {
+                    if (!appIsVisible(app)) return
                     transientDetailApps = transientDetailApps + (app.id to app) + (app.key to app)
                     selectedTab = AppTab.WORKSHOP
                     pushDetailRoute(workshopBackStack, app.id)
@@ -400,7 +430,7 @@ class MainActivity : ComponentActivity() {
                                 onDissolveFolder = YunleContainer.homeLibrary::dissolveFolder,
                                 onRetryStorage = {
                                     YunleContainer.homeLibrary.activateAccount(accountOverview.activeID)
-                                    val loaded = uiState.feed as? CatalogFeedState.Loaded
+                                    val loaded = unfilteredUiState.feed as? CatalogFeedState.Loaded
                                     if (loaded != null) {
                                         YunleContainer.updateCatalogApps(loaded.apps)
                                     }
@@ -423,7 +453,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 activeWorkspaceName = activeWorkspaceName,
                                 onOpenWorkspacePicker = { showWorkspacePicker = true },
-                                workshopApps = activeWorkshopApps,
+                                workshopApps = activeWorkshopApps?.filter(::appIsVisible),
                                 onExitWorkspace = {
                                     activeWorkspaceId = null
                                     activeWorkspaceName = null
@@ -462,7 +492,7 @@ class MainActivity : ComponentActivity() {
                                     raw + loaded.filter { homeSnapshot.contains(it) }.map { it.id }
                                 },
                                 activeUser = accountOverview.activeUser,
-                                transientApps = transientDetailApps,
+                                transientApps = transientDetailApps.filterValues(::appIsVisible),
                                 viewModel = viewModel,
                                 onOpenAccount = { selectedTab = AppTab.ME },
                                 onResumeSession = { HostSession.resume(this@MainActivity) },
@@ -542,6 +572,9 @@ class MainActivity : ComponentActivity() {
                                 onOpenSupportCenter = { showSupportCenter = true },
                                 onOpenHelpAndDiagnostics = { showHelpAndDiagnostics = true },
                                 onClearRecent = YunleContainer.homeLibrary::clearRecent,
+                                onWithdrawPrivacyConsent = ::withdrawPrivacyConsent,
+                                blockedUserCount = blockedUsers.size,
+                                onClearCommunityBlocks = YunleContainer.preferences::clearCommunityBlocks,
                                 onOpenUrl = { url -> openInCustomTab(this@MainActivity, Uri.parse(url)) },
                             )
                         }
@@ -631,6 +664,13 @@ class MainActivity : ComponentActivity() {
                             workshopId = workshopId,
                             accounts = YunleContainer.accounts,
                             service = YunleContainer.workshopService,
+                            isBlocked = "workshop:$workshopId" in blockedUsers,
+                            appIsVisible = ::appIsVisible,
+                            onBlockWorkshop = { YunleContainer.preferences.blockCommunityUser("workshop:$workshopId") },
+                            onReportWorkshop = { description ->
+                                activePublicWorkshopId = null
+                                openSupportReport(description)
+                            },
                             onLaunchApp = ::openApplication,
                             onSelectAppDetail = ::openTransientAppDetail,
                             onNavigateToMe = {
@@ -641,7 +681,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    activeDeveloperLogin?.let { login ->
+                    activeDeveloperLogin?.takeUnless { "developer:$it" in blockedUsers }?.let { login ->
                         DeveloperApplicationsSheet(
                             login = login,
                             service = YunleContainer.developerProfileService,
@@ -656,6 +696,20 @@ class MainActivity : ComponentActivity() {
                             app = targetApp,
                             accounts = YunleContainer.accounts,
                             service = YunleContainer.communityService,
+                            blockedUsers = blockedUsers,
+                            onBlockUser = { key ->
+                                YunleContainer.preferences.blockCommunityUser(key)
+                                if (key.startsWith("developer:")) {
+                                    (unfilteredUiState.feed as? CatalogFeedState.Loaded)?.apps.orEmpty()
+                                        .filter { !it.isOfficial && "developer:${it.ownerLogin}" == key }
+                                        .forEach { app -> HostSession.closeSession(app.id) }
+                                    activeDeveloperLogin = null
+                                }
+                            },
+                            onReportUser = { description ->
+                                reviewsApp = null
+                                openSupportReport(description)
+                            },
                             onNavigateToMe = {
                                 reviewsApp = null
                                 selectedTab = AppTab.ME
@@ -772,6 +826,10 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelectAppDetail = ::openTransientAppDetail,
                             onOpenWallet = { showWallet = true },
+                            onReportResponse = { description ->
+                                showAssistant = false
+                                openSupportReport(description)
+                            },
                             onNavigateToMe = {
                                 showAssistant = false
                                 selectedTab = AppTab.ME
@@ -781,11 +839,19 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (showWallet) {
+                        val billingProvider = remember {
+                            if (BuildConfig.EXTERNAL_DIGITAL_PURCHASES_ENABLED) {
+                                OnlineWebBillingProvider(YunleContainer.purchaseJournal) { url ->
+                                    openInCustomTab(this@MainActivity, Uri.parse(url))
+                                }
+                            } else {
+                                null
+                            }
+                        }
                         WalletModalSheet(
                             accounts = YunleContainer.accounts,
                             service = YunleContainer.walletService,
-                            journal = YunleContainer.purchaseJournal,
-                            onOpenCheckoutUrl = { url -> openInCustomTab(this@MainActivity, Uri.parse(url)) },
+                            billingProvider = billingProvider,
                             onNavigateToMe = {
                                 showWallet = false
                                 selectedTab = AppTab.ME
@@ -815,12 +881,17 @@ class MainActivity : ComponentActivity() {
                             ticketService = YunleContainer.supportTicketClient,
                             shareHistory = YunleContainer.sharedFeedbackHistory,
                             appVersionName = appVersionName,
+                            initialDescription = supportDraft,
                             onOpenUrl = { url -> openInCustomTab(this@MainActivity, Uri.parse(url)) },
                             onNavigateToMe = {
                                 showSupportCenter = false
+                                supportDraft = ""
                                 selectedTab = AppTab.ME
                             },
-                            onDismiss = { showSupportCenter = false },
+                            onDismiss = {
+                                showSupportCenter = false
+                                supportDraft = ""
+                            },
                         )
                     }
 
@@ -916,6 +987,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (appStarted) startScreenCaptureDetection()
+    }
+
+    private fun startScreenCaptureDetection() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             registerScreenCaptureDetection()
         }
@@ -932,13 +1007,12 @@ class MainActivity : ComponentActivity() {
     private fun registerScreenCaptureDetection() {
         if (screenCaptureCallback != null) return
         val callback = ScreenCaptureCallback {
+            if (!YunleContainer.preferences.screenshotFeedbackEnabled.value) return@ScreenCaptureCallback
             YunleContainer.diagnosticLogStore.record(
                 DiagnosticLogLevel.INFO,
                 "Screen capture detected on main shell",
             )
-            if (YunleContainer.preferences.screenshotFeedbackEnabled.value) {
-                showScreenshotBanner = true
-            }
+            showScreenshotBanner = true
         }
         screenCaptureCallback = callback
         runCatching { registerScreenCaptureCallback(ContextCompat.getMainExecutor(this), callback) }
@@ -954,7 +1028,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingIntent(intent)
+        if (appStarted) handleIncomingIntent(intent)
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -973,6 +1047,14 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(KEY_LAUNCHED_FROM_APP, launchedFromApp)
         super.onSaveInstanceState(outState)
+    }
+
+    private fun withdrawPrivacyConsent(): Boolean {
+        if (!AndroidPrivacyConsent.setAccepted(this, false)) return false
+        // Cloud operations and WebView sessions can outlive an activity.
+        finishAffinity()
+        android.os.Process.killProcess(android.os.Process.myPid())
+        return true
     }
 
     companion object {
@@ -1409,9 +1491,23 @@ private fun openCrossAppCallback(activity: ComponentActivity, callbackUrl: Strin
 }
 
 internal fun openInCustomTab(context: Context, uri: Uri) {
+    if (isPlayCheckoutUrl(uri)) return
     runCatching { CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri) }
         .recoverCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
         .onFailure {
             android.widget.Toast.makeText(context, "无法打开浏览器", android.widget.Toast.LENGTH_SHORT).show()
         }
+}
+
+internal fun isPlayCheckoutUrl(uri: Uri): Boolean {
+    if (BuildConfig.EXTERNAL_DIGITAL_PURCHASES_ENABLED) return false
+    val scheme = uri.scheme?.lowercase()
+    if (scheme == "alipay" || scheme == "alipays" || scheme == "wxp") return true
+    val host = uri.host?.trimEnd('.')?.lowercase()
+    if (scheme == "weixin" && host == "wap" && uri.path?.startsWith("/pay") == true) return true
+    if (host != "www.yunle.fun" && host != "yunle.fun") return false
+    val path = uri.path.orEmpty()
+    return path == "/wallet" || path.startsWith("/wallet/") ||
+        path == "/pricing" || path.startsWith("/pricing/") ||
+        path == "/test/pay" || path.startsWith("/test/pay/")
 }

@@ -1,7 +1,9 @@
 package `fun`.yunle.apps.ui.account
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -60,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +73,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
+import `fun`.yunle.apps.AndroidPrivacyConsent
 import `fun`.yunle.apps.AppAppearance
 import `fun`.yunle.apps.BoundedHttpsImageLoader
 import `fun`.yunle.apps.account.AccountError
@@ -129,6 +134,9 @@ internal fun MeScreen(
     onOpenSupportCenter: () -> Unit = {},
     onOpenHelpAndDiagnostics: () -> Unit = {},
     onClearRecent: () -> Unit,
+    onWithdrawPrivacyConsent: () -> Boolean,
+    blockedUserCount: Int,
+    onClearCommunityBlocks: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -137,6 +145,7 @@ internal fun MeScreen(
     var showProfileEdit by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+    var showPrivacySettings by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(initialShowSettings) {
         if (initialShowSettings) {
@@ -348,6 +357,12 @@ internal fun MeScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MeMenuRow(
+                        title = "隐私与权限",
+                        subtitle = "隐私政策、系统权限与撤回同意",
+                        onClick = { showPrivacySettings = true },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MeMenuRow(
                         title = "关于云乐坊",
                         subtitle = "版本 $appVersionName · 隐私政策与服务条款",
                         onClick = { showAbout = true },
@@ -439,6 +454,7 @@ internal fun MeScreen(
                 showAccountManagement = false
                 showLoginSheet = true
             },
+            onOpenDeletion = { onOpenUrl(AndroidPrivacyConsent.ACCOUNT_DELETION_URL) },
             onDismiss = { showAccountManagement = false },
         )
     }
@@ -493,6 +509,16 @@ internal fun MeScreen(
             appVersionName = appVersionName,
             onOpenUrl = onOpenUrl,
             onDismiss = { showAbout = false },
+        )
+    }
+
+    if (showPrivacySettings) {
+        PrivacySettingsDialog(
+            onOpenUrl = onOpenUrl,
+            onWithdraw = onWithdrawPrivacyConsent,
+            blockedUserCount = blockedUserCount,
+            onClearCommunityBlocks = onClearCommunityBlocks,
+            onDismiss = { showPrivacySettings = false },
         )
     }
 }
@@ -811,11 +837,11 @@ internal fun LoginModalSheet(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { onOpenUrl("https://www.yunle.fun/docs/terms-of-service") }) {
+                TextButton(onClick = { onOpenUrl(AndroidPrivacyConsent.TERMS_URL) }) {
                     Text("服务条款")
                 }
                 Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { onOpenUrl("https://www.yunle.fun/docs/privacy-policy") }) {
+                TextButton(onClick = { onOpenUrl(AndroidPrivacyConsent.POLICY_URL) }) {
                     Text("隐私政策")
                 }
             }
@@ -948,6 +974,7 @@ private fun AccountManagementModalSheet(
     overview: AccountOverview,
     accounts: AccountStore,
     onAddAccount: () -> Unit,
+    onOpenDeletion: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -959,6 +986,7 @@ private fun AccountManagementModalSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1054,6 +1082,19 @@ private fun AccountManagementModalSheet(
                     Text("退出当前账号")
                 }
             }
+
+            OutlinedButton(
+                onClick = onOpenDeletion,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+            ) {
+                Text("申请注销云乐坊账号")
+            }
+            Text(
+                text = "在官网登录要注销的账号并提交申请。提交后进入 30 天冷静期。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
 
             if (!error.isNullOrBlank()) {
                 Text(
@@ -1495,6 +1536,51 @@ internal fun AccountAvatar(
 }
 
 @Composable
+private fun PrivacySettingsDialog(
+    onOpenUrl: (String) -> Unit,
+    onWithdraw: () -> Boolean,
+    blockedUserCount: Int,
+    onClearCommunityBlocks: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("撤回隐私同意？") },
+            text = {
+                Text(if (saveFailed) "暂时无法保存撤回记录，请重试。" else "云乐坊将停止运行并退出，下次打开时会重新询问。")
+            },
+            confirmButton = {
+                Button(onClick = { saveFailed = !onWithdraw() }) { Text("撤回并退出") }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("取消") } },
+        )
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("隐私与权限") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                TextButton(onClick = { onOpenUrl(AndroidPrivacyConsent.POLICY_URL) }) { Text("阅读隐私政策") }
+                TextButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
+                }) { Text("在系统设置中管理相机权限") }
+                TextButton(onClick = { confirming = true }) { Text("撤回隐私同意") }
+                if (blockedUserCount > 0) {
+                    TextButton(onClick = onClearCommunityBlocks) { Text("解除本机的 ${blockedUserCount} 项用户屏蔽") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+@Composable
 private fun AboutDialog(
     appVersionName: String,
     onOpenUrl: (String) -> Unit,
@@ -1512,10 +1598,10 @@ private fun AboutDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = { onOpenUrl("https://www.yunle.fun/docs/privacy-policy") }) {
+                    TextButton(onClick = { onOpenUrl(AndroidPrivacyConsent.POLICY_URL) }) {
                         Text("隐私政策")
                     }
-                    TextButton(onClick = { onOpenUrl("https://www.yunle.fun/docs/terms-of-service") }) {
+                    TextButton(onClick = { onOpenUrl(AndroidPrivacyConsent.TERMS_URL) }) {
                         Text("服务条款")
                     }
                 }

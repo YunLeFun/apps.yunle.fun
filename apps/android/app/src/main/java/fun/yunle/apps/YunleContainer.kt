@@ -72,6 +72,20 @@ class YunlePreferences(context: Context) {
     private val _gameBackConfirmEnabled = MutableStateFlow(prefs.getBoolean("games.backConfirmEnabled", true))
     val gameBackConfirmEnabled: StateFlow<Boolean> = _gameBackConfirmEnabled.asStateFlow()
 
+    private val _blockedCommunityUsers = MutableStateFlow(prefs.getStringSet("community.blockedUsers", null).orEmpty().toSet())
+    val blockedCommunityUsers: StateFlow<Set<String>> = _blockedCommunityUsers.asStateFlow()
+
+    internal fun blockCommunityUser(key: String) {
+        val updated = _blockedCommunityUsers.value + key
+        prefs.edit().putStringSet("community.blockedUsers", updated).apply()
+        _blockedCommunityUsers.value = updated
+    }
+
+    internal fun clearCommunityBlocks() {
+        prefs.edit().remove("community.blockedUsers").apply()
+        _blockedCommunityUsers.value = emptySet()
+    }
+
     fun setAppearance(next: AppAppearance) {
         prefs.edit().putString("appearance", next.key).apply()
         _appearance.value = next

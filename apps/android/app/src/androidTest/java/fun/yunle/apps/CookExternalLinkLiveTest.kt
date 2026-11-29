@@ -36,6 +36,7 @@ class CookExternalLinkLiveTest {
         check(Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish")
         val run = UUID.fromString(args.getString("cookExternalRunId")).toString()
         val context = instrumentation.targetContext
+        check(AndroidPrivacyConsent.setAccepted(context, true))
         val record = URL("https://apps.yunle.fun/api/apps/public/cook").openConnection().run {
             connectTimeout = 15_000; readTimeout = 15_000
             getInputStream().bufferedReader().use { JSONObject(it.readText()).getJSONObject("app") }

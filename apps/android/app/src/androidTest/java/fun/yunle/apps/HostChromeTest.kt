@@ -17,6 +17,7 @@ class HostChromeTest {
     @Test
     fun titleStaysCenteredAndActionsUseVectorIcons() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        check(AndroidPrivacyConsent.setAccepted(instrumentation.targetContext, true))
         val activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, HostWebViewActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

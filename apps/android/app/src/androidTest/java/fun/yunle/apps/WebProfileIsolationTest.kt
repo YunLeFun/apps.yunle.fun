@@ -42,6 +42,7 @@ class WebProfileIsolationTest {
 
     @Test
     fun accountSwitchPreservesLegacyAndIsolatedData() {
+        check(AndroidPrivacyConsent.setAccepted(context, true))
         val run = UUID.randomUUID().toString()
         val legacyToken = InstrumentationRegistry.getArguments().getString("legacyUpgradeFixture")
         val legacyOrigin = if (legacyToken == null) "https://legacy-fixture.invalid/" else "https://localhost/"

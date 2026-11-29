@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 set -euo pipefail
+export LC_ALL=C
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APK="$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk"
@@ -69,7 +70,7 @@ if [ -z "$apksigner" ]; then
 fi
 
 cd "$PROJECT_DIR"
-./gradlew testReleaseUnitTest lintRelease assembleRelease bundleRelease
+./gradlew testReleaseUnitTest lintRelease assembleRelease bundleRelease "$@"
 
 if [ ! -f "$APK" ] || [ ! -f "$AAB" ]; then
   echo "Signed Android release artifacts were not produced" >&2
@@ -77,21 +78,27 @@ if [ ! -f "$APK" ] || [ ! -f "$AAB" ]; then
 fi
 
 "$apksigner" verify --verbose "$APK"
+"$(dirname "$apksigner")/zipalign" -c -P 16 4 "$APK"
 apk_certificate_sha256="$(
   "$apksigner" verify --print-certs "$APK" \
-    | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' \
-    | head -n 1 \
+    | sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer( #[0-9]+)?:) certificate SHA-256 digest: ([[:xdigit:]:]+)$/\3/p' \
     | tr -d ':' \
-    | tr '[:lower:]' '[:upper:]'
+    | tr '[:lower:]' '[:upper:]' \
+    | sort -u
 )"
 if [ "$apk_certificate_sha256" != "$expected_certificate_sha256" ]; then
   echo "Release APK certificate does not match the pinned upload key" >&2
   exit 1
 fi
-jarsigner -verify -strict \
-  -keystore "$YUNLEFUN_ANDROID_RELEASE_STORE_FILE" \
-  -storepass:env YUNLEFUN_ANDROID_RELEASE_STORE_PASSWORD \
-  "$AAB"
+if ! aab_verification_report="$(
+  jarsigner -verify -strict \
+    -keystore "$YUNLEFUN_ANDROID_RELEASE_STORE_FILE" \
+    -storepass:env YUNLEFUN_ANDROID_RELEASE_STORE_PASSWORD \
+    "$AAB" 2>&1
+)"; then
+  printf '%s\n' "$aab_verification_report" >&2
+  exit 1
+fi
 aab_certificate_sha256="$(
   keytool -printcert -jarfile "$AAB" \
     | sed -n 's/^[[:space:]]*SHA256: //p' \

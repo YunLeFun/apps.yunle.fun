@@ -72,11 +72,19 @@ class FeedbackShareReceiveActivity : ComponentActivity() {
     private var incomingUris by mutableStateOf<List<Uri>>(emptyList())
     private var incomingText by mutableStateOf<String?>(null)
     private var shareParseError by mutableStateOf<String?>(null)
+    private var shareStarted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (AndroidPrivacyConsent.isAccepted(this)) startShare()
+        else showPrivacyConsent(::startShare)
+    }
+
+    private fun startShare() {
+        if (shareStarted) return
         YunleContainer.ensureInitialized(applicationContext)
+        shareStarted = true
         parseShareIntent(intent)
 
         val appVersionName = runCatching {
@@ -106,7 +114,7 @@ class FeedbackShareReceiveActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        parseShareIntent(intent)
+        if (shareStarted) parseShareIntent(intent)
     }
 
     private fun parseShareIntent(intent: Intent?) {

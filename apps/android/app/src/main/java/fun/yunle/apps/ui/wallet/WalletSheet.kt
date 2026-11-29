@@ -37,8 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `fun`.yunle.apps.account.AccountStore
 import `fun`.yunle.apps.wallet.CoinLedgerEntry
-import `fun`.yunle.apps.wallet.OnlineWebBillingProvider
-import `fun`.yunle.apps.wallet.PurchaseOwnershipJournal
+import `fun`.yunle.apps.wallet.BillingProvider
 import `fun`.yunle.apps.wallet.WalletError
 import `fun`.yunle.apps.wallet.WalletServing
 import `fun`.yunle.apps.wallet.WalletSnapshot
@@ -53,8 +52,7 @@ import java.util.UUID
 internal fun WalletModalSheet(
     accounts: AccountStore,
     service: WalletServing,
-    journal: PurchaseOwnershipJournal,
-    onOpenCheckoutUrl: (String) -> Unit,
+    billingProvider: BillingProvider?,
     onNavigateToMe: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -70,10 +68,6 @@ internal fun WalletModalSheet(
     var isBusy by remember { mutableStateOf(false) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    val billingProvider = remember(journal, onOpenCheckoutUrl) {
-        OnlineWebBillingProvider(journal, onOpenCheckoutUrl)
-    }
 
     suspend fun loadInitial() {
         val activeUser = accounts.user?.takeIf { it.isUsable } ?: run {
@@ -252,7 +246,7 @@ internal fun WalletModalSheet(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
-                        Button(
+                        if (billingProvider != null) Button(
                             onClick = {
                                 val uid = accounts.user?.id ?: return@Button
                                 val ref = UUID.randomUUID().toString().replace("-", "").take(24)

@@ -49,6 +49,7 @@ class CatalogSessionFlowTest {
 
     @Before
     fun setUp() {
+        assertTrue(AndroidPrivacyConsent.setAccepted(instrumentation.targetContext, true))
         server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         baseUrl = "http://127.0.0.1:${server.localPort}/app"
         serverThread = thread(isDaemon = true) {
@@ -77,6 +78,29 @@ class CatalogSessionFlowTest {
                     }
                 }
             }
+        }
+    }
+
+    @Test
+    fun firstLaunchWaitsForExplicitPrivacyConsent() {
+        assertTrue(AndroidPrivacyConsent.setAccepted(instrumentation.targetContext, false))
+        val catalogLoads = AtomicInteger()
+        CatalogRepository.overrideForTesting = CatalogDataSource {
+            catalogLoads.incrementAndGet()
+            testCatalog()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitNode { nodeText(it) == "隐私政策与服务条款" }
+            assertEquals(0, catalogLoads.get())
+            clickMatching { nodeText(it) == "不同意并退出" }
+            waitFor(5) { it.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitNode { nodeText(it) == "隐私政策与服务条款" }
+            assertEquals(0, catalogLoads.get())
+            clickMatching { nodeText(it) == "同意并继续" }
+            awaitNode { nodeText(it) == "云居" }
+            waitFor(5) { catalogLoads.get() > 0 }
         }
     }
 

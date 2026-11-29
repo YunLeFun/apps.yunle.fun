@@ -1,5 +1,7 @@
 package `fun`.yunle.apps.ui.catalog
 
+import `fun`.yunle.apps.BuildConfig
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -321,7 +323,7 @@ internal fun ApplicationAcquisitionSheet(
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        text = "应用访问权益与解锁",
+                    text = "应用访问权益",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -330,7 +332,7 @@ internal fun ApplicationAcquisitionSheet(
 
             if (overview.activeUser?.isUsable != true) {
                 Text(
-                    text = "请先登录云乐坊账号，再核对会员、兑换或购买访问权益。",
+                    text = "请先登录云乐坊账号，再核对当前账号的访问权益。",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Button(
@@ -434,6 +436,10 @@ internal fun ApplicationAcquisitionSheet(
                             }
 
                             ApplicationAcquisitionState.PURCHASE_REQUIRED -> {
+                                if (!BuildConfig.EXTERNAL_DIGITAL_PURCHASES_ENABLED) {
+                                    Text("当前账号尚未获得此应用的访问权限。", style = MaterialTheme.typography.bodyMedium)
+                                    return@Column
+                                }
                                 Text(
                                     text = "使用云币解锁",
                                     style = MaterialTheme.typography.titleMedium,

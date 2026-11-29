@@ -121,6 +121,10 @@ class HostWebViewActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!AndroidPrivacyConsent.isAccepted(this)) {
+            finish()
+            return
+        }
         val rawOptions = intent.getStringExtra(EXTRA_OPTIONS)
         currentOptionsJson = rawOptions ?: "{}"
         val options = runCatching { JSONObject(currentOptionsJson) }.getOrElse { JSONObject() }
@@ -299,6 +303,7 @@ class HostWebViewActivity : AppCompatActivity() {
     private fun readOptions(options: JSONObject): Boolean {
         val url = options.readString("url")?.trim().orEmpty()
         if (!isSupportedUrl(url, isDebuggable())) return false
+        if (isPlayCheckoutUrl(Uri.parse(url))) return false
         initialUrl = url
         customTitle = options.readString("title") ?: ""
         // Android starts with the shared title bar. Trusted pages may request a
@@ -798,6 +803,7 @@ class HostWebViewActivity : AppCompatActivity() {
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val target = request.url
+                if (isPlayCheckoutUrl(target)) return true
                 val scheme = target.scheme?.lowercase()
                 if (scheme != "http" && scheme != "https") {
                     openExternal(target, true)
@@ -1207,6 +1213,7 @@ class HostWebViewActivity : AppCompatActivity() {
     }
 
     private fun openExternal(uri: Uri, defaultBrowser: Boolean) {
+        if (isPlayCheckoutUrl(uri)) return
         runCatching {
             if (defaultBrowser || (uri.scheme != "http" && uri.scheme != "https")) {
                 startActivity(Intent(Intent.ACTION_VIEW, uri))
@@ -1247,7 +1254,7 @@ class HostWebViewActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (!isFinishing && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             registerScreenCaptureDetection()
         }
     }
@@ -1263,17 +1270,16 @@ class HostWebViewActivity : AppCompatActivity() {
     private fun registerScreenCaptureDetection() {
         if (screenCaptureCallback != null) return
         val callback = ScreenCaptureCallback {
+            if (!YunleContainer.preferences.screenshotFeedbackEnabled.value) return@ScreenCaptureCallback
             YunleContainer.diagnosticLogStore.record(
                 DiagnosticLogLevel.INFO,
                 "Screen capture detected in app runtime ($sessionKey)",
             )
-            if (YunleContainer.preferences.screenshotFeedbackEnabled.value) {
-                Toast.makeText(
-                    this@HostWebViewActivity,
-                    "检测到截屏，可在「我的 -> 支持中心」或系统分享菜单中提交截图反馈",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
+            Toast.makeText(
+                this@HostWebViewActivity,
+                "检测到截屏，可在「我 → 支持中心」或系统分享菜单中提交截图反馈",
+                Toast.LENGTH_SHORT,
+            ).show()
         }
         screenCaptureCallback = callback
         runCatching { registerScreenCaptureCallback(ContextCompat.getMainExecutor(this), callback) }

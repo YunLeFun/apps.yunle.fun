@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `fun`.yunle.apps.BoundedHttpsImageLoader
+import `fun`.yunle.apps.BuildConfig
 import `fun`.yunle.apps.CatalogApp
 import `fun`.yunle.apps.R
 import `fun`.yunle.apps.account.AccountUser
@@ -1093,7 +1094,7 @@ internal fun DetailScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Text(
-                                        text = "该应用需登录或满足访问条件，请在网页详情中查看。",
+                                        text = "该应用需登录或满足访问条件，你可以核对当前账号的访问权限。",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(14.dp),
@@ -1112,13 +1113,17 @@ internal fun DetailScreen(
                                 }
                             }
 
-                            OutlinedButton(
-                                onClick = { onOpenWebDetails(app) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp),
+                            if (BuildConfig.EXTERNAL_DIGITAL_PURCHASES_ENABLED ||
+                                (!app.requiresMembership && app.coinCost == 0)
                             ) {
-                                Text(text = "网页详情")
+                                OutlinedButton(
+                                    onClick = { onOpenWebDetails(app) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text(text = "网页详情")
+                                }
                             }
 
                             if (onOpenAppData != null && app.launchUrl != null) {

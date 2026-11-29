@@ -201,6 +201,7 @@ internal data class AppReview(
     val createdAt: Long,
     val updatedAt: Long,
     val publishedAt: Long?,
+    val authorBlockId: String? = null,
 ) {
     fun validate() {
         if (!CommunityValidation.isValidIdentifier(id) ||
@@ -242,6 +243,7 @@ internal data class AppReview(
                 createdAt = CommunityValidation.readRequiredTimestamp(json, "createdAt"),
                 updatedAt = CommunityValidation.readRequiredTimestamp(json, "updatedAt"),
                 publishedAt = CommunityValidation.readOptionalTimestamp(json, "publishedAt"),
+                authorBlockId = json.readString("authorBlockId")?.takeIf { it.matches(Regex("[0-9a-f]{64}")) },
             ).also { it.validate() }
         }
     }

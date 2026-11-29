@@ -31,6 +31,7 @@ class RenderProcessTerminationTest {
 
     @Before
     fun startLocalPageServer() {
+        check(AndroidPrivacyConsent.setAccepted(instrumentation.targetContext, true))
         server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         baseUrl = "http://127.0.0.1:${server.localPort}/app"
         serverThread = thread(isDaemon = true) {

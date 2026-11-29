@@ -615,6 +615,10 @@ internal fun PublicWorkshopSheet(
     workshopId: String,
     accounts: AccountStore,
     service: WorkshopServing,
+    isBlocked: Boolean,
+    appIsVisible: (CatalogApp) -> Boolean,
+    onBlockWorkshop: () -> Unit,
+    onReportWorkshop: (String) -> Unit,
     onLaunchApp: (CatalogApp) -> Unit,
     onSelectAppDetail: (CatalogApp) -> Unit,
     onNavigateToMe: () -> Unit,
@@ -647,8 +651,8 @@ internal fun PublicWorkshopSheet(
         )
     }
 
-    LaunchedEffect(workshopId, overview.activeID, identityGeneration) {
-        loadPage()
+    LaunchedEffect(workshopId, overview.activeID, identityGeneration, isBlocked) {
+        if (!isBlocked) loadPage()
     }
 
     ModalBottomSheet(onDismissRequest = { if (!isBusy) onDismiss() }) {
@@ -661,6 +665,7 @@ internal fun PublicWorkshopSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             when {
+                isBlocked -> Text("此工坊已在本机屏蔽。")
                 isLoading -> {
                     Box(
                         modifier = Modifier
@@ -691,6 +696,7 @@ internal fun PublicWorkshopSheet(
                 else -> {
                     val currentPage = page!!
                     val ws = currentPage.workshop
+                    val visibleApps = currentPage.apps.filter(appIsVisible)
                     Text(
                         text = ws.name,
                         style = MaterialTheme.typography.headlineSmall,
@@ -707,6 +713,14 @@ internal fun PublicWorkshopSheet(
                             text = ws.description,
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                    }
+                    if (currentPage.access != WorkshopAccess.OWNER) {
+                        Row {
+                            TextButton(onClick = {
+                                onReportWorkshop("举报个人工坊 #$workshopId\n请补充举报原因：")
+                            }) { Text("举报工坊") }
+                            TextButton(onClick = onBlockWorkshop) { Text("屏蔽工坊") }
+                        }
                     }
 
                     errorMessage?.let { msg ->
@@ -828,7 +842,7 @@ internal fun PublicWorkshopSheet(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    } else if (currentPage.apps.isEmpty()) {
+                    } else if (visibleApps.isEmpty()) {
                         Text(
                             text = "该工坊里还没有公开应用。",
                             style = MaterialTheme.typography.bodyMedium,
@@ -836,12 +850,12 @@ internal fun PublicWorkshopSheet(
                         )
                     } else {
                         Text(
-                            text = "工坊应用 · ${currentPage.apps.size}",
+                            text = "工坊应用 · ${visibleApps.size}",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.semantics { heading() },
                         )
-                        currentPage.apps.forEach { app ->
+                        visibleApps.forEach { app ->
                             Surface(
                                 onClick = { onSelectAppDetail(app) },
                                 shape = MaterialTheme.shapes.medium,

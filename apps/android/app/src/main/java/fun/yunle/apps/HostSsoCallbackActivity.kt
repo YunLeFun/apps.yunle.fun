@@ -7,7 +7,9 @@ import android.os.Bundle
 class HostSsoCallbackActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        intent?.data?.let { HostSession.current()?.deliverSystemAuthorizationCallback(it) }
+        if (AndroidPrivacyConsent.isAccepted(this)) {
+            intent?.data?.let { HostSession.current()?.deliverSystemAuthorizationCallback(it) }
+        }
         finish()
     }
 }

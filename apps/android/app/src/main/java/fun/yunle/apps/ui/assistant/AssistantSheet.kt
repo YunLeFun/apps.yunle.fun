@@ -63,6 +63,7 @@ internal fun AssistantModalSheet(
     onToggleHome: (CatalogApp) -> Unit,
     onSelectAppDetail: (CatalogApp) -> Unit,
     onOpenWallet: () -> Unit,
+    onReportResponse: (String) -> Unit,
     onNavigateToMe: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -358,6 +359,17 @@ internal fun AssistantModalSheet(
                                         }
                                     }
                                 }
+                                if (!isUser && message.status != AssistantMessage.Status.STREAMING &&
+                                    (message.content.isNotBlank() || message.cards.isNotEmpty())
+                                ) {
+                                    TextButton(onClick = {
+                                        val recommendedApps = message.cards.joinToString("、") { it.name }
+                                        onReportResponse(
+                                            ("举报 AI 回复\n回复编号：${message.id}\n" +
+                                                "推荐应用：$recommendedApps\n回复内容：${message.content}").take(4000),
+                                        )
+                                    }) { Text("举报此回复") }
+                                }
                             }
                         }
                     }
@@ -389,7 +401,7 @@ internal fun AssistantModalSheet(
                                     onOpenWallet()
                                 },
                             ) {
-                                Text("开通会员")
+                                Text("查看会员状态")
                             }
                         }
                     }

@@ -121,6 +121,7 @@ internal fun SupportCenterSheet(
     appVersionName: String,
     initialDestination: SupportDestination = SupportDestination.COMPOSE,
     initialProduct: String = "www",
+    initialDescription: String = "",
     initialScreenshots: List<FeedbackScreenshot> = emptyList(),
     onOpenUrl: (String) -> Unit,
     onNavigateToMe: () -> Unit,
@@ -153,7 +154,7 @@ internal fun SupportCenterSheet(
         mutableStateOf(if (initialProduct in SupportProduct.submissionIDs) initialProduct else "www")
     }
     var category by rememberSaveable { mutableStateOf("problem") }
-    var description by rememberSaveable { mutableStateOf("") }
+    var description by rememberSaveable { mutableStateOf(initialDescription) }
     var manageProduct by rememberSaveable { mutableStateOf<String?>(null) }
     var screenshots by remember { mutableStateOf(initialScreenshots) }
     var screenshotError by remember { mutableStateOf<String?>(null) }

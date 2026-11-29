@@ -102,8 +102,14 @@ class WebViewController: UIViewController {
     var makeRoomInvitePicker: ((NativeGameRoomIntent) -> UIViewController?)?
     var publicLinkURL: ((URL) -> URL?)?
     var showsApplicationDetails = true
-    private var paperStarLoadingView: UIView?
-    private var gameLoadingFailureView: UIView?
+    private var launchLoadingView: UIView?
+    private var launchLoadingProgressView: UIProgressView?
+    private var launchLoadingStatusLabel: UILabel?
+    private var launchLoadingDismissWorkItem: DispatchWorkItem?
+    private var launchLoadingIconTask: Task<Void, Never>?
+    private var hasDismissedInitialLoading = false
+    private var gameDidReportReady = false
+    private var loadingFailureView: UIView?
     var gameLifecycleOrigin: URL?
     var preferredGameOrientation: String?
     var hostsPaperStar = false
@@ -240,7 +246,7 @@ class WebViewController: UIViewController {
         setupOverlay()
         setNeedsStatusBarAppearanceUpdate()
         if let url = url {
-            showPaperStarLoading()
+            showLaunchLoading()
             if let initialContentLoader {
                 isPreparingInitialContent = true
                 initialContentLoader(webView, url) { [weak self] in self?.isPreparingInitialContent = false }
@@ -316,9 +322,11 @@ class WebViewController: UIViewController {
 
         progressObservation = webView.observe(\.estimatedProgress, options: .new) { [weak self] webView, _ in
             DispatchQueue.main.async {
+                guard let self else { return }
                 let p = Float(webView.estimatedProgress)
-                self?.progressView.progress = p
-                self?.progressView.isHidden = p >= 1.0
+                self.progressView.progress = p
+                self.progressView.isHidden = p >= 1.0 || self.launchLoadingView != nil
+                self.updateLaunchLoadingProgress(p)
             }
         }
 
@@ -582,37 +590,158 @@ class WebViewController: UIViewController {
         }
     }
 
-    private func showPaperStarLoading() {
-        guard hostsPaperStar, paperStarLoadingView == nil else { return }
+    private func showLaunchLoading(force: Bool = false) {
+        if force {
+            hideLaunchLoading(animated: false)
+            hasDismissedInitialLoading = false
+        }
+        guard !hasDismissedInitialLoading, launchLoadingView == nil, isViewLoaded else { return }
+        gameDidReportReady = false
+        launchLoadingDismissWorkItem?.cancel()
+        launchLoadingDismissWorkItem = nil
+        launchLoadingIconTask?.cancel()
+        launchLoadingIconTask = nil
+
         let overlay = UIView()
         overlay.translatesAutoresizingMaskIntoConstraints = false
-        overlay.backgroundColor = UIColor(red: 7 / 255, green: 24 / 255, blue: 39 / 255, alpha: 1)
-        let foreground = UIColor(red: 219 / 255, green: 238 / 255, blue: 249 / 255, alpha: 1)
-        let plane = UIImageView(image: UIImage(
-            systemName: "paperplane",
-            withConfiguration: UIImage.SymbolConfiguration(textStyle: .largeTitle)
-        ))
-        plane.tintColor = foreground
-        let title = UILabel()
-        title.text = "星纸"
-        title.textColor = foreground
-        title.font = .preferredFont(forTextStyle: .headline)
-        title.adjustsFontForContentSizeCategory = true
+        overlay.accessibilityIdentifier = "web.launch-loading"
+
+        let progress = UIProgressView(progressViewStyle: .default)
+        progress.translatesAutoresizingMaskIntoConstraints = false
+        progress.progress = max(0.08, Float(webView?.estimatedProgress ?? 0))
+        progress.layer.cornerRadius = 2
+        progress.clipsToBounds = true
+
         let status = UILabel()
-        status.text = "正在展开星域…"
-        status.textColor = foreground.withAlphaComponent(0.78)
         status.font = .preferredFont(forTextStyle: .footnote)
         status.adjustsFontForContentSizeCategory = true
-        status.accessibilityIdentifier = "paper-star.launch-loading"
+
         let spinner = UIActivityIndicatorView(style: .medium)
-        spinner.color = foreground
         spinner.startAnimating()
 
-        let stack = UIStackView(arrangedSubviews: [plane, title, status, spinner])
+        let stack = UIStackView()
         stack.axis = .vertical
         stack.alignment = .center
-        stack.spacing = 8
+        stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
+
+        if hostsPaperStar {
+            overlay.backgroundColor = UIColor(red: 7 / 255, green: 24 / 255, blue: 39 / 255, alpha: 1)
+            let foreground = UIColor(red: 219 / 255, green: 238 / 255, blue: 249 / 255, alpha: 1)
+            let plane = UIImageView(image: UIImage(
+                systemName: "paperplane",
+                withConfiguration: UIImage.SymbolConfiguration(textStyle: .largeTitle)
+            ))
+            plane.tintColor = foreground
+            let title = UILabel()
+            title.text = "星纸"
+            title.textColor = foreground
+            title.font = .preferredFont(forTextStyle: .headline)
+            title.adjustsFontForContentSizeCategory = true
+            status.text = "正在展开星域…"
+            status.textColor = foreground.withAlphaComponent(0.78)
+            status.accessibilityIdentifier = "paper-star.launch-loading"
+            spinner.color = foreground
+            progress.progressTintColor = foreground
+            progress.trackTintColor = foreground.withAlphaComponent(0.22)
+            stack.addArrangedSubview(plane)
+            stack.addArrangedSubview(title)
+            stack.addArrangedSubview(status)
+            stack.addArrangedSubview(progress)
+            stack.addArrangedSubview(spinner)
+        } else {
+            overlay.backgroundColor = .systemBackground
+            let accent = UIColor(hex: appInfo?.themeColor ?? "")
+            let iconSize: CGFloat = 64
+            let iconContainer = UIView()
+            iconContainer.translatesAutoresizingMaskIntoConstraints = false
+            iconContainer.backgroundColor = accent?.withAlphaComponent(0.16) ?? .tertiarySystemFill
+            iconContainer.layer.cornerRadius = 15
+            iconContainer.layer.cornerCurve = .continuous
+            iconContainer.clipsToBounds = true
+
+            let iconImageView = UIImageView()
+            iconImageView.translatesAutoresizingMaskIntoConstraints = false
+            iconImageView.contentMode = .scaleAspectFit
+            iconImageView.isHidden = true
+            iconContainer.addSubview(iconImageView)
+
+            let fallbackView: UIView
+            if let emoji = appInfo?.emoji.trimmingCharacters(in: .whitespacesAndNewlines), !emoji.isEmpty {
+                let label = UILabel()
+                label.text = emoji
+                label.font = .systemFont(ofSize: 32)
+                label.textAlignment = .center
+                fallbackView = label
+            } else {
+                let symbol = UIImageView(image: UIImage(
+                    systemName: onGameLifecycleMessage != nil ? "gamecontroller.fill" : "app.fill",
+                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 28, weight: .medium)
+                ))
+                symbol.tintColor = accent ?? .tintColor
+                symbol.contentMode = .scaleAspectFit
+                fallbackView = symbol
+            }
+            fallbackView.translatesAutoresizingMaskIntoConstraints = false
+            iconContainer.addSubview(fallbackView)
+            NSLayoutConstraint.activate([
+                iconContainer.widthAnchor.constraint(equalToConstant: iconSize),
+                iconContainer.heightAnchor.constraint(equalToConstant: iconSize),
+                iconImageView.topAnchor.constraint(equalTo: iconContainer.topAnchor),
+                iconImageView.bottomAnchor.constraint(equalTo: iconContainer.bottomAnchor),
+                iconImageView.leadingAnchor.constraint(equalTo: iconContainer.leadingAnchor),
+                iconImageView.trailingAnchor.constraint(equalTo: iconContainer.trailingAnchor),
+                fallbackView.centerXAnchor.constraint(equalTo: iconContainer.centerXAnchor),
+                fallbackView.centerYAnchor.constraint(equalTo: iconContainer.centerYAnchor),
+            ])
+
+            if let logo = appInfo?.logo, let resolvedURL = PublicMediaURL.resolve(logo) {
+                let candidate = ApplicationIconCandidate(url: resolvedURL, role: .legacy)
+                let scale = max(1, Int(traitCollection.displayScale.rounded(.up)))
+                let pixelSize = Int(iconSize) * scale
+                if let cached = ApplicationImagePipeline.shared.cachedIcon([candidate], pixelSize: pixelSize) {
+                    iconImageView.image = UIImage(cgImage: cached.bitmap.image)
+                    iconImageView.isHidden = false
+                    fallbackView.isHidden = true
+                } else {
+                    launchLoadingIconTask = Task { @MainActor [weak iconImageView, weak fallbackView] in
+                        guard let loaded = try? await ApplicationImagePipeline.shared.load([candidate], pixelSize: pixelSize),
+                              !Task.isCancelled else { return }
+                        iconImageView?.image = UIImage(cgImage: loaded.bitmap.image)
+                        iconImageView?.isHidden = false
+                        fallbackView?.isHidden = true
+                    }
+                }
+            }
+
+            let resolvedTitle = !customTitle.isEmpty
+                ? customTitle
+                : (appInfo?.name.isEmpty == false ? appInfo!.name : (onGameLifecycleMessage != nil ? "云乐坊间" : "正在打开"))
+            let title = UILabel()
+            title.text = resolvedTitle
+            title.textColor = .label
+            title.font = .preferredFont(forTextStyle: .headline)
+            title.adjustsFontForContentSizeCategory = true
+            title.textAlignment = .center
+            title.numberOfLines = 2
+
+            status.text = "正在连接…"
+            status.textColor = .secondaryLabel
+            progress.progressTintColor = accent ?? .tintColor
+            progress.trackTintColor = .quaternarySystemFill
+
+            let statusRow = UIStackView(arrangedSubviews: [spinner, status])
+            statusRow.axis = .horizontal
+            statusRow.alignment = .center
+            statusRow.spacing = 6
+
+            stack.addArrangedSubview(iconContainer)
+            stack.addArrangedSubview(title)
+            stack.addArrangedSubview(progress)
+            stack.addArrangedSubview(statusRow)
+            stack.setCustomSpacing(14, after: title)
+        }
+
         overlay.addSubview(stack)
         view.insertSubview(overlay, aboveSubview: webView)
         NSLayoutConstraint.activate([
@@ -620,53 +749,98 @@ class WebViewController: UIViewController {
             overlay.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: webView.trailingAnchor),
             overlay.bottomAnchor.constraint(equalTo: webView.bottomAnchor),
+            progress.widthAnchor.constraint(equalToConstant: 200),
+            progress.heightAnchor.constraint(equalToConstant: 4),
             stack.centerXAnchor.constraint(equalTo: overlay.safeAreaLayoutGuide.centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: overlay.safeAreaLayoutGuide.centerYAnchor),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: overlay.safeAreaLayoutGuide.widthAnchor, constant: -48),
         ])
-        paperStarLoadingView = overlay
+        launchLoadingView = overlay
+        launchLoadingProgressView = progress
+        launchLoadingStatusLabel = status
+        progressView?.isHidden = true
     }
 
-    private func hidePaperStarLoading() {
-        paperStarLoadingView?.removeFromSuperview()
-        paperStarLoadingView = nil
+    private func updateLaunchLoadingProgress(_ rawProgress: Float) {
+        guard launchLoadingView != nil else { return }
+        let clamped = max(0.08, min(1.0, rawProgress))
+        launchLoadingProgressView?.setProgress(clamped, animated: true)
+        guard !hostsPaperStar else { return }
+        if rawProgress < 0.99 {
+            launchLoadingStatusLabel?.text = "正在加载 \(Int((clamped * 100).rounded()))%"
+        } else if onGameLifecycleMessage != nil && !gameDidReportReady {
+            launchLoadingStatusLabel?.text = "正在初始化游戏画面…"
+        } else {
+            launchLoadingStatusLabel?.text = "即将进入…"
+        }
+    }
+
+    func markGameReady() {
+        gameDidReportReady = true
+        hideLaunchLoading(animated: true)
+    }
+
+    private func hideLaunchLoading(animated: Bool = true) {
+        launchLoadingDismissWorkItem?.cancel()
+        launchLoadingDismissWorkItem = nil
+        launchLoadingIconTask?.cancel()
+        launchLoadingIconTask = nil
+        hasDismissedInitialLoading = true
+        if let webView {
+            progressView?.isHidden = Float(webView.estimatedProgress) >= 1.0
+        }
+        guard let overlay = launchLoadingView else { return }
+        launchLoadingView = nil
+        launchLoadingProgressView = nil
+        launchLoadingStatusLabel = nil
+        if animated && UIView.areAnimationsEnabled {
+            UIView.animate(withDuration: 0.2, animations: {
+                overlay.alpha = 0
+            }, completion: { _ in
+                overlay.removeFromSuperview()
+            })
+        } else {
+            overlay.removeFromSuperview()
+        }
     }
 
     private func reloadWebPage() {
-        if webView.reload() != nil { showPaperStarLoading() }
+        if webView.reload() != nil { showLaunchLoading(force: true) }
     }
 
-    private func showGameLoadingFailure() {
-        hidePaperStarLoading()
-        guard onGameLifecycleMessage != nil, gameLoadingFailureView == nil else { return }
-        onGameNavigationFailure?()
+    private func showLoadingFailure() {
+        hideLaunchLoading(animated: false)
+        guard loadingFailureView == nil else { return }
+        let isGame = onGameLifecycleMessage != nil
+        if isGame { onGameNavigationFailure?() }
         let overlay = UIView()
         overlay.backgroundColor = .systemBackground
         overlay.translatesAutoresizingMaskIntoConstraints = false
         overlay.accessibilityIdentifier = "games.loading-failure"
         let title = UILabel()
-        title.text = "游戏暂时无法加载"
+        title.text = isGame ? "游戏暂时无法加载" : "页面暂时无法加载"
         title.font = .preferredFont(forTextStyle: .headline)
         title.adjustsFontForContentSizeCategory = true
         title.numberOfLines = 0
         let message = UILabel()
-        message.text = "请检查网络后重试，也可以返回寻乐选择其他游戏。"
+        message.text = isGame ? "请检查网络后重试，也可以返回寻乐选择其他游戏。" : "请检查网络后重试，或关闭页面后重新打开。"
         message.font = .preferredFont(forTextStyle: .body)
         message.adjustsFontForContentSizeCategory = true
         message.textColor = .secondaryLabel
         message.numberOfLines = 0
         let retry = UIButton(type: .system, primaryAction: UIAction(title: "重新加载") { [weak self] _ in
             guard let self else { return }
-            self.hideGameLoadingFailure()
+            self.hideLoadingFailure()
             // A terminated process may clear url while retaining the current
             // SPA history item. Recover that destination with a fresh document;
             // a cached error response can otherwise finish as an empty page.
             if let url = self.webView.url ?? self.webView.backForwardList.currentItem?.url ?? self.url {
-                self.showPaperStarLoading()
+                self.showLaunchLoading(force: true)
                 self.webView.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData))
             }
         })
         retry.accessibilityIdentifier = "games.loading-retry"
-        let close = UIButton(type: .system, primaryAction: UIAction(title: "返回寻乐") { [weak self] _ in self?.closeTapped() })
+        let close = UIButton(type: .system, primaryAction: UIAction(title: isGame ? "返回寻乐" : "返回") { [weak self] _ in self?.closeTapped() })
         close.accessibilityIdentifier = "games.loading-close"
         for button in [retry, close] {
             button.titleLabel?.font = .preferredFont(forTextStyle: .body)
@@ -715,13 +889,13 @@ class WebViewController: UIViewController {
             retry.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
             close.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
         ])
-        gameLoadingFailureView = overlay
+        loadingFailureView = overlay
         UIAccessibility.post(notification: .screenChanged, argument: title)
     }
 
-    private func hideGameLoadingFailure() {
-        gameLoadingFailureView?.removeFromSuperview()
-        gameLoadingFailureView = nil
+    private func hideLoadingFailure() {
+        loadingFailureView?.removeFromSuperview()
+        loadingFailureView = nil
     }
 
     private func handleScroll(_ scrollView: UIScrollView) {
@@ -2058,14 +2232,13 @@ private final class GameLifecycleMessageHandler: NSObject, WKScriptMessageHandle
 
 extension WebViewController: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        guard onGameLifecycleMessage != nil else { return }
         progressView.isHidden = true
-        showGameLoadingFailure()
+        showLoadingFailure()
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
-        hideGameLoadingFailure()
-        progressView.isHidden = false
+        hideLoadingFailure()
+        progressView.isHidden = launchLoadingView != nil
         progressView.setProgress(0, animated: false)
     }
 
@@ -2077,20 +2250,46 @@ extension WebViewController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish _: WKNavigation!) {
         initialContentFailure = nil
         progressView.isHidden = true
-        // The rendered page owns the remaining game setup and the countdown.
-        hidePaperStarLoading()
+        guard launchLoadingView != nil else { return }
+        launchLoadingProgressView?.setProgress(1.0, animated: true)
+        if onGameLifecycleMessage != nil {
+            if gameDidReportReady {
+                hideLaunchLoading(animated: true)
+            } else {
+                launchLoadingStatusLabel?.text = hostsPaperStar ? "正在展开星域…" : "正在准备游戏画面…"
+                let dismissItem = DispatchWorkItem { [weak self] in
+                    self?.hideLaunchLoading(animated: true)
+                }
+                launchLoadingDismissWorkItem = dismissItem
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: dismissItem)
+            }
+        } else {
+            launchLoadingStatusLabel?.text = "即将进入…"
+            let dismissItem = DispatchWorkItem { [weak self] in
+                self?.hideLaunchLoading(animated: true)
+            }
+            launchLoadingDismissWorkItem = dismissItem
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: dismissItem)
+            webView.evaluateJavaScript("requestAnimationFrame(() => requestAnimationFrame(() => true))") { [weak self] _, _ in
+                self?.hideLaunchLoading(animated: true)
+            }
+        }
     }
 
     func webView(_ webView: WKWebView, didFail _: WKNavigation!, withError error: Error) {
         progressView.isHidden = true
         logGameNavigationFailure(error)
-        if (error as NSError).code != NSURLErrorCancelled { retryInitialContent(webView); showGameLoadingFailure() }
+        if (error as NSError).code != NSURLErrorCancelled, !retryInitialContent(webView) {
+            showLoadingFailure()
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: Error) {
         progressView.isHidden = true
         logGameNavigationFailure(error)
-        if (error as NSError).code != NSURLErrorCancelled { retryInitialContent(webView); showGameLoadingFailure() }
+        if (error as NSError).code != NSURLErrorCancelled, !retryInitialContent(webView) {
+            showLoadingFailure()
+        }
     }
 
     private func logGameNavigationFailure(_ error: Error) {
@@ -2101,10 +2300,12 @@ extension WebViewController: WKNavigationDelegate {
         #endif
     }
 
-    private func retryInitialContent(_ webView: WKWebView) {
-        let retry = initialContentFailure
+    @discardableResult
+    private func retryInitialContent(_ webView: WKWebView) -> Bool {
+        guard let retry = initialContentFailure else { return false }
         initialContentFailure = nil
-        retry?(webView)
+        retry(webView)
+        return true
     }
 
     func webView(

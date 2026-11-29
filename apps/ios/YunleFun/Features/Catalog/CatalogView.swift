@@ -7,6 +7,8 @@ struct CatalogView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
     @State private var category = "全部"
+    @State private var officialOnly = false
+    @State private var sortOption = CatalogSortOption.recommended
     @State private var showScanner = false
     @State private var isRefreshing = false
     @State private var webBuildAccess: AccountRequestBoundary?
@@ -15,16 +17,33 @@ struct CatalogView: View {
     @AccessibilityFocusState(for: .voiceOver) private var focusedShortcut: Shortcut?
     private enum Shortcut: Hashable { case assistant, webBuild, applications, workshops, lookup }
 
-    private var isBrowsing: Bool {
-        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && category == "全部"
+    private enum CatalogSortOption: String, CaseIterable, Identifiable {
+        case recommended = "推荐排序"
+        case name = "按名称"
+        var id: Self { self }
     }
 
+    private var hasActiveFilters: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || category != "全部" || officialOnly || sortOption != .recommended
+    }
+
+    private var isBrowsing: Bool { !hasActiveFilters }
+
     private var applicationsMatchingQuery: [CloudApplication] {
-        catalog.applications.filter { $0.matches(query) }
+        catalog.applications.filter {
+            (!officialOnly || $0.isOfficial == true) && $0.matches(query)
+        }
     }
 
     private var filtered: [CloudApplication] {
-        applicationsMatchingQuery.filter { category == "全部" || $0.browseCategory == category }
+        let matched = applicationsMatchingQuery.filter { category == "全部" || $0.browseCategory == category }
+        switch sortOption {
+        case .recommended:
+            return matched
+        case .name:
+            return matched.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
     }
 
     private var categoryOptions: [FilterChipOption<String>] {
@@ -104,9 +123,9 @@ struct CatalogView: View {
                                  actionTitle: "重试", action: { Task { await catalog.refreshWithIcons() } })
             } else if filtered.isEmpty {
                 ContentStateView(title: query.isEmpty ? "还没有应用" : "没有找到相关应用", systemImage: "magnifyingglass",
-                                 message: query.isEmpty ? "稍后再来看看。" : "试试其他关键词或分类。",
-                                 actionTitle: category == "全部" ? nil : "显示全部分类",
-                                 action: category == "全部" ? nil : { category = "全部" })
+                                 message: query.isEmpty ? "稍后再来看看。" : "试试其他关键词或筛选条件。",
+                                 actionTitle: hasActiveFilters ? "显示全部" : nil,
+                                 action: hasActiveFilters ? resetFilters : nil)
             } else {
                 Section {
                     ForEach(filtered) { app in
@@ -114,14 +133,35 @@ struct CatalogView: View {
                             .accessibilityIdentifier("catalog.application.\(app.id)")
                     }
                 } header: {
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(category == "全部" ? "全部应用 · \(filtered.count)" : "\(category) · \(filtered.count)")
                             .foregroundStyle(Color.primary)
                             .numericTransition(Double(filtered.count))
-                        Spacer()
-                        if category != "全部" {
-                            Button("显示全部") { category = "全部" }
-                                .font(.subheadline)
+                        Spacer(minLength: 4)
+                        Menu {
+                            Toggle("仅看云乐坊出品", isOn: $officialOnly)
+                            Divider()
+                            Picker("排序", selection: $sortOption) {
+                                ForEach(CatalogSortOption.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: (officialOnly || sortOption != .recommended) ? "line.3.horizontal.decrease.circle.fill" : "arrow.up.arrow.down")
+                                    .font(.caption2.weight(.semibold))
+                                Text(officialOnly ? "出品" : (sortOption == .recommended ? "筛选" : sortOption.rawValue))
+                                    .font(.caption.weight(.medium))
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .foregroundStyle((officialOnly || sortOption != .recommended) ? Color.white : Color.primary)
+                            .background((officialOnly || sortOption != .recommended) ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        }
+                        .textCase(nil)
+                        .accessibilityIdentifier("catalog.sort")
+
+                        if hasActiveFilters {
+                            Button("显示全部", action: resetFilters)
+                                .font(.caption.weight(.medium))
                                 .textCase(nil)
                                 .accessibilityIdentifier("catalog.filter.clear")
                         }
@@ -136,6 +176,13 @@ struct CatalogView: View {
                 }
             }
         }
+    }
+
+    private func resetFilters() {
+        query = ""
+        category = "全部"
+        officialOnly = false
+        sortOption = .recommended
     }
 
     private func checkWebBuildAccess() async {

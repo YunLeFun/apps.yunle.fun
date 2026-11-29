@@ -32,6 +32,9 @@ struct GamesView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var query = ""
     @State private var filter = GameFilter.all
+    @State private var playerFilter = PlayerCountFilter.any
+    @State private var sortOption = GameSortOption.recommended
+    @State private var detailGame: NativeGame?
     @State private var joinSheet: JoinSheet?
     @State private var pendingRoom: NativeGameRoomIntent?
     @State private var pendingRoomIdentity: UUID?
@@ -70,16 +73,67 @@ struct GamesView: View {
         }
     }
 
-    private var isBrowsing: Bool { query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && filter == .all }
+    enum PlayerCountFilter: String, CaseIterable, Identifiable {
+        case any = "不限人数"
+        case one = "1 人"
+        case two = "2 人"
+        case threeToFour = "3–4 人"
+        case fivePlus = "5+ 人"
+        var id: Self { self }
+        var shortTitle: String {
+            self == .any ? "人数" : rawValue
+        }
+        func matches(_ game: NativeGame) -> Bool {
+            guard let players = game.players else { return self == .any }
+            switch self {
+            case .any: return true
+            case .one: return players.min <= 1 && players.max >= 1
+            case .two: return players.min <= 2 && players.max >= 2
+            case .threeToFour: return players.min <= 4 && players.max >= 3
+            case .fivePlus: return players.max >= 5
+            }
+        }
+    }
+
+    enum GameSortOption: String, CaseIterable, Identifiable {
+        case recommended = "推荐排序"
+        case name = "按名称"
+        case players = "按最多人数"
+        var id: Self { self }
+    }
+
+    private var hasActiveFilters: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || filter != .all || playerFilter != .any || sortOption != .recommended
+    }
+    private var isBrowsing: Bool { !hasActiveFilters }
     private var gamesMatchingQuery: [NativeGame] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return store.games.filter { game in
-            term.isEmpty || ([game.name, game.description, game.typeLabel ?? ""] + game.launchModes.map(\.title))
-                .contains { $0.localizedStandardContains(term) }
+            playerFilter.matches(game) && (term.isEmpty || ([game.name, game.description, game.typeLabel ?? ""] + game.launchModes.map(\.title))
+                .contains { $0.localizedStandardContains(term) })
         }
     }
     private var visibleGames: [NativeGame] {
-        gamesMatchingQuery.filter { filter.matches($0) }
+        let matched = gamesMatchingQuery.filter { filter.matches($0) }
+        switch sortOption {
+        case .recommended:
+            return matched
+        case .name:
+            return matched.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .players:
+            return matched.sorted { lhs, rhs in
+                let lMax = lhs.players?.max ?? 1
+                let rMax = rhs.players?.max ?? 1
+                if lMax != rMax { return lMax > rMax }
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
+        }
+    }
+    private var featuredGames: [NativeGame] {
+        let preferredOrder = ["watermelon", "pachinko", "paper-star", "gomoku", "storm-cloud", "flight-chess"]
+        let byID = Dictionary(uniqueKeysWithValues: store.games.map { ($0.gameId, $0) })
+        return preferredOrder.compactMap { byID[$0] }
     }
     private var filterOptions: [FilterChipOption<GameFilter>] {
         let pool = gamesMatchingQuery
@@ -119,6 +173,7 @@ struct GamesView: View {
                 publicRoomsSection
                 roomSection
                 recentSection
+                featuredSection
             }
             gamesSection
         }
@@ -137,6 +192,15 @@ struct GamesView: View {
                     .accessibilityIdentifier("games.join-room")
                     .disabled(accounts.isRestoring || accounts.isInitialRestorePending)
             }
+        }
+        .sheet(item: $detailGame) { game in
+            GameDetailSheet(
+                game: game,
+                isRestoring: accounts.isRestoring,
+                onLaunch: { mode in launchGame(game, mode: mode) },
+                fallback: fallback,
+                prepareResources: prepareResources
+            )
         }
         .sheet(item: $joinSheet, onDismiss: continueRequestedRoom) { sheet in
             if sheet.publicRooms {
@@ -275,6 +339,29 @@ struct GamesView: View {
         }
     }
 
+    @ViewBuilder private var featuredSection: some View {
+        if !featuredGames.isEmpty {
+            Section("精选推荐") {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(featuredGames) { game in
+                            Button { detailGame = game } label: {
+                                GameFeaturedCard(game: game, showsArt: !dynamicTypeSize.isAccessibilitySize)
+                            }
+                            .buttonStyle(PressableButtonStyle())
+                            .accessibilityIdentifier("games.featured.\(game.gameId)")
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 2)
+                }
+                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+        }
+    }
+
     @ViewBuilder private var gamesSection: some View {
         if store.games.isEmpty && store.isLoading {
             Section { ProgressView("正在寻找好玩的游戏").frame(maxWidth: .infinity, minHeight: 160) }
@@ -286,56 +373,155 @@ struct GamesView: View {
             }
         } else if visibleGames.isEmpty {
             Section {
-                ContentStateView(title: "没有找到相关游戏", systemImage: "magnifyingglass", message: "试试其他关键词或玩法。",
-                                 actionTitle: "显示全部", action: { query = ""; filter = .all })
+                ContentStateView(title: "没有找到相关游戏", systemImage: "magnifyingglass", message: "试试其他关键词或筛选条件。",
+                                 actionTitle: "显示全部", action: resetFilters)
+            } header: {
+                gamesSectionHeader
             }
         } else {
-            Section(isBrowsing ? "精选游戏" : "游戏 · \(visibleGames.count)") {
-                ForEach(visibleGames) { game in gameCard(game) }
+            Section {
+                ForEach(visibleGames) { game in compactGameRow(game) }
+            } header: {
+                gamesSectionHeader
             }
         }
     }
 
-    private func gameCard(_ game: NativeGame) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            GameCardHeader(game: game, isBrowsing: isBrowsing, showsArt: !dynamicTypeSize.isAccessibilitySize)
-            Text(game.description).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 180 : 112), alignment: .leading)], alignment: .leading, spacing: 10) {
-                ForEach(game.launchModes) { mode in
-                    let launch = Button { launchGame(game, mode: mode) } label: {
-                        Text(mode.title).font(.subheadline).frame(maxWidth: .infinity, minHeight: 32).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Group {
-                        if mode.id == game.availableModes.first?.id {
-                            launch.buttonStyle(.borderedProminent)
-                        } else {
-                            launch.buttonStyle(.bordered)
-                        }
-                    }
-                    .disabled(accounts.isRestoring || !game.isPlayable || !mode.available)
-                    .accessibilityLabel("\(game.name)，\(mode.title)")
-                    .accessibilityHint(mode.available ? (mode.requiresLogin ? "联网玩法，进入时确认登录。" : "直接进入这个玩法。") : "当前客户端暂未提供这个玩法，可在 Play 中查看。")
-                    .accessibilityIdentifier("games.launch.\(game.gameId).\(mode.id)")
+    private var gamesSectionHeader: some View {
+        HStack(spacing: 8) {
+            Text(isBrowsing ? "全部游戏 · \(visibleGames.count)" : "筛选结果 · \(visibleGames.count)")
+                .foregroundStyle(Color.primary)
+                .numericTransition(Double(visibleGames.count))
+            Spacer(minLength: 4)
+            Menu {
+                Picker("人数", selection: $playerFilter) {
+                    ForEach(PlayerCountFilter.allCases) { Text($0.rawValue).tag($0) }
                 }
+            } label: {
+                headerFilterPill(
+                    title: playerFilter.shortTitle,
+                    systemImage: "person.2",
+                    active: playerFilter != .any
+                )
             }
-            if game.launchModes.allSatisfy({ !$0.available }) {
-                Text("当前客户端暂未提供这些玩法，可在 Play 中查看游戏。")
-                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else if game.availableModes.contains(where: \.requiresNetwork) {
-                Text("联机玩法需要联网，进入时确认房间与登录状态。")
-                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .textCase(nil)
+            .accessibilityIdentifier("games.player-filter")
+
+            Menu {
+                Picker("排序", selection: $sortOption) {
+                    ForEach(GameSortOption.allCases) { Text($0.rawValue).tag($0) }
+                }
+            } label: {
+                headerFilterPill(
+                    title: sortOption == .recommended ? "排序" : sortOption.rawValue,
+                    systemImage: "arrow.up.arrow.down",
+                    active: sortOption != .recommended
+                )
             }
-            if game.fallbackURL != nil, let fallback {
-                Button { fallback(game) } label: { Label("在 Play 查看玩法", systemImage: "arrow.up.forward.app") }
-                    .accessibilityIdentifier("games.fallback.\(game.gameId)")
-            }
-            if game.resourceManifestURL != nil, let prepareResources {
-                Button { prepareResources(game) } label: { Label("游戏资源", systemImage: "arrow.down.circle") }
-                    .accessibilityIdentifier("games.resources.\(game.gameId)")
+            .textCase(nil)
+            .accessibilityIdentifier("games.sort")
+
+            if hasActiveFilters {
+                Button("重置", action: resetFilters)
+                    .font(.caption.weight(.medium))
+                    .textCase(nil)
+                    .accessibilityIdentifier("games.filter.reset")
             }
         }
-        .padding(.vertical, 10)
+    }
+
+    private func headerFilterPill(title: String, systemImage: String, active: Bool) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: systemImage).font(.caption2.weight(.semibold))
+            Text(title).font(.caption.weight(.medium))
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .foregroundStyle(active ? Color.white : Color.primary)
+        .background(active ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Capsule())
+    }
+
+    private func resetFilters() {
+        query = ""
+        filter = .all
+        playerFilter = .any
+        sortOption = .recommended
+    }
+
+    private func compactGameRow(_ game: NativeGame) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Button { detailGame = game } label: {
+                    HStack(spacing: 12) {
+                        GameArtworkIcon(game: game, size: 54)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(game.name)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text(game.description)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                            GameMetadataBadges(game: game)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if game.launchModes.count == 1, let singleMode = game.launchModes.first {
+                    compactModeButton(game: game, mode: singleMode, isPrimary: true)
+                } else {
+                    Button { detailGame = game } label: {
+                        Image(systemName: "info.circle")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(game.name)详情")
+                }
+            }
+
+            if game.launchModes.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(game.launchModes) { mode in
+                            compactModeButton(
+                                game: game,
+                                mode: mode,
+                                isPrimary: mode.id == game.availableModes.first?.id
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
         .accessibilityIdentifier("games.game.\(game.gameId)")
+    }
+
+    private func compactModeButton(game: NativeGame, mode: NativeGameMode, isPrimary: Bool) -> some View {
+        let button = Button { launchGame(game, mode: mode) } label: {
+            Text(mode.title)
+                .font(.caption.weight(.semibold))
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .controlSize(.small)
+        .buttonBorderShape(.capsule)
+        .disabled(accounts.isRestoring || !game.isPlayable || !mode.available)
+        .accessibilityLabel("\(game.name)，\(mode.title)")
+        .accessibilityHint(mode.available ? (mode.requiresLogin ? "联网玩法，进入时确认登录。" : "直接进入这个玩法。") : "当前客户端暂未提供这个玩法，可在 Play 中查看。")
+        .accessibilityIdentifier("games.launch.\(game.gameId).\(mode.id)")
+
+        return Group {
+            if isPrimary {
+                button.buttonStyle(.borderedProminent)
+            } else {
+                button.buttonStyle(.bordered)
+            }
+        }
     }
 
     private func gameSummary(_ game: NativeGame, subtitle: String, systemImage: String) -> some View {
@@ -430,5 +616,108 @@ private struct GameRoomJoinView: View {
             onJoin(intent)
             dismiss()
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct GameDetailSheet: View {
+    let game: NativeGame
+    let isRestoring: Bool
+    let onLaunch: (NativeGameMode) -> Void
+    var fallback: ((NativeGame) -> Void)? = nil
+    var prepareResources: ((NativeGame) -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 14) {
+                        GameCardHeader(game: game, isBrowsing: true, showsArt: !dynamicTypeSize.isAccessibilitySize)
+                        Text(game.description)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 4)
+                }
+
+                Section("选择玩法") {
+                    ForEach(game.launchModes) { mode in
+                        Button {
+                            dismiss()
+                            onLaunch(mode)
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(mode.title)
+                                        .font(.headline)
+                                        .foregroundStyle(.primary)
+                                    Text(modeSubtitle(for: mode))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(mode.available ? "开始" : "暂未开放")
+                                    .font(.subheadline.weight(.semibold))
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .foregroundStyle(mode.id == game.availableModes.first?.id && mode.available ? Color.white : Color.accentColor)
+                                    .background(
+                                        mode.id == game.availableModes.first?.id && mode.available
+                                            ? Color.accentColor
+                                            : Color.accentColor.opacity(0.12),
+                                        in: Capsule()
+                                    )
+                            }
+                            .padding(.vertical, 4)
+                        }
+                        .disabled(isRestoring || !game.isPlayable || !mode.available)
+                    }
+                }
+
+                if game.fallbackURL != nil || game.resourceManifestURL != nil {
+                    Section("更多") {
+                        if game.fallbackURL != nil, let fallback {
+                            Button {
+                                dismiss()
+                                fallback(game)
+                            } label: {
+                                Label("在 Play 查看玩法", systemImage: "arrow.up.forward.app")
+                            }
+                            .accessibilityIdentifier("games.fallback.\(game.gameId)")
+                        }
+                        if game.resourceManifestURL != nil, let prepareResources {
+                            Button {
+                                dismiss()
+                                prepareResources(game)
+                            } label: {
+                                Label("游戏资源", systemImage: "arrow.down.circle")
+                            }
+                            .accessibilityIdentifier("games.resources.\(game.gameId)")
+                        }
+                    }
+                }
+            }
+            .navigationTitle(game.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func modeSubtitle(for mode: NativeGameMode) -> String {
+        if !mode.available {
+            return mode.unavailableReason ?? "当前客户端暂未提供这个玩法"
+        }
+        var parts: [String] = []
+        parts.append(mode.requiresNetwork ? "联网玩法" : "本地直开")
+        if mode.requiresLogin { parts.append("需要登录") }
+        if mode.orientation == "landscape" { parts.append("横屏") }
+        else if mode.orientation == "portrait" { parts.append("竖屏") }
+        return parts.joined(separator: " · ")
     }
 }

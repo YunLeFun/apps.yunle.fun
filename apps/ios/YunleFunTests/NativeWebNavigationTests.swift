@@ -375,6 +375,51 @@ final class NativeWebNavigationTests: XCTestCase {
         try await fixture.acceptInput()
     }
 
+    @MainActor
+    func testUniversalLaunchLoadingShowsForAllAppsAndShowsRetryOnNonGameFailure() async throws {
+        let server = try RetryHTTPServer(rejectConnections: true)
+        try await server.start()
+        defer { server.stop() }
+        let url = try XCTUnwrap(server.url)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        let browser = WebViewController()
+        browser.usesSystemNavigationBar = true
+        browser.customTitle = "测试云应用"
+        browser.appInfo = WebAppInfo(id: "app-test", slug: "app-test", name: "测试云应用", emoji: "🧪", logo: "", themeColor: "#007AFF", description: "", category: "", developer: "", developerName: "")
+        browser.url = url
+        let navigation = UINavigationController(rootViewController: browser)
+        navigation.modalPresentationStyle = .fullScreen
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        root.present(navigation, animated: false)
+        defer {
+            browser.cancelPendingAuthorizations()
+            root.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKey()
+        }
+
+        func find(_ id: String, in view: UIView) -> UIView? {
+            if view.accessibilityIdentifier == id { return view }
+            for child in view.subviews {
+                if let match = find(id, in: child) { return match }
+            }
+            return nil
+        }
+
+        XCTAssertNotNil(find("web.launch-loading", in: browser.view), "Non-game apps must show universal loading overlay before first frame")
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline, find("games.loading-failure", in: browser.view) == nil {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertNotNil(find("games.loading-failure", in: browser.view), "Non-game apps must recover with the retry screen on navigation failure")
+        XCTAssertNil(find("web.launch-loading", in: browser.view))
+    }
+
     private func capture(_ fixture: Fixture, _ name: String) {
         let image = UIGraphicsImageRenderer(bounds: fixture.navigation.view.bounds).image { _ in
             fixture.navigation.view.drawHierarchy(in: fixture.navigation.view.bounds, afterScreenUpdates: true)

@@ -15,7 +15,7 @@ settings:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1,2'
     MARKETING_VERSION: '0.2.0'
-    CURRENT_PROJECT_VERSION: '11'
+    CURRENT_PROJECT_VERSION: '12'
     FEEDBACK_APP_GROUP: group.fun.yunle.apps
     DEVELOPMENT_TEAM: QT792GAY4C
     CODE_SIGN_STYLE: Automatic
@@ -51,6 +51,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         YunleFeedbackAppGroup: $(FEEDBACK_APP_GROUP)
+        UILaunchScreen:
+          UIImageName: Splash
+          UIImageRespectsSafeAreaInsets: false
         NSCameraUsageDescription: 用于扫描云应用和个人工坊二维码。
         NSPhotoLibraryAddUsageDescription: 用于将你选择的应用分享卡片存储到照片。
         LSApplicationQueriesSchemes: [weixin, weixinULAPI, weixinURLParamsAPI]
@@ -80,7 +83,6 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.lifestyle
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

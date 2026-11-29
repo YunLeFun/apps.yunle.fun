@@ -447,6 +447,7 @@ final class NativeWebRuntime: ObservableObject {
             onGameRoomConfirmed?(actualGameID, room, profileAccountID)
         }
         if event.state == .ready || event.state == .roomReady {
+            browser.markGameReady()
             if event.state == .ready, status.readyMilliseconds == nil {
                 status.readyMilliseconds = max(0, (ProcessInfo.processInfo.systemUptime - status.startedAt) * 1000)
                 launchLogger.notice("game=\(context.gameID, privacy: .public) mode=\(context.modeID, privacy: .public) ready-ms=\(status.readyMilliseconds ?? 0, privacy: .public)")

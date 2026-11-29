@@ -122,6 +122,67 @@ struct GameArtworkIcon: View {
     }
 }
 
+struct GameFeaturedCard: View {
+    let game: NativeGame
+    var showsArt: Bool = true
+
+    private var surfaceColor: Color {
+        if let cover = GameCover(game.gameId) {
+            return cover.color
+        }
+        switch (game.type, game.accent) {
+        case (_, "sunset"): return Color(red: 0.42, green: 0.19, blue: 0.18)
+        case ("board", _): return Color(red: 0.12, green: 0.26, blue: 0.24)
+        case ("party", _): return Color(red: 0.17, green: 0.19, blue: 0.36)
+        case ("arcade", _): return Color(red: 0.12, green: 0.28, blue: 0.38)
+        default: return Color(red: 0.16, green: 0.25, blue: 0.33)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(game.name)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                GameMetadataBadges(game: game, tint: .white.opacity(0.88))
+                if let primary = game.availableModes.first {
+                    Text(primary.title)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.white.opacity(0.22), in: Capsule())
+                        .padding(.top, 2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if showsArt, let cover = GameCover(game.gameId) {
+                Image(cover.asset)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 84, height: 64)
+                    .accessibilityHidden(true)
+            } else {
+                GameArtworkIcon(game: game, size: 48)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(width: 232, height: 96, alignment: .leading)
+        .background(
+            LinearGradient(
+                colors: [surfaceColor, surfaceColor.opacity(0.86)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
 struct GameCardHeader: View {
     let game: NativeGame
     let isBrowsing: Bool

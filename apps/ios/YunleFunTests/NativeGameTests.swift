@@ -351,6 +351,15 @@ final class NativeGameTests: XCTestCase {
         XCTAssertTrue(GamesView.GameFilter.party.matches(storm))
         XCTAssertFalse(GamesView.GameFilter.solo.matches(storm))
 
+        XCTAssertTrue(GamesView.PlayerCountFilter.one.matches(watermelon))
+        XCTAssertFalse(GamesView.PlayerCountFilter.two.matches(watermelon))
+        XCTAssertTrue(GamesView.PlayerCountFilter.two.matches(gomoku))
+        XCTAssertTrue(GamesView.PlayerCountFilter.threeToFour.matches(storm))
+        XCTAssertTrue(GamesView.PlayerCountFilter.fivePlus.matches(storm))
+        XCTAssertFalse(GamesView.PlayerCountFilter.fivePlus.matches(gomoku))
+        XCTAssertEqual(GamesView.PlayerCountFilter.any.shortTitle, "人数")
+        XCTAssertEqual(GamesView.PlayerCountFilter.threeToFour.shortTitle, "3–4 人")
+
         var custom = gameFields()
         custom["emoji"] = "🎯"
         custom["accent"] = "sunset"

@@ -47,6 +47,68 @@ final class NativeGameTests: XCTestCase {
             XCTAssertThrowsError(try NativeGame.validatedLaunchURL(url, gameID: "gomoku", modeID: "computer"), url)
         }
         XCTAssertThrowsError(try NativeGame.validatedLaunchURL("https://play.yunle.fun/games/gomoku/new-mode", gameID: "gomoku", modeID: "new-mode"))
+        XCTAssertEqual(
+            try NativeGame.validatedLaunchURL("https://play.yunle.fun/games/watermelon", gameID: "watermelon", modeID: "local").path,
+            "/games/watermelon"
+        )
+        XCTAssertThrowsError(try NativeGame.validatedLaunchURL("https://play.yunle.fun/games/watermelon/", gameID: "watermelon", modeID: "local"))
+        XCTAssertThrowsError(try NativeGame.validatedLaunchURL("https://play.yunle.fun/games/watermelon?x=1", gameID: "watermelon", modeID: "local"))
+        XCTAssertThrowsError(try NativeGame.validatedLaunchURL("https://play.yunle.fun/games/watermelon", gameID: "watermelon", modeID: "online"))
+    }
+
+    @MainActor
+    func testDynamicCatalogSupportsDirectLocalGamesAndBundledSnapshotIncludesWatermelon() throws {
+        let watermelonFields: [String: Any] = [
+            "gameId": "watermelon",
+            "appId": "watermelon",
+            "name": "合成大西瓜",
+            "description": "3D 物理合成",
+            "lifecycle": "playable",
+            "players": ["min": 1, "max": 1],
+            "type": "arcade",
+            "launchModes": [[
+                "id": "local",
+                "title": "开始合成",
+                "requiresLogin": false,
+                "requiresNetwork": false,
+                "launchURL": "https://play.yunle.fun/games/watermelon",
+                "orientation": "portrait",
+                "available": true,
+            ]],
+        ]
+        let dynamicFields: [String: Any] = [
+            "gameId": "snake",
+            "appId": "snake",
+            "name": "贪吃蛇",
+            "description": "本地或联机贪吃蛇",
+            "lifecycle": "playable",
+            "players": ["min": 1, "max": 4],
+            "type": "arcade",
+            "launchModes": [[
+                "id": "local",
+                "title": "单人挑战",
+                "requiresLogin": false,
+                "requiresNetwork": false,
+                "launchURL": "https://play.yunle.fun/games/snake/local",
+                "available": true,
+            ]],
+        ]
+        let decoded = try NativeGameCatalog.decode(catalogData(games: [gameFields(), watermelonFields, dynamicFields]))
+        let store = NativeGameCatalogStore(
+            service: GameCatalogStub(result: .success(decoded)),
+            cacheURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+            bundledData: try catalogData(games: [gameFields(), watermelonFields, dynamicFields])
+        )
+        XCTAssertEqual(store.games.map(\.gameId), ["gomoku", "watermelon", "snake"])
+        XCTAssertEqual(try store.game(id: "watermelon")?.launchURL(for: XCTUnwrap(store.game(id: "watermelon")?.mode(id: "local"))).path, "/games/watermelon")
+
+        var mismatched = watermelonFields
+        mismatched["appId"] = "cook"
+        XCTAssertThrowsError(try NativeGameCatalog.decode(catalogData(games: [mismatched])))
+
+        let bundledURL = try XCTUnwrap(Bundle.main.url(forResource: "native-game-catalog-v1", withExtension: "json"))
+        let bundledCatalog = try NativeGameCatalog.decode(Data(contentsOf: bundledURL))
+        XCTAssertTrue(bundledCatalog.games.contains(where: { $0.gameId == "watermelon" }))
     }
 
     func testCatalogCannotRepurposeAnotherMarketIdentityOrResourceManifest() throws {

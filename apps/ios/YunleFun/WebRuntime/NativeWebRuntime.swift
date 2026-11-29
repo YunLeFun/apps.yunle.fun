@@ -182,12 +182,16 @@ final class NativeWebRuntime: ObservableObject {
         present(app, url: url, catalog: catalog, library: library)
     }
 
+    private func isRegisteredGameID(_ gameID: String) -> Bool {
+        registeredGames.values.contains { $0.gameId == gameID } || NativeGame.firstReleaseIDs.contains(gameID)
+    }
+
     private func resolvedGameID(_ context: GameContext) -> String? {
         if gameSessionStatuses[context.gameID]?.phase == .roomLeft { return nil }
         if let room = gameSessionStatuses[context.gameID]?.room, let game = room.gameId {
-            return NativeGame.firstReleaseIDs.contains(game) ? game : nil
+            return isRegisteredGameID(game) ? game : nil
         }
-        return NativeGame.firstReleaseIDs.contains(context.gameID) ? context.gameID : nil
+        return isRegisteredGameID(context.gameID) ? context.gameID : nil
     }
 
     private func registeredGame(for application: CloudApplication) -> NativeGame? {
@@ -452,7 +456,7 @@ final class NativeWebRuntime: ObservableObject {
                 launchLogger.notice("game=\(context.gameID, privacy: .public) room-connected-ms=\(status.roomReadyMilliseconds ?? 0, privacy: .public)")
             }
             let gameID = event.room?.gameId ?? status.room?.gameId ?? (context.gameID == "room" ? nil : context.gameID)
-            if event.state == .ready, let gameID, NativeGame.firstReleaseIDs.contains(gameID), status.recordedGameID != gameID {
+            if event.state == .ready, let gameID, isRegisteredGameID(gameID), status.recordedGameID != gameID {
                 status.recordedGameID = gameID
                 onGameReady?(gameID, context.modeID, profileAccountID)
             }

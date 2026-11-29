@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "a7011d9ff8aeb3542a8fa6979485f8b3bbd389bd5cad67cc221c464f472d1b63",
-  "generatedAt": "2026-10-29T18:52:01.283Z",
+  "catalogVersion": "9a958c92b8a560fdad6cdbb95d950cd722db0b76a391803a6f68212968915a5d",
+  "generatedAt": "2026-11-29T08:35:37.090Z",
   "games": [
     {
       "gameId": "gomoku",
@@ -46,7 +46,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/gomoku-v1.json",
-      "resourceVersion": "3903a7af984899d4cedc76cb50c9817e7fb14092dc8e43cd57d4b0d7f5e1d5e2"
+      "resourceVersion": "b8480ab20777ebe2f79a935331a2f2a4f20e8e207c019bf4e1d2d2bc6d07b6fa"
     },
     {
       "gameId": "flight-chess",
@@ -73,7 +73,34 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/flight-chess-v1.json",
-      "resourceVersion": "77c1c8290fb05d82fd47d7fbb82f22932d2f0bc2d11625f57acfb388bb02044f"
+      "resourceVersion": "3a4b9723810a8cc50c8791699b8533198efa58ba2da9eeea792c8a579075d1ce"
+    },
+    {
+      "gameId": "storm-cloud",
+      "appId": "storm-cloud",
+      "name": "乌云是谁",
+      "description": "4–8 人云乐坊阵营推理。晴云派要点亮三朵晴云台，乌云派暗中捣乱并伺机终局反杀。",
+      "fallbackURL": "https://play.yunle.fun/games/storm-cloud",
+      "iconURL": null,
+      "type": "party",
+      "lifecycle": "beta",
+      "players": {
+        "min": 4,
+        "max": 8
+      },
+      "launchModes": [
+        {
+          "id": "online",
+          "title": "邀请联机",
+          "requiresLogin": true,
+          "requiresNetwork": true,
+          "launchURL": "https://play.yunle.fun/games/storm-cloud/online",
+          "orientation": "portrait",
+          "available": true
+        }
+      ],
+      "resourceManifestURL": "https://play.yunle.fun/native/resources/storm-cloud-v1.json",
+      "resourceVersion": "3257ed603ebe8edaf2e8f1467b344796fc79ab9b78c1a1b13a1d7f99ef426502"
     },
     {
       "gameId": "paper-star",
@@ -128,7 +155,34 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/paper-star-v1.json",
-      "resourceVersion": "38ef6921e58e2d83d1d013769a68208a762ebc64a5f37f90f827365f0280b973"
+      "resourceVersion": "6b7de6f5d981196ca1395c424d2ce6e2ce7dde7f951c1c92e95816390367f8c6"
+    },
+    {
+      "gameId": "watermelon",
+      "appId": "watermelon",
+      "name": "合成大西瓜",
+      "description": "拖动瞄准、松手落果，相同水果碰撞合成更大果实；用 Q 弹物理手感一路冲向大西瓜。",
+      "fallbackURL": "https://play.yunle.fun/games/watermelon",
+      "iconURL": null,
+      "type": "arcade",
+      "lifecycle": "playable",
+      "players": {
+        "min": 1,
+        "max": 1
+      },
+      "launchModes": [
+        {
+          "id": "local",
+          "title": "开始合成",
+          "requiresLogin": false,
+          "requiresNetwork": false,
+          "launchURL": "https://play.yunle.fun/games/watermelon",
+          "orientation": "portrait",
+          "available": true
+        }
+      ],
+      "resourceManifestURL": "https://play.yunle.fun/native/resources/watermelon-v1.json",
+      "resourceVersion": "eebcea04ab1265e31d993fd0efa13c11bf54bc0e763b516999bdd540fe46eb32"
     }
   ]
 }

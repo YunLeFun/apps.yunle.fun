@@ -59,7 +59,7 @@ struct NativeGame: Codable, Identifiable, Hashable {
     var id: String { gameId }
     var isPlayable: Bool { ["playable", "beta"].contains(lifecycle) }
     var availableModes: [NativeGameMode] { isPlayable ? launchModes.filter(\.available) : [] }
-    var matchesFirstRelease: Bool { Self.firstReleaseIDs.contains(gameId) }
+    var matchesFirstRelease: Bool { Self.validIdentifier(gameId) && appId == gameId }
     var iconApplication: CloudApplication {
         CloudApplication(id: appId, name: name, logo: iconURL, category: "游戏")
     }
@@ -75,9 +75,9 @@ struct NativeGame: Codable, Identifiable, Hashable {
         guard Self.validIdentifier(gameId), Self.validIdentifier(appId), !name.isEmpty, name.count <= 80,
               description.count <= 2_000, ["playable", "beta", "coming-soon", "retired"].contains(lifecycle),
               !launchModes.isEmpty, launchModes.count <= 8 else { throw NativeGameError.invalidCatalog }
-        // First-release Play games have the same canonical game/app ID. A
-        // mutable catalog cannot repurpose another market application's key.
-        if Self.firstReleaseIDs.contains(gameId), appId != gameId { throw NativeGameError.invalidCatalog }
+        // Play games have the same canonical game/app ID. A mutable catalog
+        // cannot repurpose another market application's key.
+        guard appId == gameId else { throw NativeGameError.invalidCatalog }
         if let players {
             guard players.min > 0, players.min <= players.max, players.max <= 16 else { throw NativeGameError.invalidCatalog }
         }
@@ -117,8 +117,10 @@ struct NativeGame: Codable, Identifiable, Hashable {
         guard validIdentifier(gameID), NativeGameMode.supportedIDs.contains(modeID),
               let url = URL(string: value), publicHTTPS(url), url.host?.lowercased() == "play.yunle.fun",
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.percentEncodedPath == "/games/\(gameID)/\(modeID)",
               parts.query == nil, parts.fragment == nil else { throw NativeGameError.invalidLaunch }
+        let matchesPath = parts.percentEncodedPath == "/games/\(gameID)/\(modeID)"
+            || (modeID == "local" && parts.percentEncodedPath == "/games/\(gameID)")
+        guard matchesPath else { throw NativeGameError.invalidLaunch }
         return url
     }
 

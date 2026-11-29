@@ -17,7 +17,23 @@ final class NativeGameRoomStore: ObservableObject {
     private var accountID: String?
     private var activated = false
     private let defaults: UserDefaults
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    private var registeredGameIDs: Set<String>
+
+    init(defaults: UserDefaults = .standard, registeredGameIDs: Set<String>? = nil) {
+        self.defaults = defaults
+        if let registeredGameIDs {
+            self.registeredGameIDs = NativeGame.firstReleaseIDs.union(registeredGameIDs.filter(NativeGame.validIdentifier))
+        } else if let data = NativeGameCatalogService.bundledData(),
+                  let bundled = try? NativeGameCatalog.decode(data) {
+            self.registeredGameIDs = NativeGame.firstReleaseIDs.union(bundled.games.map(\.gameId))
+        } else {
+            self.registeredGameIDs = NativeGame.firstReleaseIDs
+        }
+    }
+
+    func updateRegisteredGameIDs(_ ids: Set<String>) {
+        registeredGameIDs = NativeGame.firstReleaseIDs.union(ids.filter(NativeGame.validIdentifier))
+    }
 
     func activate(accountID: String?) {
         guard !activated || self.accountID != accountID else { return }
@@ -26,7 +42,7 @@ final class NativeGameRoomStore: ObservableObject {
         continuation = nil; gameID = nil
         guard accountID != nil, let data = defaults.data(forKey: key), data.count <= 2048,
               let record = try? JSONDecoder().decode(Record.self, from: data),
-              NativeGame.firstReleaseIDs.contains(record.gameID),
+              registeredGameIDs.contains(record.gameID),
               let role = NativeGameRoomIntent.Role(rawValue: record.role),
               let intent = try? NativeGameRoomIntent(input: record.inviteCode, role: role) else { return }
         continuation = intent; gameID = record.gameID
@@ -40,7 +56,7 @@ final class NativeGameRoomStore: ObservableObject {
             if continuation == intent { clear() }
             return
         }
-        guard NativeGame.firstReleaseIDs.contains(gameID) else {
+        guard registeredGameIDs.contains(gameID) else {
             if continuation?.inviteCode == intent.inviteCode { clear() }
             return
         }

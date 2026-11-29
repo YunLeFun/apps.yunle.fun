@@ -129,14 +129,14 @@ struct AppRootView: View {
                 roomCreation = nil; createdRoom = nil
                 updateFeedbackIdentity(); updateGameIdentity()
             }
-            .onChange(of: games.catalog?.catalogVersion) { _ in runtime.updateGameCatalog(games.games) }
+            .onChange(of: games.catalog?.catalogVersion) { _ in syncNativeGameCatalog() }
             .onChange(of: accounts.isRestoring) { _ in drainDeferredGameLaunch() }
             .onChange(of: accounts.initialRestorePhase) { _ in drainDeferredGameLaunch() }
             .onChange(of: catalog.isLoading) { _ in drainDeferredGameLaunch() }
             .task {
-                runtime.updateGameCatalog(games.games)
+                syncNativeGameCatalog()
                 await games.load()
-                runtime.updateGameCatalog(games.games)
+                syncNativeGameCatalog()
             }
     }
 
@@ -193,6 +193,11 @@ struct AppRootView: View {
                 }
         }
     }
+    private func syncNativeGameCatalog() {
+        runtime.updateGameCatalog(games.games)
+        gameRooms.updateRegisteredGameIDs(Set(games.games.map(\.gameId)))
+    }
+
     private func handleLink(_ url: URL) {
         // 跨 App 授权入口优先：只弹授权面板，不切换 Tab、不打断当前页面
         if crossAppAuthorization.handle(url, runtime: runtime, accounts: accounts) {

@@ -324,6 +324,82 @@ final class WorkshopStoreTests: XCTestCase {
         do { _ = try await pending.value; XCTFail() }
         catch { XCTAssertEqual(error as? WorkshopError, .identityChanged) }
     }
+
+    func testWorkshopHomeCachePersistsPerAccountAndEvictsRevokedOrDeletedData() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let firstCache = WorkshopHomeCache(directory: directory)
+        let accounts = WorkshopAccounts("owner")
+        let service = WorkshopFixture()
+        let listStore = MyWorkshopsStore(accounts: accounts, service: service, cache: firstCache)
+        await listStore.refresh()
+        XCTAssertEqual(listStore.switchableWorkshops.map(\.id), ["ABC234"])
+
+        let pageStore = WorkshopPageStore(id: "ABC234", accounts: accounts, service: service, cache: firstCache)
+        await pageStore.refresh()
+        XCTAssertEqual(pageStore.page?.apps.map(\.id), ["app-one"])
+
+        // New cache instance simulates app relaunch.
+        let relaunchedCache = WorkshopHomeCache(directory: directory)
+        let warmList = MyWorkshopsStore(accounts: accounts, service: WorkshopFixture(), cache: relaunchedCache)
+        XCTAssertTrue(warmList.hasCachedWorkshops)
+        XCTAssertFalse(warmList.hasLoaded)
+        XCTAssertEqual(warmList.switchableWorkshops.map(\.id), ["ABC234"])
+
+        // Another account must never see owner's cached workshops or pages.
+        let otherAccounts = WorkshopAccounts("other")
+        let otherList = MyWorkshopsStore(accounts: otherAccounts, service: WorkshopFixture(), cache: relaunchedCache)
+        XCTAssertFalse(otherList.hasCachedWorkshops)
+        XCTAssertTrue(otherList.switchableWorkshops.isEmpty)
+        XCTAssertNil(relaunchedCache.page(id: "ABC234", for: "other"))
+
+        // Disk-hydrated WorkshopPageStore exposes cached apps immediately but STILL revalidates on loadIfNeeded().
+        let revalidatingService = WorkshopFixture()
+        let warmPage = WorkshopPageStore(id: "ABC234", accounts: accounts, service: revalidatingService, cache: relaunchedCache)
+        XCTAssertEqual(warmPage.page?.apps.map(\.id), ["app-one"])
+        await warmPage.loadIfNeeded(maxAge: 60)
+        let readsAfterColdStart = await revalidatingService.pageReads
+        XCTAssertEqual(readsAfterColdStart, 1)
+
+        // Second loadIfNeeded within maxAge skips redundant request.
+        await warmPage.loadIfNeeded(maxAge: 60)
+        let readsAfterFreshHit = await revalidatingService.pageReads
+        XCTAssertEqual(readsAfterFreshHit, 1)
+
+        // Revoked response clears cached page.
+        let revokedPage = WorkshopPageStore(id: "ABC234", accounts: accounts, service: WorkshopFixture(initialAccess: .none), cache: relaunchedCache)
+        await revokedPage.refresh()
+        XCTAssertNil(relaunchedCache.page(id: "ABC234", for: "owner"))
+
+        // Disabled workshop is never retained in page cache.
+        let disabledPage = WorkshopPageStore(id: "ABC234", accounts: accounts, service: WorkshopFixture(disabled: true), cache: relaunchedCache)
+        await disabledPage.refresh()
+        XCTAssertNil(relaunchedCache.page(id: "ABC234", for: "owner"))
+
+        // Removing the account deletes its cache file.
+        relaunchedCache.delete(accountID: "owner")
+        XCTAssertTrue(WorkshopHomeCache(directory: directory).switchableWorkshops(for: "owner").isEmpty)
+    }
+
+    func testMyWorkshopsStoreRefreshIfStaleRespectsMaxAge() async {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let accounts = WorkshopAccounts("owner"), service = WorkshopFixture()
+        let store = MyWorkshopsStore(accounts: accounts, service: service, now: { now })
+        await store.refreshIfStale(maxAge: 30)
+        let firstReads = await service.privateReads
+        XCTAssertEqual(firstReads, 2)
+
+        now = now.addingTimeInterval(20)
+        await store.refreshIfStale(maxAge: 30)
+        let secondReads = await service.privateReads
+        XCTAssertEqual(secondReads, 2)
+
+        now = now.addingTimeInterval(11)
+        await store.refreshIfStale(maxAge: 30)
+        let thirdReads = await service.privateReads
+        XCTAssertEqual(thirdReads, 4)
+    }
 }
 @MainActor
 private final class WorkshopAccounts: IdentityScopedAccountAuthorizing {
@@ -347,6 +423,7 @@ private actor WorkshopGate {
 }
 private actor WorkshopFixture: WorkshopServing {
     var privateReads = 0
+    var pageReads = 0
     var writes = 0
     let loadGate: WorkshopGate?, writeGate: WorkshopGate?, pageGate: WorkshopGate?
     let failWrites: Bool, failPageAfterWrite: Bool, initialAccess: WorkshopAccess, disabled: Bool, paid: Bool, membershipRequired: Bool
@@ -366,6 +443,7 @@ private actor WorkshopFixture: WorkshopServing {
     }
     func joined(identity: AuthorizedAccount) async throws -> [PersonalWorkshop] { privateReads += 1; return [workshop()] }
     func page(id: String, identity: AuthorizedAccount?) async throws -> WorkshopPage {
+        pageReads += 1
         await pageGate?.wait()
         if unauthorizedPageOnce { unauthorizedPageOnce = false; throw WorkshopError.unauthorized }
         if failPageAfterWrite && writes > 0 { throw WorkshopError.unavailable }

@@ -36,6 +36,7 @@ struct ApplicationIconImage<Fallback: View>: View {
     @State private var loaded: LoadedApplicationIcon?
     @State private var loadedKey: Request?
     @State private var finishedKey: Request?
+    @State private var showsLoadingSpinner = false
     private struct Request: Hashable { let candidates: [ApplicationIconCandidate]; let pixels: Int }
     private var key: Request { Request(candidates: candidates, pixels: pixelSize) }
     private var displayedIcon: LoadedApplicationIcon? {
@@ -59,23 +60,41 @@ struct ApplicationIconImage<Fallback: View>: View {
                     .background(loaded.candidate.role == .appIcon ? Color.clear : placeholderFill)
                     .modifier(ApplicationIconAvailabilityStyle(isUnavailable: isUnavailable))
             } else if !candidates.isEmpty && finishedKey != key {
-                ProgressView().controlSize(.small)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(placeholderFill)
+                ZStack {
+                    placeholderFill
+                    if showsLoadingSpinner {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { fallback() }
         }
         .task(id: key) {
             let request = key
+            showsLoadingSpinner = false
+            let spinnerTask: Task<Void, Never>? = displayedIcon == nil ? Task {
+                do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
+                guard !Task.isCancelled, loaded == nil || loadedKey != request, finishedKey != request else { return }
+                showsLoadingSpinner = true
+            } : nil
+            defer {
+                spinnerTask?.cancel()
+                showsLoadingSpinner = false
+            }
             // SwiftUI restarts this task on reappearance, even for the same key.
             // Keep already displayed artwork while resolving the current request.
             let started = Date()
             do {
                 if let cached = try await pipeline.cachedIconFromDisk(request.candidates, pixelSize: request.pixels) {
                     try Task.checkCancellation()
+                    spinnerTask?.cancel()
+                    showsLoadingSpinner = false
                     loaded = cached; loadedKey = request
                 }
                 let value = try await pipeline.load(request.candidates, pixelSize: request.pixels)
                 try Task.checkCancellation()
+                spinnerTask?.cancel()
+                showsLoadingSpinner = false
                 // Memory-cache hits swap instantly so revisited screens don't
                 // flicker; only real network / decode waits fade in.
                 withAnimation(Date().timeIntervalSince(started) > 0.08 ? .easeInOut(duration: 0.15) : nil) {

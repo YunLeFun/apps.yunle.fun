@@ -17,8 +17,6 @@ struct HomeView: View {
     @State private var isRefreshing = false
     @State private var showScanner = false
     @State private var removals = 0
-    /// Width between the layout margins, measured by the grid's scroll view.
-    @State private var gridWidth: CGFloat = 0
     @State private var openFolder: HomeFolderSelection?
     @State private var pinChanges = 0
     let browse: () -> Void
@@ -95,11 +93,12 @@ struct HomeView: View {
                 }
             } else {
                 if dynamicTypeSize.isAccessibilitySize {
-                    List { homeSections }
+                    List { homeSections(metrics: gridMetrics(for: 0)) }
                 } else {
                     GeometryReader { proxy in
+                        let metrics = gridMetrics(for: proxy.size.width)
                         ScrollView {
-                            VStack(alignment: .leading, spacing: 28) { homeSections }
+                            VStack(alignment: .leading, spacing: 28) { homeSections(metrics: metrics) }
                                 .padding(.horizontal, HomeGridMetrics.margin)
                                 .padding(.vertical)
                                 .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .topLeading)
@@ -109,7 +108,6 @@ struct HomeView: View {
                                 .animation(Motion.fade, value: sync.phase)
                                 .animation(Motion.fade, value: runtime.applications.count)
                         }
-                        .modifier(HomeGridWidthReader(width: proxy.size.width, into: $gridWidth))
                     }
                 }
             }
@@ -154,7 +152,7 @@ struct HomeView: View {
                         optionsLabel
                     }
                     .accessibilityLabel("云居选项")
-                    .accessibilityValue(showsSyncActivity ? "正在同步云居" : "")
+                    .accessibilityValue(showsSyncActivity ? "正在同步云居" : (showsCatalogActivity ? "正在载入应用信息" : ""))
                     .accessibilityIdentifier("home.options")
                 } else {
                     Menu {
@@ -175,7 +173,7 @@ struct HomeView: View {
                         }
                     } label: { optionsLabel }
                     .accessibilityLabel("云居选项")
-                    .accessibilityValue(showsSyncActivity ? "正在同步云居" : "")
+                    .accessibilityValue(showsSyncActivity ? "正在同步云居" : (showsCatalogActivity ? "正在载入应用信息" : ""))
                     .accessibilityIdentifier("home.options")
                 }
             }
@@ -186,11 +184,19 @@ struct HomeView: View {
         sync.isActive && sync.isSyncing && !isRefreshing
     }
 
-    /// Keep the options button's footprint while sync runs in the background.
+    private var showsCatalogActivity: Bool {
+        showsCatalogLoadingRow && !isRefreshing
+    }
+
+    private var showsBackgroundActivity: Bool {
+        showsSyncActivity || showsCatalogActivity
+    }
+
+    /// Keep the options button's footprint while sync or catalog refresh runs in the background.
     /// Pull-to-refresh already supplies its own system activity indicator.
     private var optionsLabel: some View {
         ZStack {
-            if showsSyncActivity {
+            if showsBackgroundActivity {
                 ProgressView()
                     .controlSize(.small)
                     .allowsHitTesting(false)
@@ -219,6 +225,7 @@ struct HomeView: View {
 
     private var editCanvas: some View {
         GeometryReader { proxy in
+            let metrics = gridMetrics(for: proxy.size.width)
             HomeScrollView { scroller in
                 HomeEditCanvas(
                     dock: library.snapshot.dockVisible ? library.snapshot.dockApplications.map(current) : nil,
@@ -254,12 +261,11 @@ struct HomeView: View {
                 .animation(Motion.standard(reduceMotion: reduceMotion), value: layoutKey)
             }
             .accessibilityIdentifier("home.edit.canvas")
-            .modifier(HomeGridWidthReader(width: proxy.size.width, into: $gridWidth))
         }
     }
 
-    private var metrics: HomeGridMetrics {
-        HomeGridMetrics(width: gridWidth > 0 ? gridWidth : 370, sizeClass: sizeClass)
+    private func gridMetrics(for containerWidth: CGFloat) -> HomeGridMetrics {
+        HomeGridMetrics(width: containerWidth > 0 ? containerWidth - 2 * HomeGridMetrics.margin : 370, sizeClass: sizeClass)
     }
 
     private func current(_ app: CloudApplication) -> CloudApplication {
@@ -318,7 +324,7 @@ struct HomeView: View {
     }
 
     private var showsCatalogNotice: Bool {
-        showsCatalogLoadingRow || (catalogFailure != nil && !combinesOfflineFailures)
+        catalogFailure != nil && !combinesOfflineFailures
     }
 
     private var showsSyncNotice: Bool {
@@ -334,12 +340,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var catalogStatus: some View {
-        if showsCatalogLoadingRow {
-            ProgressView("正在载入应用信息")
-                .font(.subheadline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityIdentifier("home.catalog.loading")
-        } else if let failure = catalogFailure, !combinesOfflineFailures {
+        if let failure = catalogFailure, !combinesOfflineFailures {
             HomeStatusStrip(
                 systemImage: "wifi.exclamationmark",
                 message: failure.isOffline ? "应用信息载入失败" : "应用信息载入失败。\(failure.message)",
@@ -424,7 +425,7 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder private var homeSections: some View {
+    @ViewBuilder private func homeSections(metrics: HomeGridMetrics) -> some View {
         // Accessibility text uses a List. Each notice has to be its own row so
         // the conflict link stays a real navigation row; the regular home groups
         // them tightly inside the scroll view.
@@ -439,17 +440,17 @@ struct HomeView: View {
         // the same order so it doesn't move when jiggling starts.
         if library.snapshot.dockVisible && !library.snapshot.dockApplications.isEmpty {
             if dynamicTypeSize.isAccessibilitySize {
-                section("常用应用", applications: library.snapshot.dockApplications.map(current))
+                section("常用应用", applications: library.snapshot.dockApplications.map(current), metrics: metrics)
             } else {
-                dock(library.snapshot.dockApplications.map(current))
+                dock(library.snapshot.dockApplications.map(current), metrics: metrics)
             }
         }
         if showRecent && library.snapshot.applications.count > 4 {
             let recent = Array(library.snapshot.recentApplications.prefix(4)).map(current)
-            if !recent.isEmpty { section("最近使用", applications: recent) }
+            if !recent.isEmpty { section("最近使用", applications: recent, metrics: metrics) }
         }
         let main = mainItems
-        if !main.isEmpty { mainSection(main) }
+        if !main.isEmpty { mainSection(main, metrics: metrics) }
     }
 
     /// 我的应用 with folders collapsed into folder cells.
@@ -457,13 +458,13 @@ struct HomeView: View {
         HomeGridItem.items(mainApplications.map(current), folders: library.snapshot.configuration.folders)
     }
 
-    @ViewBuilder private func mainSection(_ items: [HomeGridItem]) -> some View {
+    @ViewBuilder private func mainSection(_ items: [HomeGridItem], metrics: HomeGridMetrics) -> some View {
         if dynamicTypeSize.isAccessibilitySize {
             Section("我的应用") {
                 ForEach(items) { item in
                     switch item {
-                    case .app(let app): applicationButton(app)
-                    case .folder(let folder, let apps): folderButton(folder, apps: apps)
+                    case .app(let app): applicationButton(app, labelWidth: metrics.labelWidth)
+                    case .folder(let folder, let apps): folderButton(folder, apps: apps, labelWidth: metrics.labelWidth)
                     }
                 }
             }
@@ -474,8 +475,8 @@ struct HomeView: View {
                     ForEach(items) { item in
                         Group {
                             switch item {
-                            case .app(let app): applicationButton(app)
-                            case .folder(let folder, let apps): folderButton(folder, apps: apps)
+                            case .app(let app): applicationButton(app, labelWidth: metrics.labelWidth)
+                            case .folder(let folder, let apps): folderButton(folder, apps: apps, labelWidth: metrics.labelWidth)
                             }
                         }
                         .transition(Motion.appear(reduceMotion: reduceMotion))
@@ -486,7 +487,7 @@ struct HomeView: View {
         }
     }
 
-    private func folderButton(_ folder: HomeFolder, apps: [CloudApplication]) -> some View {
+    private func folderButton(_ folder: HomeFolder, apps: [CloudApplication], labelWidth: CGFloat) -> some View {
         Button { openFolder = HomeFolderSelection(id: folder.id) } label: {
             if dynamicTypeSize.isAccessibilitySize {
                 Label {
@@ -496,7 +497,7 @@ struct HomeView: View {
                     }
                 } icon: { Image(systemName: "folder") }
             } else {
-                HomeAppGlyph(name: folder.name, labelWidth: metrics.labelWidth) { HomeFolderIcon(apps: apps) }
+                HomeAppGlyph(name: folder.name, labelWidth: labelWidth) { HomeFolderIcon(apps: apps) }
                     .contentShape(Rectangle())
                     .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
@@ -537,11 +538,11 @@ struct HomeView: View {
         }
     }
 
-    @ViewBuilder private func section(_ title: String, applications: [CloudApplication]) -> some View {
+    @ViewBuilder private func section(_ title: String, applications: [CloudApplication], metrics: HomeGridMetrics) -> some View {
         if dynamicTypeSize.isAccessibilitySize {
             Section(title) {
                 ForEach(applications, id: \.homeKey) { app in
-                    applicationButton(app)
+                    applicationButton(app, labelWidth: metrics.labelWidth)
                 }
             }
         } else {
@@ -549,7 +550,7 @@ struct HomeView: View {
                 Text(title).font(.headline).accessibilityAddTraits(.isHeader)
                 LazyVGrid(columns: metrics.gridItems, spacing: HomeGridMetrics.rowSpacing) {
                     ForEach(applications, id: \.homeKey) { app in
-                        applicationButton(app).transition(Motion.appear(reduceMotion: reduceMotion))
+                        applicationButton(app, labelWidth: metrics.labelWidth).transition(Motion.appear(reduceMotion: reduceMotion))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -559,10 +560,10 @@ struct HomeView: View {
 
     /// 常用应用 as a Home Screen dock: no visible title or names, one row of up
     /// to four icons. VoiceOver keeps the section name and every app name.
-    private func dock(_ applications: [CloudApplication]) -> some View {
+    private func dock(_ applications: [CloudApplication], metrics: HomeGridMetrics) -> some View {
         HomeDockPlatter {
             HomeDockRow(items: applications.map(HomeDockItem.init), metrics: metrics) { item in
-                applicationButton(item.app, showsName: false).transition(Motion.appear(reduceMotion: reduceMotion))
+                applicationButton(item.app, showsName: false, labelWidth: metrics.labelWidth).transition(Motion.appear(reduceMotion: reduceMotion))
             }
         }
         .accessibilityElement(children: .contain)
@@ -570,12 +571,12 @@ struct HomeView: View {
         .accessibilityIdentifier("home.dock")
     }
 
-    private func applicationButton(_ app: CloudApplication, showsName: Bool = true) -> some View {
+    private func applicationButton(_ app: CloudApplication, showsName: Bool = true, labelWidth: CGFloat) -> some View {
         Button { runtime.open(app, catalog: catalog, library: library) } label: {
             if dynamicTypeSize.isAccessibilitySize {
                 ApplicationRow(application: app).foregroundStyle(.primary)
             } else {
-                HomeAppGlyph(name: app.name, showsName: showsName, labelWidth: metrics.labelWidth, isUnavailable: app.isUnavailable == true) {
+                HomeAppGlyph(name: app.name, showsName: showsName, labelWidth: labelWidth, isUnavailable: app.isUnavailable == true) {
                     ApplicationIcon(application: app, size: HomeGridMetrics.iconSize)
                 }
                 .contentShape(Rectangle())
@@ -668,18 +669,6 @@ private struct RunningApplicationsView: View {
         }
         .accessibilityIdentifier("home.running.list")
         .navigationTitle("正在运行")
-    }
-}
-
-/// Feeds the scroll view's width, minus the layout margins, to the grid metrics.
-private struct HomeGridWidthReader: ViewModifier {
-    let width: CGFloat
-    @Binding var into: CGFloat
-
-    func body(content: Content) -> some View {
-        content
-            .onAppear { into = width - 2 * HomeGridMetrics.margin }
-            .onChange(of: width) { into = $0 - 2 * HomeGridMetrics.margin }
     }
 }
 

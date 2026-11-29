@@ -381,6 +381,51 @@ final class HomeSyncTests: XCTestCase {
         }
     }
 
+    func testScheduleIfStaleSkipsRecentIdleSyncButRunsWhenStaleOrDirtyOrFailed() async throws {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let library = HomeLibrary(directory: directory, accountID: "a")
+        let service = HomeTestService(remote: cloud("a", installed: ["app-1"]))
+        let sync = HomeSyncCoordinator(accounts: HomeTestAuthorizer("a"), library: library, service: service,
+                                       monitorNetwork: false, now: { now })
+        await sync.synchronize()
+        XCTAssertEqual(sync.phase, .idle)
+        let initialLoads = await service.loadCount
+        XCTAssertEqual(initialLoads, 1)
+
+        // Within maxAge while idle and clean: no scheduled sync.
+        now = now.addingTimeInterval(30)
+        sync.scheduleIfStale(maxAge: 60)
+        try await Task.sleep(nanoseconds: 650_000_000)
+        let afterFreshSchedule = await service.loadCount
+        XCTAssertEqual(afterFreshSchedule, 1)
+
+        // Past maxAge: schedules sync.
+        now = now.addingTimeInterval(31)
+        sync.scheduleIfStale(maxAge: 60)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let afterStaleSchedule = await service.loadCount
+        XCTAssertEqual(afterStaleSchedule, 2)
+
+        // Pending local changes within maxAge: still schedules sync.
+        now = now.addingTimeInterval(10)
+        library.add(CloudApplication(id: "app-2", name: "新应用"))
+        sync.scheduleIfStale(maxAge: 60)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let writesAfterEdit = await service.writes.count
+        XCTAssertEqual(writesAfterEdit, 1)
+
+        // Failed phase within maxAge: still schedules sync.
+        let failingService = HomeTestService(remote: cloud("b"), loadFailure: URLError(.notConnectedToInternet))
+        let failingSync = HomeSyncCoordinator(accounts: HomeTestAuthorizer("a"), library: library, service: failingService,
+                                              monitorNetwork: false, now: { now })
+        await failingSync.synchronize()
+        guard case .failed = failingSync.phase else { return XCTFail("Expected failed phase") }
+        failingSync.scheduleIfStale(maxAge: 60)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let failedLoads = await failingService.loadCount
+        XCTAssertEqual(failedLoads, 2)
+    }
+
     private func iCloud(_ store: HomeTestKeyValueStore, identity: @escaping () -> Data? = { Data("apple-id-a".utf8) }) -> HomeICloudSync {
         let suite = "HomeSyncTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -414,6 +459,7 @@ private actor HomeTestService: HomeSyncServing {
     private let loadGate: HomeTestGate?
     private let saveGate: HomeTestGate?
     private var unauthorizedOnce: Bool
+    private(set) var loadCount = 0
     private(set) var writes: [HomeScreenWrite] = []
     init(remote: RemoteHomeScreen, loadFailure: Error? = nil, loadGate: HomeTestGate? = nil,
          saveGate: HomeTestGate? = nil, unauthorizedOnce: Bool = false) {
@@ -421,6 +467,7 @@ private actor HomeTestService: HomeSyncServing {
         self.saveGate = saveGate; self.unauthorizedOnce = unauthorizedOnce
     }
     func load(identity: AuthorizedAccount) async throws -> RemoteHomeScreen {
+        loadCount += 1
         let response = remote
         await loadGate?.wait()
         if let loadFailure { throw loadFailure }

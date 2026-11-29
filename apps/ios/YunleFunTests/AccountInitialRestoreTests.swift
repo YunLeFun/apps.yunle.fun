@@ -499,6 +499,32 @@ final class AccountInitialRestoreTests: XCTestCase {
                                          proofIsCurrent: store.isCurrent(unproven)))
     }
 
+    func testIsAwaitingInitialLocalIdentityClearsOnLocalOverviewBeforeNetworkFinishes() async throws {
+        let gate = InitialRestoreGate()
+        let api = InitialRestoreAPI(gate: gate, gatedToken: "saved-a")
+        let store = try makeStore(ids: ["a"], activeID: "a", api: api)
+        XCTAssertFalse(store.isAwaitingInitialLocalIdentity)
+        store.prepareInitialRestore()
+        XCTAssertTrue(store.isAwaitingInitialLocalIdentity)
+
+        let restoringTask = Task { @MainActor in await store.consumeInitialRestore() }
+        addTeardownBlock { restoringTask.cancel(); await gate.open(); await restoringTask.value }
+        try await waitForEntry(gate)
+        XCTAssertEqual(store.user?.id, "a")
+        XCTAssertFalse(store.isAwaitingInitialLocalIdentity, "Local identity should be ready before remote profile refresh returns")
+        XCTAssertTrue(store.isRestoring)
+
+        await gate.open()
+        await restoringTask.value
+        XCTAssertFalse(store.isAwaitingInitialLocalIdentity)
+
+        let manualStore = try makeStore(ids: ["a", "b"], activeID: "a")
+        manualStore.prepareInitialRestore()
+        XCTAssertTrue(manualStore.isAwaitingInitialLocalIdentity)
+        try await manualStore.select("b")
+        XCTAssertFalse(manualStore.isAwaitingInitialLocalIdentity, "Manual selection settles initial restore immediately")
+    }
+
     private func makeStore(ids: [String] = [], activeID: String? = nil, api: InitialRestoreAPI = InitialRestoreAPI(),
                            signInOverview: (@Sendable (AccountSession, AccountSignInCommit) async throws -> AccountOverview)? = nil,
                            initialRestoreReconciliationOverview: (@Sendable (AccountSession) async throws -> AccountOverview)? = nil) throws -> AccountStore {

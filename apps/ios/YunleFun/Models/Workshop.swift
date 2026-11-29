@@ -72,7 +72,7 @@ struct WorkshopMembership: Codable, Identifiable, Equatable {
               joinedAt.map(CommunityValue.timestamp) ?? true else { throw WorkshopError.invalidResponse }
     }
 }
-struct WorkshopManagement: Decodable, Equatable {
+struct WorkshopManagement: Codable, Equatable {
     var workshop: PersonalWorkshop
     var pending: [WorkshopMembership]
     var guests: [WorkshopMembership]
@@ -92,7 +92,7 @@ struct WorkshopManagement: Decodable, Equatable {
         switch member.status { case .pending: pending.append(member); case .active: guests.append(member); case .blocked: blocked.append(member); default: break }
     }
 }
-struct WorkshopPage: Decodable {
+struct WorkshopPage: Codable, Equatable {
     let surface: String
     let access: WorkshopAccess
     let workshop: PersonalWorkshop

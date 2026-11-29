@@ -6,6 +6,73 @@ import XCTest
 
 @MainActor
 final class HomeLayoutVisualTests: XCTestCase {
+    func testHomeCatalogLoadingDoesNotShiftApplicationPositions() async throws {
+        let gate = HomeStateLoadGate()
+        let offlineApp = CloudApplication(id: "offline-reading", name: "离线阅读", emoji: "📖")
+        let remote = RemoteHomeScreen(revision: String(repeating: "c", count: 64),
+            configuration: HomeConfiguration(installedApps: [
+                HomeAppReference(appId: "offline-reading"),
+                HomeAppReference(appId: "air-conditioner")
+            ]))
+        let fixture = try await HomeStateFixture(service: HomeStateService(remote: remote),
+                                                 catalogService: HomeCatalogGatedFixture(gate: gate))
+        defer { fixture.close(); Task { await gate.open() } }
+        fixture.library.add(offlineApp)
+        try fixture.library.adopt(remote)
+        fixture.library.updateCatalog([offlineApp], markingMissingPublicAppsUnavailable: true)
+        _ = try await fixture.readScreen(named: "home-before-catalog-load", containing: "离线阅读", test: self)
+        let idleBounds = try XCTUnwrap(fixture.visibleTextBounds["离线阅读"])
+        XCTAssertNil(fixture.toolbarActivityFrame)
+
+        let loading = Task { await fixture.catalog.load() }
+        defer { loading.cancel() }
+        try await gate.waitUntilEntered()
+        _ = try await fixture.readScreen(named: "home-during-catalog-load", containing: "离线阅读", test: self)
+        let duringBounds = try XCTUnwrap(fixture.visibleTextBounds["离线阅读"])
+        XCTAssertNotNil(fixture.toolbarActivityFrame, "Background catalog refresh must indicate activity in the navigation bar")
+        XCTAssertEqual(duringBounds.minY, idleBounds.minY, accuracy: 0.002, "Catalog loading must not shift home applications")
+
+        await gate.open(); await loading.value
+        fixture.library.updateCatalog(fixture.catalog.applications, markingMissingPublicAppsUnavailable: true)
+        _ = try await fixture.readScreen(named: "home-after-catalog-load", containing: "云空调", test: self)
+        let afterBounds = try XCTUnwrap(fixture.visibleTextBounds["离线阅读"])
+        XCTAssertNil(fixture.toolbarActivityFrame)
+        XCTAssertEqual(afterBounds.minY, idleBounds.minY, accuracy: 0.002, "Finishing catalog load must not shift home applications")
+    }
+
+    func testCachedWorkshopHomeRendersImmediatelyWhileRevalidatingAndFailsClosedOnRevocation() async throws {
+        let cacheDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cacheDirectory) }
+        let cache = WorkshopHomeCache(directory: cacheDirectory)
+        let workshop = PersonalWorkshop(id: "ABC234", ownerName: "云乐坊", ownerAvatar: nil,
+            name: "云乐坊私有工坊", description: nil, joinPolicy: .closed, status: .active, ownerUid: "home-state-user")
+        let cachedApps = [
+            CloudApplication(id: "workspace-admin", name: "管理后台", websiteUrl: "https://admin.yunle.fun", emoji: "🛠️",
+                             accessMode: "login_required", audience: "workshop", accessWorkshopID: "ABC234"),
+            CloudApplication(id: "workspace-support", name: "支持中心", websiteUrl: "https://support.yunle.fun", emoji: "💬",
+                             accessMode: "login_required", audience: "workshop", accessWorkshopID: "ABC234")
+        ]
+        cache.saveSwitchableWorkshops([workshop], for: "home-state-user")
+        cache.savePage(WorkshopPage(surface: "workshop", access: .active, workshop: workshop, apps: cachedApps), for: "home-state-user")
+
+        let gate = HomeStateLoadGate()
+        let fixture = try await HomeStateFixture(service: HomeStateService(),
+            workshopService: HomeWorkspaceServiceFixture(access: .none, firstPageGate: gate),
+            workspaceID: "ABC234", workshopCache: cache)
+        defer { fixture.close(); Task { await gate.open() } }
+
+        let cachedText = try await fixture.readScreen(named: "home-workspace-cached-while-revalidating", containing: "支持中心", test: self)
+        XCTAssertTrue(cachedText.contains("管理后台"))
+        XCTAssertTrue(cachedText.contains("支持中心"))
+
+        await gate.open()
+        let revokedText = try await fixture.readScreen(named: "home-workspace-revoked-after-revalidation", containing: "暂不能访问这个工坊", test: self)
+        XCTAssertTrue(revokedText.contains("暂不能访问这个工坊"))
+        XCTAssertFalse(revokedText.contains("管理后台"))
+        XCTAssertFalse(revokedText.contains("支持中心"))
+        XCTAssertNil(cache.page(id: "ABC234", for: "home-state-user"))
+    }
+
     func testServiceOutagesKeepSeparateFailureNotices() async throws {
         let fixture = try await HomeStateFixture(service: HomeStateService(failure: HomeSyncError.unavailable),
             catalogService: ImmediateCatalogFailure(error: CatalogError.http(500)))
@@ -527,6 +594,7 @@ private final class HomeStateFixture {
     init(service: HomeStateService, size: DynamicTypeSize = .large, dark: Bool = false,
          width: CGFloat = 390, height: CGFloat = 844,
          workshopService: WorkshopServing? = nil, workspaceID: String = "", workspacePicker: Bool = false,
+         workshopCache: WorkshopHomeCache? = nil,
          catalogService: CatalogServing = CatalogService(), additionalAccountID: String? = nil) async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let authHost = UUID().uuidString.lowercased() + ".home-state.test"
@@ -572,7 +640,7 @@ private final class HomeStateFixture {
                 _ = try await iconPipeline.load([candidate], pixelSize: Int(HomeGridMetrics.iconSize * UIScreen.main.scale))
             }
         }
-        let workspaceStore = workshopService.map { MyWorkshopsStore(accounts: accounts, service: $0) }
+        let workspaceStore = workshopService.map { MyWorkshopsStore(accounts: accounts, service: $0, cache: workshopCache) }
         let content = Group {
             if workspacePicker, let workspaceStore {
                 HomeWorkspacePicker(accounts: accounts, workshops: workspaceStore,
@@ -581,7 +649,8 @@ private final class HomeStateFixture {
             } else {
                 NavigationStack {
                     if let workshopService {
-                        HomeWorkspaceView(accounts: accounts, service: workshopService, defaults: workspaceDefaults, iconPipeline: iconPipeline, browse: {})
+                        HomeWorkspaceView(accounts: accounts, service: workshopService, defaults: workspaceDefaults,
+                                          iconPipeline: iconPipeline, cache: workshopCache, browse: {})
                     } else { HomeView {} }
                 }
             }

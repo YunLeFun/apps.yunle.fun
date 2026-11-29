@@ -50,7 +50,10 @@ struct YunleFunApp: App {
         _runtime = StateObject(wrappedValue: runtime)
         let assistantHistory = AssistantHistory()
         let accounts = AccountStore(accountWillRemove: { id in try runtime.retireAccount(id) },
-                                    accountDidRemove: { id in assistantHistory.deleteAll(accountID: id) },
+                                    accountDidRemove: { id in
+                                        assistantHistory.deleteAll(accountID: id)
+                                        WorkshopHomeCache.shared.delete(accountID: id)
+                                    },
                                     identityDidChange: { id in
             diagnostics.activateAccount(id)
             diagnostics.record(.info, message: "account.scope.activated")
@@ -144,7 +147,7 @@ struct YunleFunApp: App {
                     runtime.applicationCache.setApplicationActive($0 == .active)
                     if $0 == .active {
                         diagnostics.record(.info, message: "app.foregrounded")
-                        homeSync.schedule()
+                        homeSync.scheduleIfStale(maxAge: 60)
                         Task { await assistantRollout.refresh() }
                     }
                 }

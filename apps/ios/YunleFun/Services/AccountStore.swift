@@ -20,6 +20,7 @@ final class AccountStore: ObservableObject {
     @Published private(set) var identityGeneration = UUID()
     @Published private(set) var selectionOperationGeneration = UUID()
     @Published private(set) var initialRestorePhase = AccountInitialRestorePhase.unprepared
+    @Published private(set) var isAwaitingInitialLocalIdentity = false
     private let session: AccountSession
     private let signInOverview: @Sendable (AccountSession, AccountSignInCommit) async throws -> AccountOverview
     private let initialRestoreReconciliationOverview: @Sendable (AccountSession) async throws -> AccountOverview
@@ -64,6 +65,7 @@ final class AccountStore: ObservableObject {
         if user == nil { _ = beginSelectionOperation(advancingSelectionEpoch: false) }
         initialRestoreSelection = selectionOperationGeneration
         initialRestorePhase = .pending
+        isAwaitingInitialLocalIdentity = true
     }
 
     func consumeInitialRestore() async {
@@ -291,6 +293,7 @@ final class AccountStore: ObservableObject {
     }
 
     private func publishInitialRestore(selection: UUID) async -> Bool {
+        defer { isAwaitingInitialLocalIdentity = false }
         do {
             let next = try await session.overview()
             try Task.checkCancellation()
@@ -306,6 +309,7 @@ final class AccountStore: ObservableObject {
     }
 
     private func settleInitialRestore() {
+        isAwaitingInitialLocalIdentity = false
         guard isInitialRestorePending else { return }
         initialRestoreSelection = nil
         initialRestorePhase = .settled

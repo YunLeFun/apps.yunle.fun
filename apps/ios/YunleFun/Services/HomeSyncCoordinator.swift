@@ -20,18 +20,21 @@ final class HomeSyncCoordinator: ObservableObject {
     private let service: HomeSyncServing
     private let iCloud: HomeICloudSync?
     private let monitor: NWPathMonitor?
+    private let now: () -> Date
     private var operation: Task<Void, Never>?
     private var scheduled: Task<Void, Never>?
     private var flightID: UUID?
     private var repeatRequested = false
     private var observedLibraryGeneration: UUID
+    private var lastSyncedAt: Date?
 
     init(accounts: AccountAuthorizing, library: HomeLibrary, service: HomeSyncServing = HomeSyncService(),
-         iCloud: HomeICloudSync? = nil, monitorNetwork: Bool = true) {
+         iCloud: HomeICloudSync? = nil, monitorNetwork: Bool = true, now: @escaping () -> Date = Date.init) {
         self.accounts = accounts
         self.library = library
         self.service = service
         self.iCloud = iCloud
+        self.now = now
         observedLibraryGeneration = library.generation
         monitor = monitorNetwork ? NWPathMonitor() : nil
         library.onUserChange = { [weak self] in
@@ -41,7 +44,7 @@ final class HomeSyncCoordinator: ObservableObject {
         }
         iCloud?.onExternalChange = { [weak self] in self?.schedule() }
         monitor?.pathUpdateHandler = { [weak self] path in
-            if path.status == .satisfied { Task { @MainActor in self?.schedule() } }
+            if path.status == .satisfied { Task { @MainActor in self?.scheduleIfStale(maxAge: 60) } }
         }
         monitor?.start(queue: DispatchQueue(label: "fun.yunle.apps.home-network"))
     }
@@ -88,7 +91,15 @@ final class HomeSyncCoordinator: ObservableObject {
         operation = nil
         flightID = nil
         repeatRequested = false
+        lastSyncedAt = nil
         phase = .idle
+        schedule()
+    }
+    func scheduleIfStale(maxAge: TimeInterval = 60) {
+        if phase == .idle, !library.snapshot.hasPendingChanges,
+           let lastSyncedAt, now().timeIntervalSince(lastSyncedAt) < maxAge {
+            return
+        }
         schedule()
     }
     func schedule() {
@@ -183,6 +194,7 @@ final class HomeSyncCoordinator: ObservableObject {
                 showConflict(remote, uid: uid, generation: generation)
                 return
             }
+            lastSyncedAt = now()
             phase = .idle
         } catch HomeSyncError.conflict(let remote) {
             if isCurrent(uid: uid, generation: generation) { showConflict(remote, uid: uid, generation: generation) }

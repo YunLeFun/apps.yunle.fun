@@ -12,15 +12,16 @@ struct HomeWorkspaceView: View {
     private let identity: UUID
     private let service: WorkshopServing
     private let iconPipeline: ApplicationImagePipeline
+    private let cache: WorkshopHomeCache?
     let browse: () -> Void
 
     init(accounts: AccountStore, service: WorkshopServing = WorkshopService(), defaults: UserDefaults = .standard,
-         iconPipeline: ApplicationImagePipeline = .shared,
+         iconPipeline: ApplicationImagePipeline = .shared, cache: WorkshopHomeCache? = .shared,
          browse: @escaping () -> Void) {
         self.accounts = accounts; self.service = service; self.browse = browse
-        self.iconPipeline = iconPipeline
+        self.iconPipeline = iconPipeline; self.cache = cache
         identity = accounts.identityGeneration
-        _workshops = StateObject(wrappedValue: MyWorkshopsStore(accounts: accounts, service: service))
+        _workshops = StateObject(wrappedValue: MyWorkshopsStore(accounts: accounts, service: service, cache: cache))
         _selectedID = AppStorage(wrappedValue: "", Self.selectionKey(userID: accounts.user?.id), store: defaults)
     }
 
@@ -31,12 +32,12 @@ struct HomeWorkspaceView: View {
 
     var body: some View {
         Group {
-            if identity != accounts.identityGeneration {
-                Color.clear.loadingOverlay(true, label: "正在切换账号", alignment: .center)
+            if accounts.isAwaitingInitialLocalIdentity || identity != accounts.identityGeneration {
+                Color.clear.loadingOverlay(true, label: accounts.isAwaitingInitialLocalIdentity ? "正在载入云居" : "正在切换账号", alignment: .center)
             } else if selectedID.isEmpty {
                 HomeView(browse: browse)
             } else if let workshop = selectedWorkshop {
-                HomeWorkshopView(workshop: workshop, accounts: accounts, service: service, iconPipeline: iconPipeline)
+                HomeWorkshopView(workshop: workshop, accounts: accounts, service: service, iconPipeline: iconPipeline, cache: cache)
                     .id(workshop.id)
             } else {
                 ScrollView {
@@ -70,8 +71,11 @@ struct HomeWorkspaceView: View {
                 .accessibilityIdentifier("home.workspace.switch")
             }
         }
-        .task { await refreshWorkshops(ifNeeded: true) }
-        .onChange(of: scenePhase) { if $0 == .active { Task { await refreshWorkshops() } } }
+        .task(id: accounts.isAwaitingInitialLocalIdentity) {
+            guard !accounts.isAwaitingInitialLocalIdentity else { return }
+            await refreshWorkshops(ifNeeded: true)
+        }
+        .onChange(of: scenePhase) { if $0 == .active { Task { await refreshWorkshops(maxAge: 30) } } }
         .sheet(isPresented: $showPicker) {
             HomeWorkspacePicker(accounts: accounts, workshops: workshops, selectedID: $selectedID)
                 .presentationDetents([.medium, .large])
@@ -79,8 +83,10 @@ struct HomeWorkspaceView: View {
         }
     }
 
-    private func refreshWorkshops(ifNeeded: Bool = false) async {
+    private func refreshWorkshops(ifNeeded: Bool = false, maxAge: TimeInterval? = nil) async {
+        guard !accounts.isAwaitingInitialLocalIdentity else { return }
         if ifNeeded { await workshops.loadIfNeeded() }
+        else if let maxAge { await workshops.refreshIfStale(maxAge: maxAge) }
         else { await workshops.refresh() }
         guard identity == accounts.identityGeneration else { return }
         if accounts.user == nil { selectedID = "" }
@@ -98,11 +104,11 @@ struct HomeWorkspacePicker: View {
     @State private var isRefreshing = false
 
     private var availableWorkshops: [PersonalWorkshop] {
-        guard accounts.user != nil, workshops.hasLoaded else { return [] }
+        guard accounts.user != nil, workshops.hasLoaded || workshops.hasCachedWorkshops else { return [] }
         return workshops.switchableWorkshops
     }
     private var isInitialLoad: Bool {
-        accounts.user != nil && !workshops.hasLoaded && workshops.error == nil
+        accounts.user != nil && !workshops.hasLoaded && !workshops.hasCachedWorkshops && workshops.error == nil
     }
 
     var body: some View {
@@ -200,10 +206,10 @@ struct HomeWorkshopView: View {
     private let iconPipeline: ApplicationImagePipeline
 
     init(workshop: PersonalWorkshop, accounts: AccountStore, service: WorkshopServing = WorkshopService(),
-         iconPipeline: ApplicationImagePipeline = .shared) {
+         iconPipeline: ApplicationImagePipeline = .shared, cache: WorkshopHomeCache? = .shared) {
         self.workshop = workshop; self.accounts = accounts
         self.iconPipeline = iconPipeline
-        _model = StateObject(wrappedValue: WorkshopPageStore(id: workshop.id, accounts: accounts, service: service))
+        _model = StateObject(wrappedValue: WorkshopPageStore(id: workshop.id, accounts: accounts, service: service, cache: cache))
     }
 
     var body: some View {
@@ -223,6 +229,9 @@ struct HomeWorkshopView: View {
                                         applicationButton(app, labelWidth: metrics.labelWidth)
                                     }
                                 }
+                            } else if isLoading {
+                                let metrics = HomeGridMetrics(width: proxy.size.width - 32, sizeClass: sizeClass)
+                                workshopGridPlaceholder(metrics: metrics)
                             }
                         }
                         .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -230,26 +239,29 @@ struct HomeWorkshopView: View {
                 }
             }
         }
-        .loadingOverlay(isLoading && !isRefreshing, label: "正在载入工坊应用")
+        .loadingOverlay(isLoading && !isRefreshing && visiblePage == nil, label: "正在载入工坊应用")
         .navigationTitle("云居")
-        .task(id: accounts.identityGeneration) { await model.refresh() }
-        .onChange(of: scenePhase) { if $0 == .active { Task { await model.refresh() } } }
+        .task(id: accounts.identityGeneration) { await model.loadIfNeeded(maxAge: 60) }
+        .onChange(of: scenePhase) { if $0 == .active { Task { await model.refreshIfStale(maxAge: 30) } } }
         .refreshable {
             isRefreshing = true
             defer { isRefreshing = false }
             await model.refresh()
         }
         .toolbar {
+            WorkshopLoadingToolbarItem(placement: .navigationBarTrailing,
+                isLoading: model.isLoading && !isRefreshing && visiblePage != nil)
             ToolbarItem(placement: .navigationBarTrailing) {
                 NavigationLink { PublicWorkshopView(id: workshop.id) } label: { Label("工坊信息", systemImage: "info.circle") }
             }
         }
     }
 
-    // Fail closed while refreshing or after a failed check; a previous payload
-    // must not keep private icons visible after membership may have changed.
+    // Fail closed on suspended workshops, revoked access, errors, or identity
+    // changes. An already-verified or cached page stays visible during
+    // background revalidation; opening an app still re-verifies with the server.
     private var visiblePage: WorkshopPage? {
-        guard workshop.status == .active, !model.isLoading, model.error == nil, let page = model.page, page.permitsApps else { return nil }
+        guard workshop.status == .active, model.error == nil, let page = model.page, page.permitsApps else { return nil }
         return page
     }
 
@@ -262,7 +274,50 @@ struct HomeWorkshopView: View {
             Section("工坊应用") {
                 ForEach(page.apps) { app in applicationButton(app, labelWidth: 0) }
             }
+        } else if isLoading {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("工坊应用").font(.headline)
+                    Text("仅工坊成员可见").font(.subheadline)
+                }
+                .redacted(reason: .placeholder)
+                .accessibilityHidden(true)
+            }
+            Section("工坊应用") {
+                ForEach(0..<3, id: \.self) { _ in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("应用名称").font(.headline)
+                        Text("应用地址").font(.footnote)
+                    }
+                    .redacted(reason: .placeholder)
+                    .accessibilityHidden(true)
+                }
+            }
         }
+    }
+
+    private func workshopGridPlaceholder(metrics: HomeGridMetrics) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("工坊应用").font(.headline)
+                Label("仅工坊成员可见 · 4 个应用", systemImage: "person.2").font(.subheadline)
+            }
+            LazyVGrid(columns: metrics.gridItems, spacing: HomeGridMetrics.rowSpacing) {
+                ForEach(0..<4, id: \.self) { _ in
+                    VStack(spacing: 6) {
+                        RoundedRectangle(cornerRadius: HomeGridMetrics.iconSize * 0.22, style: .continuous)
+                            .fill(Color(uiColor: .tertiarySystemFill))
+                            .frame(width: HomeGridMetrics.iconSize, height: HomeGridMetrics.iconSize)
+                        Text("应用名称")
+                            .font(.caption)
+                            .lineLimit(1)
+                            .frame(width: metrics.labelWidth)
+                    }
+                }
+            }
+        }
+        .redacted(reason: .placeholder)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder private var status: some View {

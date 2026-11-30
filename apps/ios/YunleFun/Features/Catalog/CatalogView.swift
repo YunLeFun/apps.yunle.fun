@@ -71,7 +71,7 @@ struct CatalogView: View {
         .sheet(isPresented: $showScanner) { QRScannerView(purpose: .workshop) }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text(dynamicTypeSize.isAccessibilitySize ? "搜索应用" : "搜索应用、用途或作者"))
-        .task { await discovery.load() }
+        .task { await discovery.loadIfNeeded() }
         .task(id: accounts.identityGeneration) { await checkWebBuildAccess() }
         .refreshable {
             isRefreshing = true

@@ -124,8 +124,22 @@ final class WorkshopDiscoveryStore: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var lastLoadFailed = false
     private let service: WorkshopDiscoveryServing
+    private let now: () -> Date
+    private var lastLoadedAt: Date?
 
-    init(service: WorkshopDiscoveryServing = WorkshopDiscoveryService()) { self.service = service }
+    init(service: WorkshopDiscoveryServing = WorkshopDiscoveryService(),
+         now: @escaping () -> Date = Date.init) {
+        self.service = service
+        self.now = now
+    }
+
+    func loadIfNeeded(maxAge: TimeInterval = 300) async {
+        if payload != nil && !lastLoadFailed, let lastLoadedAt {
+            let age = now().timeIntervalSince(lastLoadedAt)
+            if age >= 0, age < maxAge { return }
+        }
+        await load()
+    }
 
     func load() async {
         guard !isLoading else { return }
@@ -136,6 +150,7 @@ final class WorkshopDiscoveryStore: ObservableObject {
             try Task.checkCancellation()
             payload = result
             lastLoadFailed = false
+            lastLoadedAt = now()
         } catch is CancellationError {
             return
         } catch let error as URLError where error.code == .cancelled {

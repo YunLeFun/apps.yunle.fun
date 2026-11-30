@@ -80,8 +80,8 @@ struct CatalogStatusView: View {
     @EnvironmentObject private var catalog: CatalogStore
 
     var body: some View {
-        if catalog.isCached {
-            Label(catalog.error == nil ? "正在更新已保存的目录" : "暂时无法更新，显示已保存的目录", systemImage: "clock.arrow.circlepath")
+        if catalog.isCached && catalog.error != nil {
+            Label("暂时无法更新，显示已保存的目录", systemImage: "clock.arrow.circlepath")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }

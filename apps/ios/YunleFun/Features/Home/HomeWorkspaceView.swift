@@ -86,7 +86,7 @@ struct HomeWorkspaceView: View {
             guard !accounts.isAwaitingInitialLocalIdentity else { return }
             await refreshWorkshops(ifNeeded: true)
         }
-        .onChange(of: scenePhase) { if $0 == .active { Task { await refreshWorkshops(maxAge: 30) } } }
+        .onChange(of: scenePhase) { if $0 == .active { Task { await refreshWorkshops(maxAge: 300) } } }
         .sheet(isPresented: $showPicker) {
             HomeWorkspacePicker(accounts: accounts, workshops: workshops, selectedID: $selectedID)
                 .presentationDetents([.medium, .large])
@@ -251,8 +251,8 @@ struct HomeWorkshopView: View {
             }
         }
         .navigationTitle("云居")
-        .task(id: accounts.identityGeneration) { await model.loadIfNeeded(maxAge: 60) }
-        .onChange(of: scenePhase) { if $0 == .active { Task { await model.refreshIfStale(maxAge: 30) } } }
+        .task(id: accounts.identityGeneration) { await model.loadIfNeeded(maxAge: 300) }
+        .onChange(of: scenePhase) { if $0 == .active { Task { await model.refreshIfStale() } } }
         .refreshable {
             isRefreshing = true
             defer { isRefreshing = false }

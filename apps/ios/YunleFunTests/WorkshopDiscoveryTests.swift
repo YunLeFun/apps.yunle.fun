@@ -78,4 +78,49 @@ final class WorkshopDiscoveryTests: XCTestCase {
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
     }
+
+    @MainActor
+    func testStoreRespectsLoadIfNeededMaxAgeInMemoryWithoutPersisting() async throws {
+        var now = Date(timeIntervalSince1970: 1_793_145_600)
+        let app = CloudApplication(id: "approved", name: "获批名称", websiteUrl: "https://example.invalid/approved")
+        let fixturePayload = WorkshopDiscoveryPayload(
+            schemaVersion: 1,
+            generatedAt: now.timeIntervalSince1970 * 1_000,
+            featured: [.init(appId: app.id, title: "内存精选", subtitle: nil, startsAt: 0,
+                             expiresAt: now.addingTimeInterval(600).timeIntervalSince1970 * 1_000)],
+            weeklyChart: nil
+        )
+        let service = DiscoveryFixtureService(payload: fixturePayload)
+        let first = WorkshopDiscoveryStore(service: service, now: { now })
+        XCTAssertNil(first.payload)
+
+        await first.loadIfNeeded(maxAge: 300)
+        let callsAfterFirst = await service.calls
+        XCTAssertEqual(callsAfterFirst, 1)
+        XCTAssertEqual(first.payload?.featured.first?.title, "内存精选")
+
+        now = now.addingTimeInterval(100)
+        await first.loadIfNeeded(maxAge: 300)
+        let callsWithinMaxAge = await service.calls
+        XCTAssertEqual(callsWithinMaxAge, 1)
+
+        now = now.addingTimeInterval(250)
+        await first.loadIfNeeded(maxAge: 300)
+        let callsAfterStale = await service.calls
+        XCTAssertEqual(callsAfterStale, 2)
+
+        // New instance simulates relaunch; no-store discovery is never persisted on disk.
+        let relaunched = WorkshopDiscoveryStore(service: service, now: { now })
+        XCTAssertNil(relaunched.payload)
+    }
+}
+
+private actor DiscoveryFixtureService: WorkshopDiscoveryServing {
+    private let payload: WorkshopDiscoveryPayload
+    private(set) var calls = 0
+    init(payload: WorkshopDiscoveryPayload) { self.payload = payload }
+    func discovery() async throws -> WorkshopDiscoveryPayload {
+        calls += 1
+        return payload
+    }
 }

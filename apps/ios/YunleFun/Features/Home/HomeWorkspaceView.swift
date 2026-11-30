@@ -30,10 +30,17 @@ struct HomeWorkspaceView: View {
     private var title: String { selectedID.isEmpty ? "我的云居" : (selectedWorkshop?.name ?? "工坊云居") }
     private var isLoadingSelection: Bool { workshops.isLoading || (!workshops.hasLoaded && workshops.error == nil) }
 
+    private var pendingWorkspaceLabel: String? {
+        if accounts.isAwaitingInitialLocalIdentity { return "正在载入云居" }
+        if identity != accounts.identityGeneration { return "正在切换账号" }
+        if !selectedID.isEmpty && selectedWorkshop == nil && isLoadingSelection { return "正在载入工坊" }
+        return nil
+    }
+
     var body: some View {
         Group {
             if accounts.isAwaitingInitialLocalIdentity || identity != accounts.identityGeneration {
-                Color.clear.loadingOverlay(true, label: accounts.isAwaitingInitialLocalIdentity ? "正在载入云居" : "正在切换账号", alignment: .center)
+                Color.clear
             } else if selectedID.isEmpty {
                 HomeView(browse: browse)
             } else if let workshop = selectedWorkshop {
@@ -49,12 +56,16 @@ struct HomeWorkspaceView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .loadingOverlay(isLoadingSelection, label: "正在载入工坊")
                 .navigationTitle("云居")
             }
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if let pendingWorkspaceLabel {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    LoadingIndicator(label: pendingWorkspaceLabel).controlSize(.small)
+                }
+            }
             ToolbarItem(placement: .principal) {
                 Button { showPicker = true } label: {
                     HStack(spacing: 5) {
@@ -239,7 +250,6 @@ struct HomeWorkshopView: View {
                 }
             }
         }
-        .loadingOverlay(isLoading && !isRefreshing && visiblePage == nil, label: "正在载入工坊应用")
         .navigationTitle("云居")
         .task(id: accounts.identityGeneration) { await model.loadIfNeeded(maxAge: 60) }
         .onChange(of: scenePhase) { if $0 == .active { Task { await model.refreshIfStale(maxAge: 30) } } }
@@ -249,8 +259,9 @@ struct HomeWorkshopView: View {
             await model.refresh()
         }
         .toolbar {
-            WorkshopLoadingToolbarItem(placement: .navigationBarTrailing,
-                isLoading: model.isLoading && !isRefreshing && visiblePage != nil)
+            if isLoading && !isRefreshing && visiblePage == nil {
+                WorkshopLoadingToolbarItem(placement: .navigationBarTrailing, isLoading: true)
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 NavigationLink { PublicWorkshopView(id: workshop.id) } label: { Label("工坊信息", systemImage: "info.circle") }
             }

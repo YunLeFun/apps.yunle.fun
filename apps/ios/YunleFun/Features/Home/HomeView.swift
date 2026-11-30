@@ -188,15 +188,15 @@ struct HomeView: View {
         showsCatalogLoadingRow && !isRefreshing
     }
 
-    private var showsBackgroundActivity: Bool {
-        showsSyncActivity || showsCatalogActivity
+    private var showsFirstSyncProgress: Bool {
+        let snapshot = library.snapshot
+        return showsSyncActivity && snapshot.base == nil
+            && snapshot.configuration.installedApps.isEmpty && snapshot.configuration.dockApps.isEmpty
     }
 
-    /// Keep the options button's footprint while sync or catalog refresh runs in the background.
-    /// Pull-to-refresh already supplies its own system activity indicator.
     private var optionsLabel: some View {
         ZStack {
-            if showsBackgroundActivity {
+            if showsFirstSyncProgress {
                 ProgressView()
                     .controlSize(.small)
                     .allowsHitTesting(false)

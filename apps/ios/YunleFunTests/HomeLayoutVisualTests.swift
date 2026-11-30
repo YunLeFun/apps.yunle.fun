@@ -29,7 +29,7 @@ final class HomeLayoutVisualTests: XCTestCase {
         try await gate.waitUntilEntered()
         _ = try await fixture.readScreen(named: "home-during-catalog-load", containing: "离线阅读", test: self)
         let duringBounds = try XCTUnwrap(fixture.visibleTextBounds["离线阅读"])
-        XCTAssertNotNil(fixture.toolbarActivityFrame, "Background catalog refresh must indicate activity in the navigation bar")
+        XCTAssertNil(fixture.toolbarActivityFrame, "Refreshing metadata must leave the options button visible")
         XCTAssertEqual(duringBounds.minY, idleBounds.minY, accuracy: 0.002, "Catalog loading must not shift home applications")
 
         await gate.open(); await loading.value
@@ -64,6 +64,7 @@ final class HomeLayoutVisualTests: XCTestCase {
         let cachedText = try await fixture.readScreen(named: "home-workspace-cached-while-revalidating", containing: "支持中心", test: self)
         XCTAssertTrue(cachedText.contains("管理后台"))
         XCTAssertTrue(cachedText.contains("支持中心"))
+        XCTAssertNil(fixture.toolbarActivityFrame, "A cached workshop must stay quiet during background refresh")
 
         await gate.open()
         let revokedText = try await fixture.readScreen(named: "home-workspace-revoked-after-revalidation", containing: "暂不能访问这个工坊", test: self)
@@ -337,6 +338,20 @@ final class HomeLayoutVisualTests: XCTestCase {
         await gate.open(); await loading.value
     }
 
+    func testPreviouslySyncedEmptyHomeRefreshesQuietly() async throws {
+        let gate = HomeStateLoadGate()
+        let remote = RemoteHomeScreen(revision: String(repeating: "e", count: 64), configuration: HomeConfiguration())
+        let fixture = try await HomeStateFixture(service: HomeStateService(remote: remote, gate: gate))
+        defer { fixture.close(); Task { await gate.open() } }
+        try fixture.library.adopt(remote)
+        let loading = Task { await fixture.sync.synchronize() }
+        defer { loading.cancel() }
+        try await gate.waitUntilEntered()
+        _ = try await fixture.readScreen(named: "home-saved-empty-sync", containing: "把喜欢的应用带回云居", test: self)
+        XCTAssertNil(fixture.toolbarActivityFrame)
+        await gate.open(); await loading.value
+    }
+
     func testBackgroundSyncKeepsApplicationPositionsStable() async throws {
         try await assertStableHomeDuringSync(size: .large, dark: false)
     }
@@ -364,7 +379,7 @@ final class HomeLayoutVisualTests: XCTestCase {
         try await gate.waitUntilEntered()
         _ = try await fixture.readScreen(named: "home-background-sync-" + suffix, containing: "离线阅读", test: self)
         let syncingBounds = try XCTUnwrap(fixture.visibleTextBounds["离线阅读"])
-        XCTAssertNotNil(fixture.toolbarActivityFrame)
+        XCTAssertNil(fixture.toolbarActivityFrame, "Syncing a saved home must leave the options button visible")
         XCTAssertEqual(syncingBounds.minY, idleBounds.minY, accuracy: 0.002, "Starting sync must not move applications")
 
         await gate.open(); await loading.value

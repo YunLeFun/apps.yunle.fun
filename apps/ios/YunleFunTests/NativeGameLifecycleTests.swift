@@ -129,6 +129,34 @@ final class NativeGameLifecycleTests: XCTestCase {
         XCTAssertNil(store.continuation)
     }
 
+    @MainActor
+    func testUpdatingRegisteredGameIDsRestoresSavedRoomForDynamicallyAddedGame() throws {
+        let suite = "native-game-rooms-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let writer = NativeGameRoomStore(defaults: defaults, registeredGameIDs: ["dynamic-game"])
+        writer.activate(accountID: "a")
+        writer.confirmed(gameID: "dynamic-game", room: try room("DY45MN"), accountID: "a")
+        XCTAssertEqual(writer.continuation?.inviteCode, "DY45MN")
+
+        let relaunched = NativeGameRoomStore(defaults: defaults, registeredGameIDs: [])
+        relaunched.activate(accountID: "a")
+        XCTAssertNil(relaunched.continuation)
+
+        relaunched.updateRegisteredGameIDs(["dynamic-game"])
+        XCTAssertEqual(relaunched.gameID, "dynamic-game")
+        XCTAssertEqual(relaunched.continuation?.inviteCode, "DY45MN")
+
+        // Terminal event before catalog registration clears the pending saved room so it is not revived later.
+        let pending = NativeGameRoomStore(defaults: defaults, registeredGameIDs: [])
+        pending.activate(accountID: "a")
+        XCTAssertNil(pending.continuation)
+        pending.confirmed(gameID: "dynamic-game", room: try room("DY45MN", state: "ended"), accountID: "a")
+        pending.updateRegisteredGameIDs(["dynamic-game"])
+        XCTAssertNil(pending.continuation)
+    }
+
     private func event(id: UUID, gameID: String = "gomoku", modeID: String = "computer") -> [String: Any] {
         ["schemaVersion": 1, "launchId": id.uuidString, "gameId": gameID, "modeId": modeID, "state": "ready", "elapsedMilliseconds": 120]
     }

@@ -33,6 +33,9 @@ final class NativeGameRoomStore: ObservableObject {
 
     func updateRegisteredGameIDs(_ ids: Set<String>) {
         registeredGameIDs = NativeGame.firstReleaseIDs.union(ids.filter(NativeGame.validIdentifier))
+        if activated, accountID != nil, continuation == nil {
+            loadSavedRoom()
+        }
     }
 
     func activate(accountID: String?) {
@@ -40,8 +43,16 @@ final class NativeGameRoomStore: ObservableObject {
         activated = true
         self.accountID = accountID
         continuation = nil; gameID = nil
-        guard accountID != nil, let data = defaults.data(forKey: key), data.count <= 2048,
-              let record = try? JSONDecoder().decode(Record.self, from: data),
+        loadSavedRoom()
+    }
+
+    private func savedRecord() -> Record? {
+        guard accountID != nil, let data = defaults.data(forKey: key), data.count <= 2048 else { return nil }
+        return try? JSONDecoder().decode(Record.self, from: data)
+    }
+
+    private func loadSavedRoom() {
+        guard let record = savedRecord(),
               registeredGameIDs.contains(record.gameID),
               let role = NativeGameRoomIntent.Role(rawValue: record.role),
               let intent = try? NativeGameRoomIntent(input: record.inviteCode, role: role) else { return }
@@ -53,7 +64,8 @@ final class NativeGameRoomStore: ObservableObject {
               let role = NativeGameRoomIntent.Role(rawValue: room.role),
               let intent = try? NativeGameRoomIntent(input: room.inviteCode, role: role) else { return }
         if ["ended", "closed", "expired", "removed", "left"].contains(room.state ?? "") {
-            if continuation == intent { clear() }
+            let matchesPending = savedRecord().map { $0.inviteCode == intent.inviteCode && $0.role == intent.role.rawValue } == true
+            if continuation == intent || matchesPending { clear() }
             return
         }
         guard registeredGameIDs.contains(gameID) else {

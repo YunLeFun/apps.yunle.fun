@@ -53,19 +53,27 @@ final class AccountStore: ObservableObject {
 
     var user: AccountUser? { overview.activeUser }
     var isInitialRestorePending: Bool { initialRestorePhase == .pending || initialRestorePhase == .restoring }
+    /// An unreadable vault must not be used to bind account-owned records to a guest.
+    var restoredOverview: AccountOverview? {
+        guard initialRestorePhase == .settled, !isRestoring, overview.revision > 0 else { return nil }
+        return overview
+    }
 
     /// Reserve startup before the store is exposed to URL handlers. A later
     /// task must consume this exact selection, never create another boundary.
-    func prepareInitialRestore() {
+    func prepareInitialRestore(preloadedOverview: AccountOverview? = nil) {
         guard initialRestorePhase == .unprepared else { return }
         guard selectionOperationEpoch == 0, !isRestoring else {
             initialRestorePhase = .settled
             return
         }
+        if let preloadedOverview {
+            apply(preloadedOverview, notifyIdentityChange: false)
+        }
         if user == nil { _ = beginSelectionOperation(advancingSelectionEpoch: false) }
         initialRestoreSelection = selectionOperationGeneration
         initialRestorePhase = .pending
-        isAwaitingInitialLocalIdentity = true
+        isAwaitingInitialLocalIdentity = preloadedOverview == nil
     }
 
     func consumeInitialRestore() async {
@@ -379,11 +387,13 @@ final class AccountStore: ObservableObject {
         return selectionOperationEpoch
     }
 
-    private func apply(_ next: AccountOverview) {
+    private func apply(_ next: AccountOverview, notifyIdentityChange: Bool = true) {
         guard next.revision >= overview.revision else { return }
         if next.activeID != overview.activeID {
             identityGeneration = UUID()
-            identityDidChange(next.activeID)
+            if notifyIdentityChange {
+                identityDidChange(next.activeID)
+            }
         }
         overview = next
     }

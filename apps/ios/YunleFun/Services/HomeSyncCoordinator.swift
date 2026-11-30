@@ -20,6 +20,7 @@ final class HomeSyncCoordinator: ObservableObject {
     private let service: HomeSyncServing
     private let iCloud: HomeICloudSync?
     private let monitor: NWPathMonitor?
+    private let lastSyncedDefaults: UserDefaults?
     private let now: () -> Date
     private var operation: Task<Void, Never>?
     private var scheduled: Task<Void, Never>?
@@ -29,13 +30,16 @@ final class HomeSyncCoordinator: ObservableObject {
     private var lastSyncedAt: Date?
 
     init(accounts: AccountAuthorizing, library: HomeLibrary, service: HomeSyncServing = HomeSyncService(),
-         iCloud: HomeICloudSync? = nil, monitorNetwork: Bool = true, now: @escaping () -> Date = Date.init) {
+         iCloud: HomeICloudSync? = nil, monitorNetwork: Bool = true,
+         lastSyncedDefaults: UserDefaults? = nil, now: @escaping () -> Date = Date.init) {
         self.accounts = accounts
         self.library = library
         self.service = service
         self.iCloud = iCloud
+        self.lastSyncedDefaults = lastSyncedDefaults
         self.now = now
         observedLibraryGeneration = library.generation
+        lastSyncedAt = Self.readLastSyncedAt(accountID: library.accountID, defaults: lastSyncedDefaults)
         monitor = monitorNetwork ? NWPathMonitor() : nil
         library.onUserChange = { [weak self] in
             guard let self else { return }
@@ -44,7 +48,7 @@ final class HomeSyncCoordinator: ObservableObject {
         }
         iCloud?.onExternalChange = { [weak self] in self?.schedule() }
         monitor?.pathUpdateHandler = { [weak self] path in
-            if path.status == .satisfied { Task { @MainActor in self?.scheduleIfStale(maxAge: 60) } }
+            if path.status == .satisfied { Task { @MainActor in self?.scheduleIfStale() } }
         }
         monitor?.start(queue: DispatchQueue(label: "fun.yunle.apps.home-network"))
     }
@@ -83,6 +87,27 @@ final class HomeSyncCoordinator: ObservableObject {
             return library.snapshot.base == nil ? "尚未同步" : "云居已是最新"
         }
     }
+    static func lastSyncedKey(accountID: String) -> String {
+        "home.sync.lastSyncedAt.account." + accountID
+    }
+
+    static func clearLastSyncedAt(accountID: String, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: lastSyncedKey(accountID: accountID))
+    }
+
+    private static func readLastSyncedAt(accountID: String?, defaults: UserDefaults?) -> Date? {
+        guard let accountID, let defaults,
+              let value = defaults.object(forKey: lastSyncedKey(accountID: accountID)) as? Double else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: value)
+    }
+
+    private static func writeLastSyncedAt(_ date: Date, accountID: String?, defaults: UserDefaults?) {
+        guard let accountID else { return }
+        defaults?.set(date.timeIntervalSince1970, forKey: lastSyncedKey(accountID: accountID))
+    }
+
     func identityChanged() {
         observedLibraryGeneration = library.generation
         scheduled?.cancel()
@@ -91,14 +116,19 @@ final class HomeSyncCoordinator: ObservableObject {
         operation = nil
         flightID = nil
         repeatRequested = false
-        lastSyncedAt = nil
+        lastSyncedAt = Self.readLastSyncedAt(accountID: library.accountID, defaults: lastSyncedDefaults)
         phase = .idle
         schedule()
     }
-    func scheduleIfStale(maxAge: TimeInterval = 60) {
-        if phase == .idle, !library.snapshot.hasPendingChanges,
-           let lastSyncedAt, now().timeIntervalSince(lastSyncedAt) < maxAge {
-            return
+    func scheduleIfStale(maxAge: TimeInterval = 300) {
+        if isActive, phase == .idle, !library.snapshot.hasPendingChanges, library.snapshot.base != nil,
+           let lastSyncedAt {
+            let age = now().timeIntervalSince(lastSyncedAt)
+            if age >= 0, age < maxAge {
+                if accounts.user != nil || (iCloud?.isAvailable == true && iCloud?.hasIdentityChanged == false) {
+                    return
+                }
+            }
         }
         schedule()
     }
@@ -194,12 +224,15 @@ final class HomeSyncCoordinator: ObservableObject {
                 showConflict(remote, uid: uid, generation: generation)
                 return
             }
-            lastSyncedAt = now()
+            let syncedAt = now()
+            lastSyncedAt = syncedAt
+            Self.writeLastSyncedAt(syncedAt, accountID: uid, defaults: lastSyncedDefaults)
             phase = .idle
         } catch HomeSyncError.conflict(let remote) {
             if isCurrent(uid: uid, generation: generation) { showConflict(remote, uid: uid, generation: generation) }
         } catch {
             guard isCurrent(uid: uid, generation: generation), !Task.isCancelled else { return }
+            invalidateFreshness(for: uid)
             phase = .failed(failure(for: error))
         }
     }
@@ -242,7 +275,14 @@ final class HomeSyncCoordinator: ObservableObject {
         try Task.checkCancellation()
         guard isCurrent(uid: uid, generation: generation) else { throw HomeSyncError.identityChanged }
     }
+    private func invalidateFreshness(for uid: String?) {
+        lastSyncedAt = nil
+        if let uid, let lastSyncedDefaults {
+            Self.clearLastSyncedAt(accountID: uid, defaults: lastSyncedDefaults)
+        }
+    }
     private func showConflict(_ remote: RemoteHomeScreen, uid: String?, generation: UUID) {
+        invalidateFreshness(for: uid)
         phase = .conflict(HomeSyncConflict(remote: remote, localMutationId: library.snapshot.mutationId,
                                            accountID: uid, generation: generation))
     }

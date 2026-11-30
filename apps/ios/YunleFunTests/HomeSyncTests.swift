@@ -426,6 +426,126 @@ final class HomeSyncTests: XCTestCase {
         XCTAssertEqual(failedLoads, 2)
     }
 
+    func testPersistedLastSyncedAtSkipsColdLaunchSyncWhenFreshAndClean() async throws {
+        let suite = "HomeSyncTests.persisted.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let libraryDir = directory.appendingPathComponent("persisted")
+        let firstLibrary = HomeLibrary(directory: libraryDir, accountID: "a")
+        let firstService = HomeTestService(remote: cloud("a", installed: ["app-1"]))
+        let firstSync = HomeSyncCoordinator(accounts: HomeTestAuthorizer("a"), library: firstLibrary, service: firstService,
+                                            monitorNetwork: false, lastSyncedDefaults: defaults, now: { now })
+        await firstSync.synchronize()
+        let firstLoads = await firstService.loadCount
+        XCTAssertEqual(firstLoads, 1)
+
+        // Relaunch within maxAge with persisted base and no pending changes: skips scheduled sync.
+        now = now.addingTimeInterval(60)
+        let relaunchedLibrary = HomeLibrary(directory: libraryDir, accountID: "a")
+        let relaunchedService = HomeTestService(remote: cloud("a", installed: ["app-1"]))
+        let relaunchedSync = HomeSyncCoordinator(accounts: HomeTestAuthorizer("a"), library: relaunchedLibrary, service: relaunchedService,
+                                                 monitorNetwork: false, lastSyncedDefaults: defaults, now: { now })
+        relaunchedSync.scheduleIfStale(maxAge: 300)
+        try await Task.sleep(nanoseconds: 650_000_000)
+        let freshRelaunchLoads = await relaunchedService.loadCount
+        XCTAssertEqual(freshRelaunchLoads, 0)
+
+        // Pending local edits still sync even when timestamp is fresh.
+        relaunchedLibrary.add(CloudApplication(id: "app-2", name: "新应用"))
+        relaunchedSync.scheduleIfStale(maxAge: 300)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let dirtyWrites = await relaunchedService.writes.count
+        XCTAssertEqual(dirtyWrites, 1)
+
+        // Stale relaunch past maxAge runs sync again.
+        now = now.addingTimeInterval(301)
+        let staleLibrary = HomeLibrary(directory: libraryDir, accountID: "a")
+        let staleService = HomeTestService(remote: cloud("a", installed: ["app-1", "app-2"]))
+        let staleSync = HomeSyncCoordinator(accounts: HomeTestAuthorizer("a"), library: staleLibrary, service: staleService,
+                                            monitorNetwork: false, lastSyncedDefaults: defaults, now: { now })
+        staleSync.scheduleIfStale(maxAge: 300)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let staleLoads = await staleService.loadCount
+        XCTAssertEqual(staleLoads, 1)
+
+        // Failed sync invalidates persisted freshness so a clean relaunch retries instead of skipping.
+        let failingService = HomeTestService(remote: cloud("a"), loadFailure: URLError(.notConnectedToInternet))
+        let failingSync = HomeSyncCoordinator(accounts: HomeTestAuthorizer("a"), library: staleLibrary, service: failingService,
+                                              monitorNetwork: false, lastSyncedDefaults: defaults, now: { now })
+        await failingSync.synchronize()
+        guard case .failed = failingSync.phase else { return XCTFail("Expected failed phase") }
+        let retryLibrary = HomeLibrary(directory: libraryDir, accountID: "a")
+        let retryService = HomeTestService(remote: cloud("a", installed: ["app-1", "app-2"]))
+        let retrySync = HomeSyncCoordinator(accounts: HomeTestAuthorizer("a"), library: retryLibrary, service: retryService,
+                                            monitorNetwork: false, lastSyncedDefaults: defaults, now: { now })
+        retrySync.scheduleIfStale(maxAge: 300)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let retryLoads = await retryService.loadCount
+        XCTAssertEqual(retryLoads, 1)
+
+        // Clearing removes the persisted timestamp.
+        HomeSyncCoordinator.clearLastSyncedAt(accountID: "a", defaults: defaults)
+        XCTAssertNil(defaults.object(forKey: HomeSyncCoordinator.lastSyncedKey(accountID: "a")))
+    }
+
+    func testGuestICloudSyncDoesNotPersistFreshnessOrSkipIdentityChanges() async throws {
+        let suite = "HomeSyncTests.guest.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = HomeTestKeyValueStore()
+        var appleID: Data? = Data("apple-id-a".utf8)
+        let libraryDir = directory.appendingPathComponent("guest-icloud")
+        let firstLibrary = HomeLibrary(directory: libraryDir)
+        firstLibrary.add(CloudApplication(id: "mine", name: "本机应用"))
+        let guestAuth = HomeTestAuthorizer("unused")
+        guestAuth.user = nil
+        let first = HomeSyncCoordinator(accounts: guestAuth, library: firstLibrary, service: HomeTestService(remote: cloud(nil)),
+                                        iCloud: iCloud(store, identity: { appleID }), monitorNetwork: false,
+                                        lastSyncedDefaults: defaults, now: { now })
+        await first.synchronize()
+        XCTAssertEqual(first.phase, .idle)
+
+        // In the same session, an Apple ID change must not be skipped by scheduleIfStale.
+        store.values[HomeICloudSync.recordKey] = try JSONEncoder().encode(cloud("b", installed: ["other-apple-app"]))
+        appleID = Data("apple-id-b".utf8)
+        now = now.addingTimeInterval(30)
+        first.scheduleIfStale(maxAge: 300)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        guard case .conflict = first.phase else { return XCTFail("Apple ID change must run sync and surface conflict") }
+
+        // Signed out of iCloud must not skip scheduleIfStale even when lastSyncedAt is fresh.
+        let cleanDir = directory.appendingPathComponent("guest-signed-out")
+        let cleanLibrary = HomeLibrary(directory: cleanDir)
+        let cleanStore = HomeTestKeyValueStore()
+        var signedOutID: Data? = Data("apple-id-a".utf8)
+        let cleanSync = HomeSyncCoordinator(accounts: guestAuth, library: cleanLibrary, service: HomeTestService(remote: cloud(nil)),
+                                            iCloud: iCloud(cleanStore, identity: { signedOutID }), monitorNetwork: false,
+                                            lastSyncedDefaults: defaults, now: { now })
+        await cleanSync.synchronize()
+        XCTAssertEqual(cleanSync.phase, .idle)
+        signedOutID = nil
+        now = now.addingTimeInterval(30)
+        cleanSync.scheduleIfStale(maxAge: 300)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(cleanSync.phase, .failed(ServiceFailure(message: HomeSyncError.iCloudUnavailable.localizedDescription)))
+
+        // Relaunching as guest does not reuse persisted freshness.
+        signedOutID = Data("apple-id-a".utf8)
+        cleanStore.values[HomeICloudSync.recordKey] = try JSONEncoder().encode(cloud("c", installed: ["updated-guest-app"]))
+        let relaunchedLibrary = HomeLibrary(directory: cleanDir)
+        let relaunched = HomeSyncCoordinator(accounts: guestAuth, library: relaunchedLibrary, service: HomeTestService(remote: cloud(nil)),
+                                             iCloud: iCloud(cleanStore, identity: { signedOutID }), monitorNetwork: false,
+                                             lastSyncedDefaults: defaults, now: { now })
+        relaunched.scheduleIfStale(maxAge: 300)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(relaunched.phase, .idle)
+        XCTAssertEqual(relaunchedLibrary.snapshot.applications.map(\.id), ["updated-guest-app"])
+    }
+
     private func iCloud(_ store: HomeTestKeyValueStore, identity: @escaping () -> Data? = { Data("apple-id-a".utf8) }) -> HomeICloudSync {
         let suite = "HomeSyncTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

@@ -13,7 +13,7 @@ struct YunleFunApp: App {
     @StateObject private var assistant: AssistantStore
     @StateObject private var assistantRollout = AssistantRolloutStore()
     @StateObject private var diagnostics: DiagnosticLogStore
-    @StateObject private var games = NativeGameCatalogStore()
+    @StateObject private var games: NativeGameCatalogStore
     @StateObject private var gameResources = NativeGameResourceCache()
     @StateObject private var gameHistory: NativeGameHistoryStore
     @StateObject private var gameRooms: NativeGameRoomStore
@@ -28,13 +28,17 @@ struct YunleFunApp: App {
             UIView.setAnimationsEnabled(false)
         }
 #endif
+        let (accountSession, localOverview) = AccountSession.makeBootstrapped()
+        let initialAccountID = localOverview?.activeID
         let catalog = CatalogStore()
-        let library = HomeLibrary()
+        let library = HomeLibrary(accountID: initialAccountID)
         let runtime = NativeWebRuntime()
+        let games = NativeGameCatalogStore()
         let gameHistory = NativeGameHistoryStore()
-        let gameRooms = NativeGameRoomStore()
-        gameHistory.activate(accountID: nil)
-        gameRooms.activate(accountID: nil)
+        let gameRooms = NativeGameRoomStore(registeredGameIDs: Set(games.games.map(\.gameId)))
+        gameHistory.activate(accountID: initialAccountID)
+        gameRooms.activate(accountID: initialAccountID)
+        _games = StateObject(wrappedValue: games)
         _gameHistory = StateObject(wrappedValue: gameHistory)
         _gameRooms = StateObject(wrappedValue: gameRooms)
         runtime.onGameReady = { gameID, modeID, accountID in
@@ -49,10 +53,12 @@ struct YunleFunApp: App {
         _library = StateObject(wrappedValue: library)
         _runtime = StateObject(wrappedValue: runtime)
         let assistantHistory = AssistantHistory()
-        let accounts = AccountStore(accountWillRemove: { id in try runtime.retireAccount(id) },
+        let accounts = AccountStore(session: accountSession,
+                                    accountWillRemove: { id in try runtime.retireAccount(id) },
                                     accountDidRemove: { id in
                                         assistantHistory.deleteAll(accountID: id)
                                         WorkshopHomeCache.shared.delete(accountID: id)
+                                        HomeSyncCoordinator.clearLastSyncedAt(accountID: id)
                                     },
                                     identityDidChange: { id in
             diagnostics.activateAccount(id)
@@ -65,11 +71,11 @@ struct YunleFunApp: App {
             do { try SharedFeedbackHistory().activate(userID: id, channel: .current) }
             catch { diagnostics.record(.error, message: "feedback.share.storage.unavailable") }
         })
-        accounts.prepareInitialRestore()
+        accounts.prepareInitialRestore(preloadedOverview: localOverview)
         _catalog = StateObject(wrappedValue: catalog)
         _accounts = StateObject(wrappedValue: accounts)
         runtime.configureAuthorization(accounts: accounts)
-        _homeSync = StateObject(wrappedValue: HomeSyncCoordinator(accounts: accounts, library: library, iCloud: HomeICloudSync()))
+        _homeSync = StateObject(wrappedValue: HomeSyncCoordinator(accounts: accounts, library: library, iCloud: HomeICloudSync(), lastSyncedDefaults: .standard))
         let billingEnvironment = WalletEnvironment.forLaunch()
         let billingService = WalletService(environment: billingEnvironment)
         let wallet = WalletStore(accounts: accounts, service: billingService)
@@ -79,7 +85,7 @@ struct YunleFunApp: App {
         let purchases = PurchaseCoordinator(accounts: accounts, wallet: wallet, service: billingService, journal: journal)
         _purchases = StateObject(wrappedValue: purchases)
         runtime.configureCommerce(wallet: wallet, purchases: purchases)
-        _assistant = StateObject(wrappedValue: AssistantStore(accounts: accounts, history: assistantHistory))
+        _assistant = StateObject(wrappedValue: AssistantStore(accounts: accounts, history: assistantHistory, loadHistoryOnInit: false))
     }
 
     var body: some Scene {
@@ -101,15 +107,28 @@ struct YunleFunApp: App {
                 .environmentObject(gameRooms)
                 .environmentObject(gameResources)
                 .preferredColorScheme(appearance.colorScheme)
-                .task { await catalog.load() }
                 .task {
+                    if !catalog.applications.isEmpty {
+                        library.updateCatalog(catalog.applications, markingMissingPublicAppsUnavailable: catalog.successfulLoadID != nil)
+                    }
+                    await catalog.load()
+                }
+                .task {
+                    let initialUID = accounts.user?.id
+                    if let initialUID, diagnostics.accountID != initialUID {
+                        diagnostics.activateAccount(initialUID)
+                        diagnostics.record(.info, message: "account.scope.activated")
+                    }
                     await accounts.consumeInitialRestore()
-                    guard !Task.isCancelled, !accounts.isRestoring, !accounts.isInitialRestorePending else { return }
-                    do { try SharedFeedbackHistory().activate(userID: accounts.user?.id, channel: .current) }
+                    guard !Task.isCancelled, let restored = accounts.restoredOverview else { return }
+                    do { try SharedFeedbackHistory().activate(userID: restored.activeID, channel: .current) }
                     catch { diagnostics.record(.error, message: "feedback.share.storage.unavailable") }
                 }
-                .task { homeSync.identityChanged() }
-                .task { await purchases.start() }
+                .task { homeSync.scheduleIfStale() }
+                .task {
+                    await purchases.start()
+                    await purchases.processUnfinished()
+                }
                 .task { await assistantRollout.refresh(force: true) }
                 .task {
                     runtime.applicationCache.updateAutomaticApplications(catalog.applications)
@@ -147,7 +166,7 @@ struct YunleFunApp: App {
                     runtime.applicationCache.setApplicationActive($0 == .active)
                     if $0 == .active {
                         diagnostics.record(.info, message: "app.foregrounded")
-                        homeSync.scheduleIfStale(maxAge: 60)
+                        homeSync.scheduleIfStale()
                         Task { await assistantRollout.refresh() }
                     }
                 }

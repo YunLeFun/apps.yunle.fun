@@ -24,6 +24,41 @@ actor AccountSession {
         self.now = now
     }
 
+    private init(api: AccountAuthenticating, vault: AccountVault, now: @escaping @Sendable () -> Date,
+                 preloadedState: AccountVaultState, preloadedDirty: Bool, preloadedRevision: Int) {
+        self.api = api
+        self.vault = vault
+        self.now = now
+        self.state = preloadedState
+        self.dirty = preloadedDirty
+        self.revision = preloadedRevision
+    }
+
+    /// Reads the local Keychain vault synchronously at app launch so UI can render
+    /// the saved account's home screen on the first frame without waiting for an actor hop.
+    static func makeBootstrapped(api: AccountAuthenticating = CloudbaseAuthService(),
+                                 vault: AccountVault = KeychainAccountVault(),
+                                 now: @escaping @Sendable () -> Date = { Date() }) -> (session: AccountSession, overview: AccountOverview?) {
+        do {
+            let data = try vault.read()
+            let loaded: AccountVaultState
+            let dirty: Bool
+            if let data {
+                loaded = try decodeVaultState(data)
+                dirty = false
+            } else {
+                loaded = AccountVaultState()
+                dirty = true
+            }
+            let session = AccountSession(api: api, vault: vault, now: now,
+                                         preloadedState: loaded, preloadedDirty: dirty, preloadedRevision: 1)
+            let overview = AccountOverview(revision: 1, users: loaded.accounts.map(\.user), activeID: loaded.activeID)
+            return (session, overview)
+        } catch {
+            return (AccountSession(api: api, vault: vault, now: now), nil)
+        }
+    }
+
     func overview() throws -> AccountOverview {
         let current = try load()
         return AccountOverview(revision: revision, users: current.accounts.map(\.user), activeID: current.activeID)
@@ -267,18 +302,24 @@ actor AccountSession {
         else { throw AccountError.sessionChanged }
     }
 
+    private static func decodeVaultState(_ data: Data) throws -> AccountVaultState {
+        let loaded: AccountVaultState
+        do { loaded = try JSONDecoder().decode(AccountVaultState.self, from: data) }
+        catch { throw AccountError.unsupportedVault }
+        let ids = loaded.accounts.map(\.user.id)
+        guard loaded.version == 1, UUID(uuidString: loaded.deviceID) != nil,
+              Set(ids).count == ids.count,
+              loaded.accounts.allSatisfy({ $0.user.isUsable && !$0.credential.accessToken.isEmpty && !$0.credential.refreshToken.isEmpty }),
+              loaded.activeID == nil || ids.contains(loaded.activeID!) else { throw AccountError.unsupportedVault }
+        return loaded
+    }
+
     private func load() throws -> AccountVaultState {
         if let state { return state }
         let data = try vault.read()
         let loaded: AccountVaultState
         if let data {
-            do { loaded = try JSONDecoder().decode(AccountVaultState.self, from: data) }
-            catch { throw AccountError.unsupportedVault }
-            let ids = loaded.accounts.map(\.user.id)
-            guard loaded.version == 1, UUID(uuidString: loaded.deviceID) != nil,
-                  Set(ids).count == ids.count,
-                  loaded.accounts.allSatisfy({ $0.user.isUsable && !$0.credential.accessToken.isEmpty && !$0.credential.refreshToken.isEmpty }),
-                  loaded.activeID == nil || ids.contains(loaded.activeID!) else { throw AccountError.unsupportedVault }
+            loaded = try Self.decodeVaultState(data)
         } else { loaded = AccountVaultState(); dirty = true }
         state = loaded
         revision += 1

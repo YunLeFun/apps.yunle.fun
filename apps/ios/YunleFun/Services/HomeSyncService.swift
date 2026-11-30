@@ -139,6 +139,11 @@ final class HomeICloudSync {
     /// Signed in to iCloud. Without it writes would only stay on this device.
     var isAvailable: Bool { identity() != nil }
 
+    var hasIdentityChanged: Bool {
+        guard let current = identity(), let previous = defaults.data(forKey: Self.identityKey) else { return false }
+        return previous != current
+    }
+
     nonisolated static func currentIdentity() -> Data? {
         FileManager.default.ubiquityIdentityToken.flatMap {
             try? NSKeyedArchiver.archivedData(withRootObject: $0, requiringSecureCoding: false)

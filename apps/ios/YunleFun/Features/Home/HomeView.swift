@@ -105,7 +105,7 @@ struct HomeView: View {
                                 // Like the system home screen, holding blank space starts editing.
                                 .background(Color.clear.contentShape(Rectangle()).onLongPressGesture(perform: enterEditing))
                                 .animation(Motion.standard(reduceMotion: reduceMotion), value: layoutKey)
-                                .animation(Motion.fade, value: sync.phase)
+                                .animation(Motion.fade, value: showsSyncNotice)
                                 .animation(Motion.fade, value: runtime.applications.count)
                         }
                     }

@@ -155,7 +155,7 @@ struct AssistantView: View {
         }
         .onChange(of: scenePhase) { if $0 != .active { chat.stop() } }
         // Pushing a card's detail page keeps the reply streaming; leaving the assistant stops it (see AssistantScreenLifetime).
-        .onAppear { lifetime.chat = chat; isVisible = true }
+        .onAppear { lifetime.chat = chat; chat.loadHistoryIfNeeded(); isVisible = true }
         .onDisappear { isVisible = false }
         .haptic(.impact, trigger: chat.messages.count) { old, new in new > old }
         .environmentObject(chat.roomFeed)

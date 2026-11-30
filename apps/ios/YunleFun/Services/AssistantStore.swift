@@ -18,6 +18,7 @@ final class AssistantStore: ObservableObject {
     /// The messages last written to history, so re-saving an unchanged conversation never reorders the list.
     private var savedMessages: [AssistantMessage]?
     private var boundary: AccountRequestBoundary?
+    private var historyLoaded = false
     private var operation = UUID()
     private var task: Task<Void, Never>?
     private(set) var threadID = "thread_" + UUID().uuidString
@@ -48,18 +49,23 @@ final class AssistantStore: ObservableObject {
          history: AssistantHistory? = nil, publicRooms: NativePublicRoomServing = NativePublicRoomService(),
          teamSignupService: TeamSignupServing = TeamSignupService(),
          boardService: ConversationBoardServing = ConversationBoardService(),
-         cardService: NativeConversationCardServing = NativeConversationCardService()) {
+         cardService: NativeConversationCardServing = NativeConversationCardService(),
+         loadHistoryOnInit: Bool = true) {
         access = AccountRequestAccess(accounts: accounts); self.service = service; self.wallet = wallet; historyStore = history
         roomFeed = AssistantRoomFeed(service: publicRooms)
         self.teamSignupService = teamSignupService
         self.boardService = boardService
         self.cardService = cardService
         boundary = access.boundary
-        loadHistory()
+        if loadHistoryOnInit { loadHistory() }
     }
+    func loadHistoryIfNeeded() { prepareIdentity() }
     func identityChanged() { prepareIdentity() }
     private func prepareIdentity() {
-        guard !current else { return }
+        guard !current else {
+            if !historyLoaded { loadHistory() }
+            return
+        }
         task?.cancel(); task = nil; operation = UUID(); boundary = access.boundary
         rawMessages = []; rawError = nil; rawDraft = ""; rawRunning = false; rawAccess = .unknown
         threadID = "thread_" + UUID().uuidString; savedMessages = nil; rawHistoryUnsaved = false
@@ -110,6 +116,7 @@ final class AssistantStore: ObservableObject {
     /// Continues a saved conversation in the same Agent thread. Like `reset`, it keeps a current
     /// conversation that could not be saved and returns false, unless the user chose to discard it.
     @discardableResult func open(_ id: String, discardUnsaved: Bool = false) -> Bool {
+        prepareIdentity()
         guard current, let selected = rawHistory.first(where: { $0.id == id }) else { return false }
         // Stopping saves a running thread, which can push the selection past the limit;
         // prefer the freshly saved copy when it is still there.
@@ -121,6 +128,7 @@ final class AssistantStore: ObservableObject {
         return true
     }
     func delete(_ id: String) {
+        prepareIdentity()
         guard current, let store = historyStore, let uid = historyAccountID else { return }
         // Finish an active reply first, so its final snapshot cannot save the deleted thread again.
         if id == threadID && rawRunning { stop() }
@@ -129,6 +137,7 @@ final class AssistantStore: ObservableObject {
         if id == threadID { savedMessages = rawMessages }
     }
     func deleteAll() {
+        prepareIdentity()
         guard current, let store = historyStore, let uid = historyAccountID else { return }
         if rawRunning { stop() }
         // Keep showing what is still on disk if the file could not be removed.
@@ -140,6 +149,7 @@ final class AssistantStore: ObservableObject {
         return uid
     }
     private func loadHistory() {
+        historyLoaded = true
         rawHistory = historyAccountID.flatMap { uid in historyStore?.load(accountID: uid) } ?? []
     }
     /// Saves the current conversation for the current account only, once it has changed.

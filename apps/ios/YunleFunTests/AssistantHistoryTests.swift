@@ -112,6 +112,12 @@ final class AssistantStoreHistoryTests: XCTestCase {
         XCTAssertTrue(store.history.isEmpty)
         accounts.select("alice"); store.identityChanged()
         XCTAssertEqual(store.history.count, 1)
+
+        let deferred = AssistantStore(accounts: accounts, service: AssistantFixture(), wallet: AssistantWalletFixture(),
+                                      history: history, loadHistoryOnInit: false)
+        XCTAssertTrue(deferred.history.isEmpty, "Deferred store must avoid disk I/O during init")
+        deferred.loadHistoryIfNeeded()
+        XCTAssertEqual(deferred.history.count, 1)
     }
     func testOpenContinuesTheSavedThreadAndUnchangedConversationsKeepTheirOrder() async throws {
         let accounts = BillingAccounts(), history = AssistantHistory(directory: directory)

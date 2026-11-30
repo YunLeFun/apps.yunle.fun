@@ -43,7 +43,7 @@ struct MeView: View {
                 }
                 LabeledContent("云居中的应用", value: "\(library.snapshot.applications.count)")
             }
-            if accounts.isRestoring { ProgressView("正在检查登录状态") }
+            if accounts.isRestoring && accounts.user == nil { ProgressView("正在检查登录状态") }
             if let notice = accounts.notice {
                 Section {
                     Text(notice).foregroundStyle(.secondary)

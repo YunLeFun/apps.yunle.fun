@@ -525,9 +525,92 @@ final class AccountInitialRestoreTests: XCTestCase {
         XCTAssertFalse(manualStore.isAwaitingInitialLocalIdentity, "Manual selection settles initial restore immediately")
     }
 
+    func testBootstrappedPreloadHydratesLocalIdentityWithoutGenerationChurnAndStillReconcilesRevocation() async throws {
+        let data = try vaultData(ids: ["a"], activeID: "a")
+        let vault = InitialRestoreVault(data: data)
+        let gate = InitialRestoreGate()
+        let api = InitialRestoreAPI(gate: gate, gatedToken: "saved-a")
+        let bootstrapped = AccountSession.makeBootstrapped(api: api, vault: vault, now: { initialRestoreNow })
+        let localOverview = try XCTUnwrap(bootstrapped.overview)
+        var identityChanges: [String?] = []
+        let store = AccountStore(session: bootstrapped.session, identityDidChange: { identityChanges.append($0) })
+        store.prepareInitialRestore(preloadedOverview: localOverview)
+
+        XCTAssertEqual(store.user?.id, "a")
+        XCTAssertFalse(store.isAwaitingInitialLocalIdentity)
+        XCTAssertTrue(store.isInitialRestorePending)
+        XCTAssertNil(store.restoredOverview)
+        XCTAssertTrue(identityChanges.isEmpty, "Preloaded bootstrap must keep non-essential identityDidChange work off init")
+        let initialGeneration = store.identityGeneration
+
+        let restoreTask = Task { @MainActor in await store.consumeInitialRestore() }
+        addTeardownBlock { restoreTask.cancel(); await gate.open(); await restoreTask.value }
+        try await waitForEntry(gate)
+        XCTAssertEqual(store.identityGeneration, initialGeneration)
+
+        await gate.open()
+        await restoreTask.value
+        XCTAssertEqual(store.user?.id, "a")
+        XCTAssertEqual(store.user?.name, "profile:saved-a")
+        XCTAssertEqual(store.identityGeneration, initialGeneration, "Matching remote restore must not churn identityGeneration")
+        XCTAssertTrue(identityChanges.isEmpty)
+        XCTAssertEqual(store.initialRestorePhase, .settled)
+
+        // Revoked remote account still fails closed even when bootstrapped locally.
+        let blockedVault = InitialRestoreVault(data: data)
+        let blockedBootstrap = AccountSession.makeBootstrapped(
+            api: InitialRestoreAPI(failure: .blocked), vault: blockedVault, now: { initialRestoreNow })
+        var revokedChanges: [String?] = []
+        let blockedStore = AccountStore(session: blockedBootstrap.session, identityDidChange: { revokedChanges.append($0) })
+        blockedStore.prepareInitialRestore(preloadedOverview: blockedBootstrap.overview)
+        XCTAssertEqual(blockedStore.user?.id, "a")
+        await blockedStore.consumeInitialRestore()
+        XCTAssertNil(blockedStore.user)
+        XCTAssertEqual(revokedChanges, [nil])
+        XCTAssertEqual(blockedStore.initialRestorePhase, .settled)
+
+        // Guest bootstrap skips awaiting overlay and settles cleanly.
+        let guestVault = InitialRestoreVault(data: try JSONEncoder().encode(AccountVaultState()))
+        let guestBootstrap = AccountSession.makeBootstrapped(api: InitialRestoreAPI(), vault: guestVault, now: { initialRestoreNow })
+        let guestStore = AccountStore(session: guestBootstrap.session)
+        guestStore.prepareInitialRestore(preloadedOverview: guestBootstrap.overview)
+        XCTAssertNil(guestStore.user)
+        XCTAssertFalse(guestStore.isAwaitingInitialLocalIdentity)
+        XCTAssertTrue(guestStore.isInitialRestorePending)
+        await guestStore.consumeInitialRestore()
+        XCTAssertNil(guestStore.user)
+        XCTAssertEqual(guestStore.initialRestorePhase, .settled)
+        XCTAssertNotNil(guestStore.restoredOverview, "A confirmed guest can adopt unassigned share receipts")
+    }
+
+    func testUnavailableVaultDoesNotEstablishGuestOwnershipOfShareReceipts() async throws {
+        let vault = InitialRestoreVault(data: Data())
+        let bootstrap = AccountSession.makeBootstrapped(api: InitialRestoreAPI(), vault: vault, now: { initialRestoreNow })
+        XCTAssertNil(bootstrap.overview)
+        let store = AccountStore(session: bootstrap.session)
+        store.prepareInitialRestore(preloadedOverview: bootstrap.overview)
+        await store.consumeInitialRestore()
+        XCTAssertNil(store.restoredOverview, "Completing a failed read does not establish a guest identity")
+
+        let retry = AccountSession.makeBootstrapped(api: InitialRestoreAPI(), vault: vault, now: { initialRestoreNow })
+        let recovered = AccountStore(session: retry.session)
+        recovered.prepareInitialRestore(preloadedOverview: retry.overview)
+        try vault.write(vaultData(ids: ["a"], activeID: "a"))
+        XCTAssertNil(recovered.restoredOverview)
+        await recovered.consumeInitialRestore()
+        XCTAssertEqual(recovered.restoredOverview?.activeID, "a")
+    }
+
     private func makeStore(ids: [String] = [], activeID: String? = nil, api: InitialRestoreAPI = InitialRestoreAPI(),
                            signInOverview: (@Sendable (AccountSession, AccountSignInCommit) async throws -> AccountOverview)? = nil,
                            initialRestoreReconciliationOverview: (@Sendable (AccountSession) async throws -> AccountOverview)? = nil) throws -> AccountStore {
+        let vault = InitialRestoreVault(data: try vaultData(ids: ids, activeID: activeID))
+        return AccountStore(session: AccountSession(api: api, vault: vault, now: { initialRestoreNow }),
+                            signInOverview: signInOverview,
+                            initialRestoreReconciliationOverview: initialRestoreReconciliationOverview)
+    }
+
+    private func vaultData(ids: [String], activeID: String?) throws -> Data {
         var saved = AccountVaultState()
         saved.activeID = activeID
         saved.accounts = ids.map { id in
@@ -535,10 +618,7 @@ final class AccountInitialRestoreTests: XCTestCase {
                          credential: AccountCredential(accessToken: "saved-\(id)", refreshToken: "refresh-\(id)",
                                                        expiresAt: initialRestoreNow.addingTimeInterval(3600)))
         }
-        let vault = InitialRestoreVault(data: try JSONEncoder().encode(saved))
-        return AccountStore(session: AccountSession(api: api, vault: vault, now: { initialRestoreNow }),
-                            signInOverview: signInOverview,
-                            initialRestoreReconciliationOverview: initialRestoreReconciliationOverview)
+        return try JSONEncoder().encode(saved)
     }
 
     private func invitation() throws -> NativeGameLaunchIntent {

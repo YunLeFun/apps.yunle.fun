@@ -356,6 +356,28 @@ final class ApplicationIconTests: XCTestCase {
         XCTAssertLessThan(files.count, 3)
     }
 
+    func testDiskCachePreservesLRUOrderAcrossRelaunches() async throws {
+        let directory = try iconCacheDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = ApplicationImageDiskCache(directory: directory, byteLimit: 4096, countLimit: 2)
+        let urls = (0..<3).map { URL(string: "https://cache.test/recent-\($0).svg")! }
+        for index in 0..<2 {
+            await cache.store(.init(url: urls[index].absoluteString, revision: "v1", eTag: nil, lastModified: nil, data: iconTestSVG), for: urls[index])
+            // Wait slightly so urls[1] has a strictly newer mtime than urls[0], both within 60s of now.
+            if index == 0 { try await Task.sleep(nanoseconds: 20_000_000) }
+        }
+        // Reading urls[0] updates its disk recency, surviving across a cache instance restart.
+        let read0 = await cache.entry(for: urls[0])
+        XCTAssertNotNil(read0)
+        let relaunched = ApplicationImageDiskCache(directory: directory, byteLimit: 4096, countLimit: 2)
+        await relaunched.store(.init(url: urls[2].absoluteString, revision: "v1", eTag: nil, lastModified: nil, data: iconTestSVG), for: urls[2])
+        let surviving0 = await relaunched.entry(for: urls[0])
+        let evicted1 = await relaunched.entry(for: urls[1])
+        let surviving2 = await relaunched.entry(for: urls[2])
+        XCTAssertNotNil(surviving0, "Recently read icon must survive across relaunches")
+        XCTAssertNil(evicted1, "Least recently used icon must be evicted")
+        XCTAssertNotNil(surviving2)
+    }
+
     func testUnwritableDiskCacheDoesNotPreventLoadingArtwork() async throws {
         let directory = try iconCacheDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
         let blocked = directory.appendingPathComponent("blocked")

@@ -34,14 +34,15 @@ struct ApplicationIconImage<Fallback: View>: View {
     var isUnavailable = false
     @ViewBuilder var fallback: () -> Fallback
     @State private var loaded: LoadedApplicationIcon?
-    @State private var loadedKey: Request?
     @State private var finishedKey: Request?
     @State private var showsLoadingSpinner = false
     private struct Request: Hashable { let candidates: [ApplicationIconCandidate]; let pixels: Int }
     private var key: Request { Request(candidates: candidates, pixels: pixelSize) }
+    private static func isCompatible(_ icon: LoadedApplicationIcon, with candidates: [ApplicationIconCandidate]) -> Bool {
+        candidates.contains { $0.url == icon.candidate.url && $0.role == icon.candidate.role }
+    }
     private var displayedIcon: LoadedApplicationIcon? {
-        if let loaded, loadedKey == key { return loaded }
-        if let loaded, candidates.contains(where: { $0.url == loaded.candidate.url && $0.role == loaded.candidate.role }) { return loaded }
+        if let loaded, Self.isCompatible(loaded, with: candidates) { return loaded }
         return pipeline.cachedIcon(candidates, pixelSize: pixelSize)
     }
     private var placeholderFill: Color {
@@ -72,11 +73,10 @@ struct ApplicationIconImage<Fallback: View>: View {
         .task(id: key) {
             let request = key
             showsLoadingSpinner = false
-            let spinnerTask: Task<Void, Never>? = displayedIcon == nil ? Task {
-                do { try await Task.sleep(nanoseconds: 250_000_000) } catch { return }
-                guard !Task.isCancelled, loaded == nil || loadedKey != request, finishedKey != request else { return }
-                showsLoadingSpinner = true
-            } : nil
+            let warm = displayedIcon
+            if let warm { loaded = warm }
+            var hadArtwork = warm != nil
+            var spinnerTask: Task<Void, Never>?
             defer {
                 spinnerTask?.cancel()
                 showsLoadingSpinner = false
@@ -85,25 +85,33 @@ struct ApplicationIconImage<Fallback: View>: View {
             // Keep already displayed artwork while resolving the current request.
             let started = Date()
             do {
-                if let cached = try await pipeline.cachedIconFromDisk(request.candidates, pixelSize: request.pixels) {
+                if !hadArtwork, let cached = try await pipeline.cachedIconFromDisk(request.candidates, pixelSize: request.pixels) {
                     try Task.checkCancellation()
-                    spinnerTask?.cancel()
-                    showsLoadingSpinner = false
-                    loaded = cached; loadedKey = request
+                    loaded = cached
+                    hadArtwork = true
+                }
+                if !hadArtwork {
+                    spinnerTask = Task {
+                        do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
+                        guard !Task.isCancelled, displayedIcon == nil, finishedKey != request else { return }
+                        showsLoadingSpinner = true
+                    }
                 }
                 let value = try await pipeline.load(request.candidates, pixelSize: request.pixels)
                 try Task.checkCancellation()
                 spinnerTask?.cancel()
                 showsLoadingSpinner = false
-                // Memory-cache hits swap instantly so revisited screens don't
-                // flicker; only real network / decode waits fade in.
-                withAnimation(Date().timeIntervalSince(started) > 0.08 ? .easeInOut(duration: 0.15) : nil) {
-                    loaded = value; loadedKey = request; finishedKey = request
+                // Memory- and disk-cache hits swap instantly so revisited screens
+                // don't flicker; only uncached network waits fade in.
+                withAnimation(!hadArtwork && Date().timeIntervalSince(started) > 0.08 ? .easeInOut(duration: 0.15) : nil) {
+                    loaded = value; finishedKey = request
                 }
             } catch is CancellationError { return }
             catch {
                 guard !Task.isCancelled else { return }
-                if loadedKey != request { loaded = nil; loadedKey = request }
+                if let previous = loaded, !Self.isCompatible(previous, with: request.candidates) {
+                    loaded = nil
+                }
                 finishedKey = request
             }
         }

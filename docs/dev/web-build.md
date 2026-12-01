@@ -45,3 +45,9 @@
 生产会员入口关闭时，服务端可用临时验收会话为单个 `ready` 的生产受管测试账号开放生成、发布和停用。测试账号仍使用正常登录和有效会员权益。虚拟号码保存在 `web_builds` 的私有验收记录里，CloudBase 的用户资料和手机号验证结果沿用正常认证流程。
 
 验收记录使用 `synthetic_pilot_<会话密钥的 SHA-256>` 作为文档 ID，记录 `kind: 'synthetic-pilot'`、`uid`、Admin 的 `identityId`、`virtualPhone`，以及毫秒时间戳 `issuedAt` 和 `expiresAt`。时长最多 30 分钟。虚拟号码使用 `+12025550100` 至 `+12025550199` 的保留号码段。验收程序同时发送正常 Bearer 和 `X-Yunle-Web-Build-Test-Session`。匿名验收已发布作品时不带凭据。验收后停用测试作品并将会话记录的 `expiresAt` 更新为当前时间。[NANPA 保留号码](https://nanpa.com/numbering/555-line-numbers)
+
+## 好友邀请的 PostgreSQL 接口
+
+发送和接受好友邀请可由 Nuxt 服务端转发到私有项目服务。默认来源为 CloudBase。切换时设置 `NUXT_WEB_BUILD_INVITATION_SOURCE=postgres`，在服务端配置 `NUXT_WEB_BUILD_INVITATION_ORIGIN`（私有 HTTPS 来源）和 `NUXT_WEB_BUILD_INVITATION_TOKEN`。两端使用独立的项目邀请凭据。客户端沿用原有 action、32 位项目 ID 和 24 位邀请 ID。项目成员只会得到其权限范围内的页面、消息与成员显示信息。
+
+接管前须一并冻结网页编辑、发布、协作、测试准入、邀请、注销和市场投稿。市场投稿会在事务里再次核对发布版本。待这些入口能共享同一权威数据后，核对网页记录及账号通知的最终摘要，再切换来源。已选择 PostgreSQL 的服务遇到未接管或不可达时返回 503。回切前先冻结写入，回放项目成员、邀请、配额和已读状态并核对旧库。[账号服务接管步骤](https://github.com/YunLeFun/api/tree/main/deploy/migration/account-social)

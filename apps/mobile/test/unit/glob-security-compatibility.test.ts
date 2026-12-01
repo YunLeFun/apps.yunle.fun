@@ -54,10 +54,9 @@ describe('security-updated file matching consumers', () => {
   it('preserves the Nitro file tracer promise API and bounds pattern preprocessing', async () => {
     const paths = await modernGlob.glob('**/*.txt', { cwd: join(directory, 'input'), nodir: true, dot: true })
     expect(paths.sort()).toEqual(['.hidden.txt', 'nested/note.txt'])
-    const matcher = new Minimatch(Array.from({ length: 8 }).fill('**/../a/b').join('/'), {
+    expect(() => new Minimatch(Array.from({ length: 8 }).fill('**/../a/b').join('/'), {
       optimizationLevel: 2,
       braceExpandMax: 8,
-    })
-    expect(matcher.set.length).toBeLessThanOrEqual(8)
+    })).toThrow(RangeError)
   })
 })

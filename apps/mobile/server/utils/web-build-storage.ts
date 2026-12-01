@@ -8,6 +8,17 @@ import { useCloudbaseAdmin } from './cloudbase-admin'
 import { moderateText } from './moderation'
 import { storeWebBuildArtifact } from './web-build-artifacts'
 import { webBuildIdPattern, webBuildShareUrl } from './web-build-config'
+import { invitationUnavailable, webBuildInvitationClient } from './web-build-invitation-client'
+
+type InvitationProject = Project & { _id: string }
+
+function invitationProject(project: InvitationProject | undefined, uid: string, id?: string) {
+  if (!project || typeof project._id !== 'string' || !webBuildIdPattern.test(project._id) || project.blockedAt
+    || (id === undefined ? !roomActor(project, uid) : project._id !== id || project.ownerUid !== uid)) {
+    throw invitationUnavailable()
+  }
+  return project
+}
 
 const collection = 'web_builds'
 const dailyLimits = { generate: 8, publish: 12, chat: 120, friendInvite: 32 } as const
@@ -337,6 +348,16 @@ async function readFriendInvite(db: CloudbaseTransaction, noticeId: string, user
 }
 
 export async function sendWebBuildFriendInvite(id: string, user: ServerAuthUser, targetId: string, checkPeer: (target: string) => Promise<void>) {
+  const call = webBuildInvitationClient<InvitationProject>()
+  if (call) {
+    const args = { uid: user.uid, handle: id }
+    const initial = invitationProject((await call('prepareSend', args)).project, user.uid, id)
+    roomForInviting(initial, user)
+    storedPage(initial.page)
+    await checkPeer(targetId)
+    const result = await call('send', { ...args, peer: targetId, name: actorName(user, '项目所有者') })
+    return { project: serialize(id, invitationProject(result.project, user.uid, id), user.uid) }
+  }
   const db = useCloudbaseAdmin().db
   const initial = await owned(db, id, user.uid)
   roomForInviting(initial, user)
@@ -371,6 +392,20 @@ export async function sendWebBuildFriendInvite(id: string, user: ServerAuthUser,
 }
 
 export async function acceptWebBuildFriendInvite(noticeId: string, user: ServerAuthUser, checkPeer: (target: string) => Promise<void>) {
+  const call = webBuildInvitationClient<InvitationProject>()
+  if (call) {
+    const args = { uid: user.uid, handle: noticeId }
+    const initial = await call('prepareAccept', args)
+    let project = initial.project
+    if (!project) {
+      if (typeof initial.peer !== 'string' || !initial.peer || initial.peer === user.uid)
+        throw invitationUnavailable()
+      await checkPeer(initial.peer)
+      project = (await call('accept', { ...args, peer: initial.peer, name: actorName(user, '成员') })).project
+    }
+    const memberProject = invitationProject(project, user.uid)
+    return { project: serialize(memberProject._id, memberProject, user.uid) }
+  }
   const db = useCloudbaseAdmin().db
   const notice = await readFriendInvite(db, noticeId, user.uid)
   if (!notice)

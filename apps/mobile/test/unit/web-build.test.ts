@@ -308,6 +308,66 @@ describe('web build membership at the HTTP routes', () => {
     return bearer
   }
 
+  it('uses the private project service after authentication and peer checks, including cached invitations', async () => {
+    const id = 'd'.repeat(32)
+    const inviteId = 'b'.repeat(24)
+    const owner = { _id: id, ownerUid: 'author', revision: 2, page, updatedAt: 12, prompts: ['owner only'] }
+    const member = { ...owner, room: {
+      owner: { id: 'owner', name: 'Owner' },
+      members: [{ uid: 'friend', id: 'member', name: 'Friend' }],
+      messages: [],
+      invite: null,
+      friendInvites: { epoch: 'private', expiresAt: Date.now() + 1000 },
+    } }
+    const baseConfig = useRuntimeConfig()
+    vi.stubGlobal('useRuntimeConfig', () => ({
+      ...baseConfig,
+      webBuildInvitationSource: 'postgres',
+      webBuildInvitationToken: token,
+      webBuildInvitationOrigin: 'https://invite.test',
+    }))
+    const outside = globalThis.fetch
+    const seen: string[] = []
+    let offline = false
+    vi.stubGlobal('fetch', async (url: string | URL, options: RequestInit) => {
+      if (String(url) !== 'https://invite.test/internal/web-build/invitations')
+        return outside(url, options)
+      expect(new Headers(options.headers).get('authorization')).toBe(`Bearer ${token}`)
+      expect(options.redirect).toBe('error')
+      if (offline)
+        return new Response(null, { status: 409 })
+      const args = JSON.parse(String(options.body))
+      seen.push(args.operation)
+      if (args.operation === 'prepareSend' || args.operation === 'send') {
+        expect(args.uid).toBe('author')
+        expect(args.handle).toBe(id)
+        if (args.operation === 'send')
+          expect(args.peer).toBe('friend')
+        return Response.json({ project: owner })
+      }
+      expect(args.uid).toBe('friend')
+      expect(args.handle).toBe(inviteId)
+      if (args.operation === 'prepareAccept')
+        return Response.json({ peer: 'author' })
+      expect(args.peer).toBe('author')
+      return Response.json({ project: member })
+    })
+    const action = { action: 'room.inviteFriend', id, targetId: 'friend' }
+    expect((await request('', action)).status).toBe(403)
+    expect(seen).toEqual(['prepareSend'])
+    checkInvitePeer.mockResolvedValue({ ok: true })
+    expect((await request('', action)).status).toBe(200)
+    const result = await request('', { action: 'room.acceptInvite', inviteId }, peerBearer('friend'))
+    expect(result.status).toBe(200)
+    const joined = await result.json()
+    expect(joined.project).toMatchObject({ id, role: 'member', prompts: [], room: { viewerId: 'member' } })
+    expect(JSON.stringify(joined)).not.toMatch(/private|owner only|ownerUid|epoch/)
+    expect(seen).toEqual(['prepareSend', 'prepareSend', 'send', 'prepareAccept', 'accept'])
+    offline = true
+    expect((await request('', action)).status).toBe(503)
+    expect(documents.size).toBe(0)
+  })
+
   it('delivers one invitation per mutual friend and only lets that recipient join', async () => {
     const { id } = await saveWebBuildDraft('author', draftPage, '仅所有者可见的指令')
     const friend = peerBearer('friend')

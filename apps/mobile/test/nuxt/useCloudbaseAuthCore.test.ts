@@ -16,11 +16,13 @@ const TOKEN_EXPIRY_KEY = 'ylf_token_expiry'
 
 const getSession = vi.fn()
 const getUser = vi.fn()
+const updateUser = vi.fn()
 
 mockNuxtImport('useCloudbase', () => () => ({
   auth: {
     getSession,
     getUser,
+    updateUser,
     onAuthStateChange: vi.fn(),
   },
 }))
@@ -77,6 +79,21 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+it.each(['postgres', 'frozen'])('在 %s 模式拦截旧绑定和验证回调', async (mode) => {
+  const config = useRuntimeConfig().public
+  const previous = config.contactWriter
+  config.contactWriter = mode
+  try {
+    const { changeEmail, verifyEmailOtp } = useCloudbaseAuthCore()
+    const verify = vi.fn()
+    expect(await changeEmail('new@example.com')).toBeNull()
+    expect(await verifyEmailOtp(verify, 'new@example.com', '000000')).toBe(false)
+    expect(updateUser).not.toHaveBeenCalled()
+    expect(verify).not.toHaveBeenCalled()
+  }
+  finally { config.contactWriter = previous }
 })
 
 describe('ensureValidToken 凭证失效自动登出', () => {

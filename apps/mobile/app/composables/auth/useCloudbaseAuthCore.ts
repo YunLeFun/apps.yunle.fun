@@ -39,6 +39,7 @@ export function useCloudbaseAuthCore() {
 
 function createCloudbaseAuthCore() {
   const { auth } = useCloudbase()
+  const contactWriter = useRuntimeConfig().public.contactWriter
   const router = useRouter()
   const toast = useToast()
   const userStore = useUserStore()
@@ -349,6 +350,8 @@ function createCloudbaseAuthCore() {
     try {
       loading.value = true
       error.value = null
+      if (contactWriter !== 'cloudbase' && ('phone' in params || 'email' in params))
+        throw new Error('请从个人资料重新进入联系方式管理')
       const res = await auth.updateUser(params)
       if ('error' in res && res.error)
         throw new Error(res.error.message || '更新失败')
@@ -417,6 +420,8 @@ function createCloudbaseAuthCore() {
     try {
       loading.value = true
       error.value = null
+      if (contactWriter !== 'cloudbase')
+        throw new Error('请从个人资料重新进入联系方式管理')
       const res = await auth.updateUser({ email: newEmail })
       if ('error' in res && res.error)
         throw new Error(res.error.message || '换绑邮箱失败')
@@ -451,6 +456,8 @@ function createCloudbaseAuthCore() {
     try {
       loading.value = true
       error.value = null
+      if (contactWriter !== 'cloudbase')
+        throw new Error('请从个人资料重新进入联系方式管理')
       await verifyFn({ email, token })
       await fetchUser()
       toast.showSuccess('邮箱已更新')

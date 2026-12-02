@@ -24,6 +24,9 @@ import {
   kListItem,
 } from 'konsta/vue'
 
+import { contactSettingsUrl } from '~/utils/contactSettings'
+
+const contactWriter = useRuntimeConfig().public.contactWriter
 const router = useRouter()
 const userStore = useUserStore()
 const { confirmLogout, isLoggingOut } = useLogout()
@@ -54,6 +57,9 @@ const {
   updateUserInfo,
 } = useProfileEdit()
 
+const emailSettingsUrl = computed(() => contactSettingsUrl(contactWriter, user.value?.id, 'email'))
+const phoneSettingsUrl = computed(() => contactSettingsUrl(contactWriter, user.value?.id, 'phone'))
+
 await fetchUser()
 
 // === Modal 状态 ===
@@ -62,6 +68,19 @@ const isDescModalOpen = ref(false)
 const isEmailModalOpen = ref(false)
 const isPasswordModalOpen = ref(false)
 const isQrcodeModalOpen = ref(false)
+
+function openContact(channel: 'phone' | 'email') {
+  if (contactWriter === 'cloudbase') {
+    if (channel === 'phone')
+      handlePhoneTap()
+    else
+      isEmailModalOpen.value = true
+    return
+  }
+  const url = channel === 'phone' ? phoneSettingsUrl.value : emailSettingsUrl.value
+  if (url)
+    window.location.assign(url)
+}
 
 async function handleDescSave(val: string) {
   if (val === (user.value?.description || '')) {
@@ -123,7 +142,7 @@ async function handleDescSave(val: string) {
               <p v-if="displayDescription" class="mt-0.5 text-sm ios-secondary-text line-clamp-2">
                 {{ displayDescription }}
               </p>
-              <p v-if="user?.email" class="mt-0.5 text-sm ios-secondary-text truncate">
+              <p v-if="contactWriter === 'cloudbase' && user?.email" class="mt-0.5 text-sm ios-secondary-text truncate">
                 {{ user.email }}
               </p>
             </div>
@@ -160,12 +179,13 @@ async function handleDescSave(val: string) {
             </template>
           </k-list-item>
 
-          <k-list-item title="手机号" link @click="handlePhoneTap">
+          <k-list-item title="手机号" :link="contactWriter === 'cloudbase' || !!phoneSettingsUrl" @click="openContact('phone')">
             <template #media>
               <span class="ios-icon-box ios-icon-green"><IonIcon :icon="callOutline" /></span>
             </template>
             <template #after>
-              <div class="flex items-center gap-1.5">
+              <span v-if="contactWriter !== 'cloudbase'" class="text-sm">{{ phoneSettingsUrl ? '管理手机号' : '换绑暂未开放' }}</span>
+              <div v-else class="flex items-center gap-1.5">
                 <span class="text-sm">{{ displayPhone }}</span>
                 <IonIcon
                   :icon="isPhoneBound ? checkmarkCircle : closeCircle"
@@ -176,12 +196,13 @@ async function handleDescSave(val: string) {
             </template>
           </k-list-item>
 
-          <k-list-item title="邮箱" link @click="isEmailModalOpen = true">
+          <k-list-item title="邮箱" :link="contactWriter === 'cloudbase' || !!emailSettingsUrl" @click="openContact('email')">
             <template #media>
               <span class="ios-icon-box ios-icon-blue"><IonIcon :icon="mailOutline" /></span>
             </template>
             <template #after>
-              <div class="flex items-center gap-1.5">
+              <span v-if="contactWriter !== 'cloudbase'" class="text-sm">{{ emailSettingsUrl ? '管理邮箱' : '换绑暂未开放' }}</span>
+              <div v-else class="flex items-center gap-1.5">
                 <span class="text-sm">{{ displayEmail }}</span>
                 <IonIcon
                   :icon="isEmailBound ? checkmarkCircle : closeCircle"
@@ -302,6 +323,7 @@ async function handleDescSave(val: string) {
       />
 
       <UserProfileEmailModal
+        v-if="contactWriter === 'cloudbase'"
         v-model:open="isEmailModalOpen"
         :auth-loading="authLoading"
         :current-email="user?.email || ''"

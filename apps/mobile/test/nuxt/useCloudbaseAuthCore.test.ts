@@ -17,12 +17,16 @@ const TOKEN_EXPIRY_KEY = 'ylf_token_expiry'
 const getSession = vi.fn()
 const getUser = vi.fn()
 const updateUser = vi.fn()
+const resetPasswordForOld = vi.fn()
+const signInWithOtp = vi.fn()
 
 mockNuxtImport('useCloudbase', () => () => ({
   auth: {
     getSession,
     getUser,
     updateUser,
+    resetPasswordForOld,
+    signInWithOtp,
     onAuthStateChange: vi.fn(),
   },
 }))
@@ -81,19 +85,61 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it.each(['postgres', 'frozen'])('在 %s 模式拦截旧绑定和验证回调', async (mode) => {
+it.each(['postgres', 'frozen', 'unknown'])('切到 %s 后，同一页面上已经发出的邮箱验证只能由当前写方处理', async (mode) => {
   const config = useRuntimeConfig().public
   const previous = config.contactWriter
-  config.contactWriter = mode
   try {
-    const { changeEmail, verifyEmailOtp } = useCloudbaseAuthCore()
-    const verify = vi.fn()
-    expect(await changeEmail('new@example.com')).toBeNull()
-    expect(await verifyEmailOtp(verify, 'new@example.com', '000000')).toBe(false)
-    expect(updateUser).not.toHaveBeenCalled()
+    config.contactWriter = 'cloudbase'
+    const core = useCloudbaseAuthCore()
+    const login = useCloudbaseOtp(core)
+    const verify = vi.fn().mockResolvedValue({ error: null })
+    const email = 'new@example.test'
+    const confirmation = { email, token: '000000' }
+    updateUser.mockResolvedValueOnce({ data: { verifyOtp: verify }, error: null })
+    const pending = await core.changeEmail(email)
+    expect(updateUser).toHaveBeenCalledExactlyOnceWith({ email })
+    expect(pending?.verifyOtp).toBeTypeOf('function')
+
+    config.contactWriter = mode
+    expect(await core.changeEmail(email)).toBeNull()
+    await expect(pending!.verifyOtp!(confirmation)).rejects.toThrow('请从个人资料重新进入联系方式管理')
+    expect(await core.verifyEmailOtp(verify, email, confirmation.token)).toBe(false)
+    for (const params of [{ nickname: 'tester', email }, { nickname: 'tester', phone: '' }])
+      expect(await core.updateUserInfo(params)).toBe(false)
+    expect(updateUser).toHaveBeenCalledTimes(1)
     expect(verify).not.toHaveBeenCalled()
+
+    getSession.mockResolvedValue({ data: { session: null }, error: null })
+    updateUser.mockResolvedValueOnce({ data: {}, error: null })
+    expect(await core.updateUserInfo({ nickname: 'tester' })).toBe(true)
+    expect(updateUser).toHaveBeenLastCalledWith({ nickname: 'tester' })
+    resetPasswordForOld.mockResolvedValueOnce({ error: null })
+    expect(await core.resetPasswordWithOld('previous', 'replacement')).toBe(true)
+    expect(resetPasswordForOld).toHaveBeenCalledExactlyOnceWith({ old_password: 'previous', new_password: 'replacement' })
+
+    const loginVerification = { verifyOtp: vi.fn() }
+    signInWithOtp.mockResolvedValueOnce({ data: loginVerification, error: null })
+    expect(await login.sendEmailOtp(email)).toBe(loginVerification)
+    expect(signInWithOtp).toHaveBeenCalledExactlyOnceWith({ email })
   }
   finally { config.contactWriter = previous }
+})
+
+it('旧写方逐次检查验证码结果，只在 SDK 确认成功后更新资料', async () => {
+  const core = useCloudbaseAuthCore()
+  const email = 'new@example.test'
+  const verify = vi.fn()
+    .mockResolvedValueOnce({ error: { message: 'expired' } })
+    .mockResolvedValueOnce({ error: null })
+  updateUser.mockResolvedValueOnce({ data: { verifyOtp: verify }, error: null })
+  const pending = await core.changeEmail(email)
+  expect(await core.verifyEmailOtp(pending!.verifyOtp!, email, '000000')).toBe(false)
+  expect(core.error.value).toBe('expired')
+  expect(getSession).not.toHaveBeenCalled()
+  getSession.mockResolvedValueOnce({ data: { session: null }, error: null })
+  expect(await core.verifyEmailOtp(pending!.verifyOtp!, email, '000001')).toBe(true)
+  expect(verify).toHaveBeenLastCalledWith({ email, token: '000001' })
+  expect(getSession).toHaveBeenCalledOnce()
 })
 
 describe('ensureValidToken 凭证失效自动登出', () => {

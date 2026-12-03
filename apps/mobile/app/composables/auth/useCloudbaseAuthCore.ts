@@ -39,7 +39,7 @@ export function useCloudbaseAuthCore() {
 
 function createCloudbaseAuthCore() {
   const { auth } = useCloudbase()
-  const contactWriter = useRuntimeConfig().public.contactWriter
+  const config = useRuntimeConfig().public
   const router = useRouter()
   const toast = useToast()
   const userStore = useUserStore()
@@ -338,6 +338,11 @@ function createCloudbaseAuthCore() {
   // 初始化时自动设置监听
   setupAuthListener()
 
+  function requireCloudbaseContactWriter() {
+    if (config.contactWriter !== 'cloudbase')
+      throw new Error('请从个人资料重新进入联系方式管理')
+  }
+
   /**
    * 更新用户信息（昵称、描述、性别等）
    */
@@ -350,8 +355,8 @@ function createCloudbaseAuthCore() {
     try {
       loading.value = true
       error.value = null
-      if (contactWriter !== 'cloudbase' && ('phone' in params || 'email' in params))
-        throw new Error('请从个人资料重新进入联系方式管理')
+      if ('phone' in params || 'email' in params)
+        requireCloudbaseContactWriter()
       const res = await auth.updateUser(params)
       if ('error' in res && res.error)
         throw new Error(res.error.message || '更新失败')
@@ -420,15 +425,24 @@ function createCloudbaseAuthCore() {
     try {
       loading.value = true
       error.value = null
-      if (contactWriter !== 'cloudbase')
-        throw new Error('请从个人资料重新进入联系方式管理')
+      requireCloudbaseContactWriter()
       const res = await auth.updateUser({ email: newEmail })
       if ('error' in res && res.error)
         throw new Error(res.error.message || '换绑邮箱失败')
       // updateUser 会返回 verifyOtp 回调或直接成功
       if (res.data && 'verifyOtp' in res.data && res.data.verifyOtp) {
         toast.showInfo('验证邮件已发送，请查收')
-        return { needVerify: true, verifyOtp: res.data.verifyOtp }
+        const verify = res.data.verifyOtp
+        return {
+          needVerify: true,
+          async verifyOtp(params: Parameters<typeof verify>[0]) {
+            requireCloudbaseContactWriter()
+            const result = await verify(params)
+            if (result.error)
+              throw new Error(result.error.message || '验证码验证失败')
+            return result
+          },
+        }
       }
       await fetchUser()
       toast.showSuccess('邮箱已更新')
@@ -456,8 +470,7 @@ function createCloudbaseAuthCore() {
     try {
       loading.value = true
       error.value = null
-      if (contactWriter !== 'cloudbase')
-        throw new Error('请从个人资料重新进入联系方式管理')
+      requireCloudbaseContactWriter()
       await verifyFn({ email, token })
       await fetchUser()
       toast.showSuccess('邮箱已更新')

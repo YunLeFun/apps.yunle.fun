@@ -26,7 +26,7 @@ import {
 
 import { contactSettingsUrl } from '~/utils/contactSettings'
 
-const contactWriter = useRuntimeConfig().public.contactWriter
+const contactWriter = toRef(useRuntimeConfig().public, 'contactWriter')
 const router = useRouter()
 const userStore = useUserStore()
 const { confirmLogout, isLoggingOut } = useLogout()
@@ -57,8 +57,8 @@ const {
   updateUserInfo,
 } = useProfileEdit()
 
-const emailSettingsUrl = computed(() => contactSettingsUrl(contactWriter, user.value?.id, 'email'))
-const phoneSettingsUrl = computed(() => contactSettingsUrl(contactWriter, user.value?.id, 'phone'))
+const emailSettingsUrl = computed(() => contactSettingsUrl(contactWriter.value, user.value?.id, 'email'))
+const phoneSettingsUrl = computed(() => contactSettingsUrl(contactWriter.value, user.value?.id, 'phone'))
 
 await fetchUser()
 
@@ -70,7 +70,7 @@ const isPasswordModalOpen = ref(false)
 const isQrcodeModalOpen = ref(false)
 
 function openContact(channel: 'phone' | 'email') {
-  if (contactWriter === 'cloudbase') {
+  if (contactWriter.value === 'cloudbase') {
     if (channel === 'phone')
       handlePhoneTap()
     else

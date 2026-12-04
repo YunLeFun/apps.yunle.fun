@@ -161,4 +161,37 @@ describe('apps acquisition trusted BFF handler', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.callFunction).toHaveBeenCalledOnce()
   })
+
+  it('posts directly to Guangzhou /account-api when tcbEnvId is prod or accountApiOrigin is configured', async () => {
+    vi.stubGlobal('useRuntimeConfig', () => ({
+      appsAcquisitionInternalToken: serviceToken,
+      accountApiOrigin: 'https://api.yunle.fun/',
+      public: { tcbEnvId: 'yunlefun-test' },
+    }))
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ sub: 'verified-uid' }) } as unknown as Response)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 409,
+        json: async () => ({ ok: false, code: 'acquisition_account_changed', statusCode: 409, retryable: false }),
+      } as unknown as Response)
+
+    const request = event(bearer())
+    await expect(handleAppsUserAcquisition(request)).resolves.toEqual({
+      ok: false,
+      code: 'acquisition_account_changed',
+      statusCode: 409,
+      retryable: false,
+    })
+    expect(request.node.res.statusCode).toBe(409)
+    expect(mocks.callFunction).not.toHaveBeenCalled()
+    expect(vi.mocked(fetch).mock.calls[1]).toEqual([
+      'https://api.yunle.fun/account-api',
+      expect.objectContaining({
+        method: 'POST',
+        redirect: 'error',
+        body: JSON.stringify({ action: 'recordAppsUserAcquisition', serviceToken: PRIVATE_TOKEN, userId: 'verified-uid', context: acquisition, authMethod: 'phone_otp' }),
+      }),
+    ])
+  })
 })

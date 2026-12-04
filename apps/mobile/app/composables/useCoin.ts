@@ -1,5 +1,35 @@
 import type { AccountSnapshot, CoinTransaction } from '@yunlefun/types'
 import consola from 'consola'
+import { DEFAULT_CLOUDBASE_ENV_ID } from '~/constants/cloudbase'
+
+const DEFAULT_FINANCE_ORIGIN = 'https://api.yunle.fun'
+const DISABLED_FINANCE_ORIGINS = new Set(['sdk', 'disabled', 'off', 'false'])
+
+function isAnonymousMobileSession(session: unknown): boolean {
+  if (!session || typeof session !== 'object')
+    return true
+  const user = (session as { user?: unknown }).user
+  if (!user || typeof user !== 'object')
+    return false
+  const u = user as { is_anonymous?: unknown, isAnonymous?: unknown, user_metadata?: { is_anonymous?: unknown, isAnonymous?: unknown } }
+  return u.is_anonymous === true
+    || u.isAnonymous === true
+    || u.user_metadata?.is_anonymous === true
+    || u.user_metadata?.isAnonymous === true
+}
+
+function resolveMobileFinanceOrigin(): string {
+  try {
+    const pub = useRuntimeConfig()?.public as { financeOrigin?: unknown, tcbEnvId?: unknown } | undefined
+    const raw = typeof pub?.financeOrigin === 'string' ? pub.financeOrigin.trim().replace(/\/+$/, '') : ''
+    if (raw)
+      return DISABLED_FINANCE_ORIGINS.has(raw.toLowerCase()) ? '' : raw
+    return pub?.tcbEnvId === DEFAULT_CLOUDBASE_ENV_ID ? DEFAULT_FINANCE_ORIGIN : ''
+  }
+  catch {
+    return ''
+  }
+}
 
 /** 账户快照本地缓存：启动时先展示上次余额，避免「0 → 真实值」闪烁 */
 const ACCOUNT_CACHE_KEY = 'ylf_coin_account'
@@ -48,8 +78,41 @@ function writeAccountCache(userId: string | undefined, account: AccountSnapshot 
  * 充值 / 开通会员的下单流程仍在 www 完成，App 端只读账户 + 按次扣费。
  */
 export function useCoin() {
-  const { app } = useCloudbase()
+  const { app, auth } = useCloudbase()
   const userStore = useUserStore()
+
+  async function callFinance<T>(fnName: 'account-api' | 'wxpay-order', data: Record<string, unknown>): Promise<T> {
+    const origin = resolveMobileFinanceOrigin()
+    if (!origin || typeof auth?.getSession !== 'function') {
+      if (!app)
+        throw new Error('账户服务暂不可用')
+      const res = await app.callFunction({ name: fnName, data })
+      return res.result as T
+    }
+    const credentials = await auth.getSession()
+    const session = credentials?.data?.session as { access_token?: unknown, user?: unknown } | undefined
+    const token = session && !isAnonymousMobileSession(session) && typeof session.access_token === 'string'
+      ? session.access_token.trim()
+      : ''
+    if (!token)
+      throw new Error('请先登录')
+    const response = await ($fetch.raw as unknown as (url: string, init: Record<string, unknown>) => Promise<{ ok: boolean, _data?: unknown }>)(`${origin}/${fnName}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'authorization': `Bearer ${token}`,
+      },
+      body: data,
+      ignoreResponseError: true,
+      timeout: 15_000,
+      retry: 0,
+    })
+    if (!response.ok) {
+      const errBody = response._data && typeof response._data === 'object' ? response._data as { error?: unknown } : null
+      throw new Error(typeof errBody?.error === 'string' && errBody.error ? errBody.error : '请求失败')
+    }
+    return response._data as T
+  }
 
   const account = useState<AccountSnapshot | null>('coin_account', () => readAccountCache(userStore.userInfo?.id))
   const loading = ref(false)
@@ -68,11 +131,7 @@ export function useCoin() {
     loading.value = true
     error.value = null
     try {
-      const res = await app.callFunction({
-        name: 'account-api',
-        data: { action: 'getAccount' },
-      })
-      account.value = res.result as AccountSnapshot
+      account.value = await callFinance<AccountSnapshot>('account-api', { action: 'getAccount' })
       writeAccountCache(userStore.userInfo?.id, account.value)
       return account.value
     }
@@ -100,11 +159,7 @@ export function useCoin() {
   }): Promise<{ balance: number, deduped: boolean }> {
     if (!app)
       throw new Error('账户服务暂不可用')
-    const res = await app.callFunction({
-      name: 'account-api',
-      data: { action: 'deductCoin', ...params },
-    })
-    const result = res.result as { balance: number, deduped: boolean }
+    const result = await callFinance<{ balance: number, deduped: boolean }>('account-api', { action: 'deductCoin', ...params })
     // 同步本地余额
     if (account.value) {
       account.value = { ...account.value, coin: result.balance }
@@ -123,11 +178,7 @@ export function useCoin() {
     if (!userStore.isLoggedIn || !app)
       return { reconciled: 0, paid: 0 }
     try {
-      const res = await app.callFunction({
-        name: 'wxpay-order',
-        data: { action: 'reconcileOrders' },
-      })
-      return res.result as { reconciled: number, paid: number }
+      return await callFinance<{ reconciled: number, paid: number }>('wxpay-order', { action: 'reconcileOrders' })
     }
     catch (err) {
       consola.warn('[useCoin] reconcile failed:', err)
@@ -142,11 +193,11 @@ export function useCoin() {
   }> {
     if (!app)
       return { items: [], nextSkip: null }
-    const res = await app.callFunction({
-      name: 'account-api',
-      data: { action: 'listTransactions', skip: params.skip ?? 0, limit: params.limit ?? 20 },
+    return await callFinance<{ items: CoinTransaction[], nextSkip: number | null }>('account-api', {
+      action: 'listTransactions',
+      skip: params.skip ?? 0,
+      limit: params.limit ?? 20,
     })
-    return res.result as { items: CoinTransaction[], nextSkip: number | null }
   }
 
   // 用户变化时自动刷新

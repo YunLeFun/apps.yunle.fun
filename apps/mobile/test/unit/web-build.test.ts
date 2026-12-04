@@ -255,6 +255,8 @@ describe('web build membership at the HTTP routes', () => {
       const auth = options.headers && new Headers(options.headers).get('Authorization')
       const peer = auth ? peers.get(auth) : undefined
       switch (String(url)) {
+        case 'https://auth.yunle.fun/api/auth/oauth2/userinfo':
+          return new Response(null, { status: 401 })
         case `${gateway()}/auth/v1/user/me`:
           return Response.json(peer ? { sub: peer.uid, name: peer.uid, phone_verified: peer.verified, status: 'ACTIVE' } : profile)
         case `${gateway()}/v1/functions/account-api`:

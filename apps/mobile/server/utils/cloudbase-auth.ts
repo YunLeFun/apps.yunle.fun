@@ -1,8 +1,11 @@
 import type { H3Event } from 'h3'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
+import process from 'node:process'
 import { createError, getRequestHeader } from 'h3'
 import { resolveCloudbaseEnvId } from './cloudbase-config'
+
+const DEFAULT_AUTH_USERINFO_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
 
 interface CachedAuthUser {
   user: ServerAuthUser
@@ -112,29 +115,46 @@ export async function tryGetCloudbaseUser(event: H3Event): Promise<ServerAuthUse
   return verifyCloudbaseUser(event)
 }
 
-async function verifyCloudbaseUser(event: H3Event): Promise<ServerAuthUser | null> {
-  const authorization = getRequestHeader(event, 'authorization')
-  const token = parseBearerToken(authorization)
-  if (!token)
-    return null
+type ProbeResult
+  = | { status: 'ok', profile: CloudbaseUserProfile, rawRecord: Record<string, unknown> }
+    | { status: 'invalid' }
 
-  const expiresAt = readJwtExpiry(token)
-  if (expiresAt !== null && expiresAt <= Date.now())
-    return null
+function resolveAuthUserinfoUrl(config: Record<string, unknown>): string {
+  const candidates = [config.authUserinfoUrl, process.env.NUXT_AUTH_USERINFO_URL, process.env.AUTH_USERINFO_URL]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim())
+      return candidate.trim()
+  }
+  return DEFAULT_AUTH_USERINFO_URL
+}
 
-  const cacheKey = hashToken(token)
-  const cached = authCache.get(cacheKey)
-  if (cached && cached.expiresAt > Date.now())
-    return cached.user
+function resolveLegacyFallbackEnabled(config: Record<string, unknown>): boolean {
+  if (typeof config.authLegacyCloudbaseFallback === 'boolean')
+    return config.authLegacyCloudbaseFallback
+  const raw = process.env.NUXT_AUTH_LEGACY_CLOUDBASE_FALLBACK ?? process.env.AUTH_LEGACY_CLOUDBASE_FALLBACK
+  if (typeof raw === 'string' && raw.trim().toLowerCase() === 'false')
+    return false
+  return true
+}
 
-  const config = useRuntimeConfig()
-  const envId = resolveCloudbaseEnvId(config)
+function isPrimaryIssuerToken(claims: Record<string, unknown> | null, userinfoUrl: string): boolean {
+  const iss = claims && typeof claims.iss === 'string' ? claims.iss.trim() : ''
+  if (!iss)
+    return false
+  try {
+    return new URL(iss).origin === new URL(userinfoUrl).origin
+  }
+  catch {
+    return false
+  }
+}
 
-  const endpoint = `https://${envId}.api.tcloudbasegateway.com/auth/v1/user/me`
+async function probeAuthEndpoint(endpoint: string, token: string): Promise<ProbeResult> {
   let response: Response
   try {
     response = await fetch(endpoint, {
       headers: { Authorization: `Bearer ${token}` },
+      redirect: 'error',
       signal: AbortSignal.timeout(5000),
     })
   }
@@ -143,8 +163,8 @@ async function verifyCloudbaseUser(event: H3Event): Promise<ServerAuthUser | nul
   }
 
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403)
-      return null
+    if (response.status === 401 || response.status === 403 || response.status === 404)
+      return { status: 'invalid' }
     if (response.status === 400) {
       let failure: unknown
       try {
@@ -156,7 +176,7 @@ async function verifyCloudbaseUser(event: H3Event): Promise<ServerAuthUser | nul
       if (isRecord(failure)
         && ((failure.error === 'failed_precondition' && failure.error_code === 9)
           || ['invalid_token', 'invalid_grant', 'unauthenticated', 'access_token_expired', 'user_not_found'].includes(String(failure.error)))) {
-        return null
+        return { status: 'invalid' }
       }
     }
     throw authServiceUnavailable()
@@ -172,11 +192,48 @@ async function verifyCloudbaseUser(event: H3Event): Promise<ServerAuthUser | nul
   const profile = normalizeCloudbaseProfile(rawProfile)
   if (!profile?.sub)
     throw authServiceUnavailable()
-  const rawRecord = isRecord(rawProfile) ? rawProfile : {}
+
+  return {
+    status: 'ok',
+    profile,
+    rawRecord: isRecord(rawProfile) ? rawProfile : {},
+  }
+}
+
+async function verifyCloudbaseUser(event: H3Event): Promise<ServerAuthUser | null> {
+  const authorization = getRequestHeader(event, 'authorization')
+  const token = parseBearerToken(authorization)
+  if (!token)
+    return null
+
+  const expiresAt = readJwtExpiry(token)
+  if (expiresAt !== null && expiresAt <= Date.now())
+    return null
+
+  const cacheKey = hashToken(token)
+  const cached = authCache.get(cacheKey)
+  if (cached && cached.expiresAt > Date.now())
+    return cached.user
+
+  const config = useRuntimeConfig() as Record<string, unknown>
+  const userinfoUrl = resolveAuthUserinfoUrl(config)
+  const legacyFallbackEnabled = resolveLegacyFallbackEnabled(config)
   const claims = readJwtPayload(token)
 
+  let matched = await probeAuthEndpoint(userinfoUrl, token)
+  if (matched.status !== 'ok') {
+    if (!legacyFallbackEnabled || isPrimaryIssuerToken(claims, userinfoUrl))
+      return null
+    const envId = resolveCloudbaseEnvId(config)
+    const legacyEndpoint = `https://${envId}.api.tcloudbasegateway.com/auth/v1/user/me`
+    matched = await probeAuthEndpoint(legacyEndpoint, token)
+    if (matched.status !== 'ok')
+      return null
+  }
+
+  const { profile, rawRecord } = matched
   const user: ServerAuthUser = {
-    uid: profile.sub,
+    uid: profile.sub!,
     name: profile.name || profile.nickname,
     picture: profile.picture || profile.avatar_url,
     handle: profile.username || profile.preferred_username,

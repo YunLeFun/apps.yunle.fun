@@ -193,6 +193,8 @@ export default defineNuxtConfig({
     cloudbaseRegion: process.env.NUXT_CLOUDBASE_REGION || process.env.NUXT_PUBLIC_CLOUDBASE_REGION || '',
     tencentApiSecretId: '',
     tencentApiSecretKey: '',
+    authUserinfoUrl: process.env.NUXT_AUTH_USERINFO_URL || process.env.AUTH_USERINFO_URL || 'https://auth.yunle.fun/api/auth/oauth2/userinfo',
+    authLegacyCloudbaseFallback: process.env.NUXT_AUTH_LEGACY_CLOUDBASE_FALLBACK !== 'false',
     // 第一阶段仅向内部第一方维护者开放；动态集合 app_submitters 优先，此处为迁移/故障兜底。
     appFirstPartySubmitterUids: firstPartySubmitterUids,
     // 诊断日志管理 API 独立白名单；默认沿用第一方维护者，可用逗号分隔多个 CloudBase UID。

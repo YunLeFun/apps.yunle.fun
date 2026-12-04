@@ -21,4 +21,17 @@ describe('hasVerifiedPhone', () => {
       phone_number: '+86 ***********',
     })).toBe(false)
   })
+
+  it('accepts OIDC phone_number_verified claim from auth.yunle.fun userinfo', () => {
+    expect(hasVerifiedPhone({
+      sub: 'uid-oidc',
+      phone_number: '+8613800138000',
+      phone_number_verified: true,
+    }, null)).toBe(true)
+    expect(hasVerifiedPhone({
+      sub: 'uid-oidc',
+      phone_number: '+8613800138000',
+      phone_number_verified: false,
+    }, null)).toBe(false)
+  })
 })

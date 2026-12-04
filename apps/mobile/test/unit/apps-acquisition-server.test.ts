@@ -37,10 +37,14 @@ function bearer() {
 }
 
 function profile(overrides: Record<string, unknown> = {}) {
-  vi.mocked(fetch).mockResolvedValue({
-    ok: true,
-    json: async () => ({ sub: 'verified-uid', ...overrides }),
-  } as unknown as Response)
+  vi.mocked(fetch).mockImplementation(async (url) => {
+    if (String(url) === 'https://auth.yunle.fun/api/auth/oauth2/userinfo')
+      return new Response(null, { status: 401 })
+    return {
+      ok: true,
+      json: async () => ({ sub: 'verified-uid', ...overrides }),
+    } as unknown as Response
+  })
 }
 
 describe('apps acquisition trusted BFF handler', () => {

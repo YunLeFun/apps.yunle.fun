@@ -49,6 +49,8 @@ describe('application acquisition authenticated route', () => {
         }]
       : [] }))
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (String(url) === 'https://auth.yunle.fun/api/auth/oauth2/userinfo')
+        return new Response(null, { status: 401 })
       if (String(url).endsWith('/auth/v1/user/me'))
         return Response.json({ sub: 'verified-user', status })
       const body = JSON.parse(String(init.body))

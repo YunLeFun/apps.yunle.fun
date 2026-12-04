@@ -257,7 +257,12 @@ describe('web build membership at the HTTP routes', () => {
       switch (String(url)) {
         case `${gateway()}/auth/v1/user/me`:
           return Response.json(peer ? { sub: peer.uid, name: peer.uid, phone_verified: peer.verified, status: 'ACTIVE' } : profile)
-        case `${gateway()}/v1/functions/account-api`: {
+        case `${gateway()}/v1/functions/account-api`:
+        case 'https://api.yunle.fun/account-api': {
+          const expectedUrl = environmentId === 'yunlefun-8g7ybcxc7345c490'
+            ? 'https://api.yunle.fun/account-api'
+            : `${gateway()}/v1/functions/account-api`
+          expect(String(url)).toBe(expectedUrl)
           expect(auth === fixtureBearer || peer !== undefined).toBe(true)
           expect(options.redirect).toBe('error')
           const body = JSON.parse(String(options.body))

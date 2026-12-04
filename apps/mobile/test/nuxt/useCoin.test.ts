@@ -16,10 +16,12 @@ vi.mock('@cloudbase/js-sdk', () => ({
 const ACCOUNT_CACHE_KEY = 'ylf_coin_account'
 
 const callFunction = vi.fn()
+const getSession = vi.fn()
 let mockUser: { id?: string, nickname: string }
 
 mockNuxtImport('useCloudbase', () => () => ({
   app: { callFunction },
+  auth: { getSession },
 }))
 
 mockNuxtImport('useUserStore', () => () => ({
@@ -47,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   mockUser = { id: 'user-1', nickname: 'tester' }
+  ;(useRuntimeConfig().public as Record<string, unknown>).financeOrigin = 'sdk'
   // 重置 useState 共享状态，让下一次 useCoin() 重新执行缓存水合
   clearNuxtState('coin_account')
 })
@@ -119,5 +122,36 @@ describe('useCoin 账户快照本地缓存', () => {
 
     expect(callFunction).not.toHaveBeenCalled()
     expect(account.value).toBeNull()
+  })
+
+  it('routes refresh, deduct, and reconcileOrders to Guangzhou HTTP when financeOrigin is set', async () => {
+    const pub = useRuntimeConfig().public as Record<string, unknown>
+    pub.financeOrigin = 'https://api.yunle.fun'
+    getSession.mockResolvedValue({
+      data: { session: { access_token: 'mobile-jwt', user: { user_metadata: { is_anonymous: false } } } },
+    })
+    const rawFetch = vi.fn()
+      .mockResolvedValueOnce({ ok: true, _data: makeSnapshot(500) })
+      .mockResolvedValueOnce({ ok: true, _data: { balance: 450, deduped: false } })
+      .mockResolvedValueOnce({ ok: true, _data: { reconciled: 1, paid: 1 } })
+    const rawSpy = vi.spyOn($fetch, 'raw').mockImplementation(rawFetch as never)
+    try {
+      const { refresh, deduct, reconcileOrders, balance } = useCoin()
+      await refresh()
+      expect(balance.value).toBe(500)
+      await deduct({ appId: 'demo', amount: 50, bizId: 'b1' })
+      expect(balance.value).toBe(450)
+      await expect(reconcileOrders()).resolves.toEqual({ reconciled: 1, paid: 1 })
+      expect(callFunction).not.toHaveBeenCalled()
+      expect(rawFetch.mock.calls.map(([url, init]) => [url, init.headers.authorization, init.body.action])).toEqual([
+        ['https://api.yunle.fun/account-api', 'Bearer mobile-jwt', 'getAccount'],
+        ['https://api.yunle.fun/account-api', 'Bearer mobile-jwt', 'deductCoin'],
+        ['https://api.yunle.fun/wxpay-order', 'Bearer mobile-jwt', 'reconcileOrders'],
+      ])
+    }
+    finally {
+      rawSpy.mockRestore()
+      pub.financeOrigin = ''
+    }
   })
 })

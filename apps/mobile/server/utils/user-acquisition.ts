@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { createError, readRawBody, setResponseHeaders, setResponseStatus } from 'h3'
 import { sanitizeAcquisitionContext } from '../../app/utils/acquisition'
 import { isTransientAppsAcquisitionError, readAppsAcquisitionResult } from '../../app/utils/apps-acquisition-recorder'
+import { resolveAccountApiTarget } from './account-api'
 import { useCloudbaseAdmin } from './cloudbase-admin'
 import { requireRegisteredCloudbaseUser } from './cloudbase-auth'
 
@@ -71,12 +72,28 @@ async function recordForAuthenticatedUser(event: H3Event, signal: AbortSignal): 
   const serviceToken = runtime.appsAcquisitionInternalToken
   if (!serviceToken)
     return { ok: false, code: 'acquisition_service_unconfigured', statusCode: 503, retryable: false }
-  const { app } = useCloudbaseAdmin()
+  const target = resolveAccountApiTarget(runtime as Record<string, unknown>)
+  const payload = { action: 'recordAppsUserAcquisition', serviceToken, userId: user.uid, context, authMethod }
   if (signal.aborted)
     return { ok: false, code: 'acquisition_unavailable', statusCode: 503, retryable: true }
+
+  if (target?.mode === 'guangzhou') {
+    const response = await fetch(target.url, {
+      method: 'POST',
+      redirect: 'error',
+      cache: 'no-store',
+      signal,
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const parsed = await response.json().catch(() => null)
+    return readAppsAcquisitionResult(parsed) || { ok: false, code: 'acquisition_invalid_response', statusCode: 503, retryable: false }
+  }
+
+  const { app } = useCloudbaseAdmin()
   const response = await app.callFunction({
     name: 'account-api',
-    data: { action: 'recordAppsUserAcquisition', serviceToken, userId: user.uid, context, authMethod },
+    data: payload,
   }, { timeout: 1000, retryOptions: { retries: 0 } })
   return readAppsAcquisitionResult(response.result) || { ok: false, code: 'acquisition_invalid_response', statusCode: 503, retryable: false }
 }

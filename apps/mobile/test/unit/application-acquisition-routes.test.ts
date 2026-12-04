@@ -107,4 +107,14 @@ describe('application acquisition authenticated route', () => {
     expect(response.status).toBe(400)
     expect(calls).toEqual([])
   })
+
+  it('routes invokeAccountApi directly to Guangzhou when accountApiOrigin or prod env is active', async () => {
+    vi.stubGlobal('useRuntimeConfig', () => ({
+      tcbEnvId: 'yunlefun-8g7ybcxc7345c490',
+      public: { tcbEnvId: 'yunlefun-8g7ybcxc7345c490' },
+    }))
+    const response = await post({ action: 'check', appId: 'paid-app' })
+    expect(response.status).toBe(200)
+    expect(calls[0]?.url).toBe('https://api.yunle.fun/account-api')
+  })
 })

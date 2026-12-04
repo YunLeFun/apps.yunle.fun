@@ -223,14 +223,16 @@ export default defineNuxtConfig({
     webBuildRuntimeSigningSecret: '',
     webBuildPilotUid: '',
     public: {
-      contactWriter: 'cloudbase',
+      authOrigin: process.env.NUXT_PUBLIC_AUTH_ORIGIN || 'https://auth.yunle.fun',
+      authClientId: process.env.NUXT_PUBLIC_AUTH_CLIENT_ID || 'apps-web',
+      contactWriter: process.env.NUXT_PUBLIC_CONTACT_WRITER || 'postgres',
       tcbEnvId: DEFAULT_CLOUDBASE_ENV_ID,
       appBaseUrl: process.env.NUXT_PUBLIC_APP_BASE_URL || 'https://apps.yunle.fun',
       cloudbaseStoragePublicOrigin: process.env.NUXT_PUBLIC_CLOUDBASE_STORAGE_PUBLIC_ORIGIN
         || DEFAULT_CLOUDBASE_STORAGE_PUBLIC_ORIGIN,
       cloudbaseRegion: process.env.NUXT_PUBLIC_CLOUDBASE_REGION || '',
       cloudbaseAccessKey: process.env.NUXT_PUBLIC_CLOUDBASE_ACCESS_KEY || '',
-      financeOrigin: process.env.NUXT_PUBLIC_FINANCE_ORIGIN || '',
+      financeOrigin: process.env.NUXT_PUBLIC_FINANCE_ORIGIN || 'https://api.yunle.fun',
       agentBotId: process.env.NUXT_PUBLIC_AGENT_BOT_ID || 'agent-yunlefun-1g1ef4a470aefe98',
       agentRequestTimeoutMs: Number(process.env.NUXT_PUBLIC_AGENT_REQUEST_TIMEOUT_MS || 60000),
       apiBaseUrl: '',

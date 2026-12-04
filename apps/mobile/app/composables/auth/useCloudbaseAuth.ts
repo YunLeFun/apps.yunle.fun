@@ -1,12 +1,8 @@
 /**
- * CloudBase Auth 统一入口 composable
- * 组合 Core + Otp + OAuth 模块，对外暴露扁平化 API
+ * Auth 统一入口 composable
  */
-
 export function useCloudbaseAuth() {
   const core = useCloudbaseAuthCore()
-  const otp = useCloudbaseOtp(core)
-  const oauth = useCloudbaseOAuth(core)
 
   return {
     // 核心状态
@@ -15,13 +11,9 @@ export function useCloudbaseAuth() {
     error: readonly(core.error),
     isAuthenticated: core.isAuthenticated,
 
-    // OTP
-    ...otp,
-
-    // OAuth
-    ...oauth,
-
-    // 通用
+    // OIDC & 通用
+    startLogin: core.startLogin,
+    completeCallback: core.completeCallback,
     logout: core.logout,
     fetchUser: core.fetchUser,
     checkAuthStatus: core.checkAuthStatus,
@@ -29,9 +21,5 @@ export function useCloudbaseAuth() {
     refreshSession: core.refreshSession,
     clearAuth: core.clearAuth,
     updateUserInfo: core.updateUserInfo,
-    getUserIdentities: core.getUserIdentities,
-    resetPasswordWithOld: core.resetPasswordWithOld,
-    changeEmail: core.changeEmail,
-    verifyEmailBindOtp: core.verifyEmailOtp,
   }
 }

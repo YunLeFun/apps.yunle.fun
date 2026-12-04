@@ -1,10 +1,9 @@
 <script lang="ts" setup>
 /**
- * OAuth 回调处理页
- * 处理 GitHub/微信 OAuth 登录回调
+ * OIDC / 原生 App 登录回调处理页
  *
- * 两种模式（保留旧安装包的回调兼容）：
- * 1. Web 端：SDK detectSessionInUrl 自动处理 → checkAuthStatus
+ * 两种模式：
+ * 1. Web 端：通过 YunLeFun ID PKCE completeCallback 换取令牌，再 fetchUser 并跳转目标页
  * 2. 原生 App（state 以 'app-' 开头）：把 code+state 通过 deeplink 传回 App
  */
 import {
@@ -22,14 +21,14 @@ import { checkmarkCircle, closeCircle } from 'ionicons/icons'
 import { useAppsAuthAcquisition } from '~/composables/auth/useAppsAcquisition'
 
 const router = useRouter()
-const { checkAuthStatus, isAuthenticated, user } = useCloudbaseAuth()
+const { completeCallback, fetchUser, isAuthenticated, user } = useCloudbaseAuth()
 const { recordAfterAuthentication } = useAppsAuthAcquisition(useCloudbaseAuthCore())
-// The pre plugin preserves our matching state before SDK cleanup; this is an optional direct echo.
-const callbackState = import.meta.client ? new URLSearchParams(window.location.search).get('state') || undefined : undefined
+const accountsStore = useAccountsStore()
+const userStore = useUserStore()
 const toast = useToast()
 
 const status = ref<'checking' | 'success' | 'error'>('checking')
-const message = ref('正在处理中...')
+const message = ref('正在验证身份...')
 
 /**
  * 检测是否来自原生 App 的 OAuth 回调
@@ -62,44 +61,35 @@ onMounted(async () => {
   if (handleNativeAppCallback())
     return
 
-  // Web 端正常处理
+  const params = new URLSearchParams(window.location.search)
+  const code = params.get('code')
+  const state = params.get('state')
+  const providerError = params.get('error_description') || params.get('error')
+
+  // Web 端 OIDC PKCE 处理
   try {
-    // 等待 CloudBase SDK 的 detectSessionInUrl 自动处理 URL 中的 OAuth 回调参数
-    // SDK 会检测 code + state 参数，自动完成 token 交换
-    // 给 SDK 足够时间完成初始化和 session 交换
-    await new Promise(resolve => setTimeout(resolve, 1000))
+    if (providerError)
+      throw new Error(`授权未完成：${providerError}`)
+    if (!code || !state)
+      throw new Error('回调参数缺失，请重新发起登录')
 
-    await checkAuthStatus()
+    const { redirect } = await completeCallback({ code, state })
+    await fetchUser()
 
-    if (isAuthenticated.value && user.value) {
-      await recordAfterAuthentication(callbackState)
-      status.value = 'success'
-      message.value = '登录成功！正在跳转...'
-      toast.showSuccess(`欢迎回来，${user.value.nickname || user.value.login}！`)
+    if (!isAuthenticated.value || !user.value)
+      throw new Error('未能获取用户信息，请重试')
 
-      setTimeout(() => {
-        router.replace('/tabs/me')
-      }, 1000)
-      return
-    }
+    if (userStore.userInfo)
+      accountsStore.saveAccount(userStore.userInfo)
+    await recordAfterAuthentication(state)
 
-    // 如果首次检查未成功，可能 SDK 还在处理中，再等一下重试
-    await new Promise(resolve => setTimeout(resolve, 1500))
-    await checkAuthStatus()
+    status.value = 'success'
+    message.value = '登录成功！正在跳转...'
+    toast.showSuccess(`欢迎回来，${user.value.nickname || user.value.login || '云乐坊用户'}！`)
 
-    if (isAuthenticated.value && user.value) {
-      await recordAfterAuthentication(callbackState)
-      status.value = 'success'
-      message.value = '登录成功！正在跳转...'
-      toast.showSuccess(`欢迎回来，${user.value.nickname || user.value.login}！`)
-
-      setTimeout(() => {
-        router.replace('/tabs/me')
-      }, 1000)
-      return
-    }
-
-    throw new Error('未能获取用户信息，请重试')
+    setTimeout(() => {
+      void router.replace(redirect || '/tabs/me')
+    }, 500)
   }
   catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err)
@@ -109,7 +99,7 @@ onMounted(async () => {
     toast.showError(errMsg || '登录失败，请重新尝试')
 
     setTimeout(() => {
-      router.push('/login')
+      void router.push('/login')
     }, 3000)
   }
 })

@@ -5,16 +5,13 @@ import {
   checkmarkCircle,
   closeCircle,
   copyOutline,
-  keyOutline,
-  logoGithub,
   logOut,
-  logoWechat,
   mailOutline,
   personOutline,
   qrCodeOutline,
   refreshOutline,
+  shieldCheckmarkOutline,
   textOutline,
-  timeOutline,
 } from 'ionicons/icons'
 import {
   kBlock,
@@ -24,6 +21,7 @@ import {
   kListItem,
 } from 'konsta/vue'
 
+import { openInAppBrowser } from '~/composables/useBrowser'
 import { contactSettingsUrl } from '~/utils/contactSettings'
 
 const contactWriter = toRef(useRuntimeConfig().public, 'contactWriter')
@@ -38,20 +36,11 @@ const {
   displayDescription,
   displayPhone,
   displayEmail,
-  displayGender,
-  joinDate,
   avatarInitial,
-  isGitHubBound,
-  isWeChatBound,
   isPhoneBound,
   isEmailBound,
-  hasPassword,
   fetchUser,
   editNickname,
-  editGender,
-  handlePhoneTap,
-  handleWeChatTap,
-  handleGitHubTap,
   copyToClipboard,
   handleRefresh,
   updateUserInfo,
@@ -65,21 +54,16 @@ await fetchUser()
 // === Modal 状态 ===
 const pageRef = ref<InstanceType<typeof IonPage>>()
 const isDescModalOpen = ref(false)
-const isEmailModalOpen = ref(false)
-const isPasswordModalOpen = ref(false)
 const isQrcodeModalOpen = ref(false)
 
 function openContact(channel: 'phone' | 'email') {
-  if (contactWriter.value === 'cloudbase') {
-    if (channel === 'phone')
-      handlePhoneTap()
-    else
-      isEmailModalOpen.value = true
-    return
-  }
   const url = channel === 'phone' ? phoneSettingsUrl.value : emailSettingsUrl.value
   if (url)
     window.location.assign(url)
+}
+
+function openAccountCenter() {
+  void openInAppBrowser('https://www.yunle.fun/settings')
 }
 
 async function handleDescSave(val: string) {
@@ -87,7 +71,7 @@ async function handleDescSave(val: string) {
     isDescModalOpen.value = false
     return
   }
-  const success = await updateUserInfo({ description: val } as any)
+  const success = await updateUserInfo({ description: val })
   if (success)
     isDescModalOpen.value = false
 }
@@ -142,9 +126,6 @@ async function handleDescSave(val: string) {
               <p v-if="displayDescription" class="mt-0.5 text-sm ios-secondary-text line-clamp-2">
                 {{ displayDescription }}
               </p>
-              <p v-if="contactWriter === 'cloudbase' && user?.email" class="mt-0.5 text-sm ios-secondary-text truncate">
-                {{ user.email }}
-              </p>
             </div>
             <button
               class="shrink-0 flex items-center justify-center rounded-full p-2 active:bg-gray-100 dark:active:bg-zinc-700"
@@ -173,20 +154,13 @@ async function handleDescSave(val: string) {
             </template>
           </k-list-item>
 
-          <k-list-item title="性别" :after="displayGender" link @click="editGender">
-            <template #media>
-              <span class="ios-icon-box ios-icon-pink"><IonIcon :icon="personOutline" /></span>
-            </template>
-          </k-list-item>
-
-          <k-list-item title="手机号" :link="contactWriter === 'cloudbase' || !!phoneSettingsUrl" @click="openContact('phone')">
+          <k-list-item title="手机号" :link="!!phoneSettingsUrl" @click="openContact('phone')">
             <template #media>
               <span class="ios-icon-box ios-icon-green"><IonIcon :icon="callOutline" /></span>
             </template>
             <template #after>
-              <span v-if="contactWriter !== 'cloudbase'" class="text-sm">{{ phoneSettingsUrl ? '管理手机号' : '换绑暂未开放' }}</span>
-              <div v-else class="flex items-center gap-1.5">
-                <span class="text-sm">{{ displayPhone }}</span>
+              <div class="flex items-center gap-1.5">
+                <span class="text-sm">{{ isPhoneBound ? displayPhone : (phoneSettingsUrl ? '管理手机号' : '未绑定') }}</span>
                 <IonIcon
                   :icon="isPhoneBound ? checkmarkCircle : closeCircle"
                   :class="isPhoneBound ? 'text-green-500' : 'text-gray-400'"
@@ -196,14 +170,13 @@ async function handleDescSave(val: string) {
             </template>
           </k-list-item>
 
-          <k-list-item title="邮箱" :link="contactWriter === 'cloudbase' || !!emailSettingsUrl" @click="openContact('email')">
+          <k-list-item title="邮箱" :link="!!emailSettingsUrl" @click="openContact('email')">
             <template #media>
               <span class="ios-icon-box ios-icon-blue"><IonIcon :icon="mailOutline" /></span>
             </template>
             <template #after>
-              <span v-if="contactWriter !== 'cloudbase'" class="text-sm">{{ emailSettingsUrl ? '管理邮箱' : '换绑暂未开放' }}</span>
-              <div v-else class="flex items-center gap-1.5">
-                <span class="text-sm">{{ displayEmail }}</span>
+              <div class="flex items-center gap-1.5">
+                <span class="text-sm">{{ isEmailBound ? displayEmail : (emailSettingsUrl ? '管理邮箱' : '未绑定') }}</span>
                 <IonIcon
                   :icon="isEmailBound ? checkmarkCircle : closeCircle"
                   :class="isEmailBound ? 'text-green-500' : 'text-gray-400'"
@@ -212,66 +185,20 @@ async function handleDescSave(val: string) {
               </div>
             </template>
           </k-list-item>
-
-          <k-list-item title="注册时间" :after="joinDate">
-            <template #media>
-              <span class="ios-icon-box ios-icon-orange"><IonIcon :icon="timeOutline" /></span>
-            </template>
-          </k-list-item>
         </k-list>
 
-        <!-- 绑定账号 -->
-        <k-block-title>绑定账号</k-block-title>
+        <!-- 账号与安全 -->
+        <k-block-title>账号与安全</k-block-title>
         <k-list strong inset>
-          <k-list-item title="GitHub" link @click="handleGitHubTap">
+          <k-list-item
+            title="账号安全与绑定管理"
+            subtitle="前往账号中心管理密码与绑定账号"
+            link
+            inner-class="k-list-item-vcenter"
+            @click="openAccountCenter"
+          >
             <template #media>
-              <span class="ios-icon-box ios-icon-gray"><IonIcon :icon="logoGithub" /></span>
-            </template>
-            <template #after>
-              <div class="flex items-center gap-1.5">
-                <span class="text-sm">{{ isGitHubBound ? '已绑定' : '未绑定' }}</span>
-                <IonIcon
-                  :icon="isGitHubBound ? checkmarkCircle : closeCircle"
-                  :class="isGitHubBound ? 'text-green-500' : 'text-gray-400'"
-                  class="text-base"
-                />
-              </div>
-            </template>
-          </k-list-item>
-
-          <k-list-item title="微信" link @click="handleWeChatTap">
-            <template #media>
-              <span class="ios-icon-box ios-icon-green"><IonIcon :icon="logoWechat" /></span>
-            </template>
-            <template #after>
-              <div class="flex items-center gap-1.5">
-                <span class="text-sm">{{ isWeChatBound ? '已绑定' : '未绑定' }}</span>
-                <IonIcon
-                  :icon="isWeChatBound ? checkmarkCircle : closeCircle"
-                  :class="isWeChatBound ? 'text-green-500' : 'text-gray-400'"
-                  class="text-base"
-                />
-              </div>
-            </template>
-          </k-list-item>
-        </k-list>
-
-        <!-- 安全 -->
-        <k-block-title>安全</k-block-title>
-        <k-list strong inset>
-          <k-list-item title="登录密码" :link="hasPassword" @click="hasPassword && (isPasswordModalOpen = true)">
-            <template #media>
-              <span class="ios-icon-box ios-icon-orange"><IonIcon :icon="keyOutline" /></span>
-            </template>
-            <template #after>
-              <div class="flex items-center gap-1.5">
-                <span class="text-sm">{{ hasPassword ? '已设置' : '未设置' }}</span>
-                <IonIcon
-                  :icon="hasPassword ? checkmarkCircle : closeCircle"
-                  :class="hasPassword ? 'text-green-500' : 'text-gray-400'"
-                  class="text-base"
-                />
-              </div>
+              <span class="ios-icon-box ios-icon-orange"><IonIcon :icon="shieldCheckmarkOutline" /></span>
             </template>
           </k-list-item>
         </k-list>
@@ -320,21 +247,6 @@ async function handleDescSave(val: string) {
         :description="displayDescription"
         :presenting-element="pageRef?.$el"
         @save="handleDescSave"
-      />
-
-      <UserProfileEmailModal
-        v-if="contactWriter === 'cloudbase'"
-        v-model:open="isEmailModalOpen"
-        :auth-loading="authLoading"
-        :current-email="user?.email || ''"
-        :is-email-bound="isEmailBound"
-        :presenting-element="pageRef?.$el"
-      />
-
-      <UserProfilePasswordModal
-        v-model:open="isPasswordModalOpen"
-        :auth-loading="authLoading"
-        :presenting-element="pageRef?.$el"
       />
 
       <UserProfileQrcodeModal

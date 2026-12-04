@@ -39,9 +39,9 @@ describe('native WebView authorization boundary', () => {
     expect(apiPlugin).not.toContain('hostSession')
   })
 
-  it('lets fixed test accounts use the standard username and password form', () => {
-    expect(loginPage).toContain('signInWithPassword')
-    expect(loginPage).toContain('params.username = passwordAccount.value')
+  it('lets fixed test accounts sign in through YunLeFun ID OIDC', () => {
+    expect(loginPage).toContain('startLogin')
+    expect(loginPage).toContain('auth.yunle.fun')
     expect(loginPage).not.toContain('nativeTestChallengeId')
     expect(loginPage).not.toContain('/api/auth/native-test-session/exchange')
     expect(loginPage).not.toContain('模拟验证码')

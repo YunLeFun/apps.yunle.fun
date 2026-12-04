@@ -1,15 +1,38 @@
 import type { YlfAppInfo } from '@yunlefun/types'
-import type { FeaturedAppRecord, WeeklyChartRecord } from '~/types/homeScreen'
+import type { FeaturedAppRecord } from '~/types/homeScreen'
 import { ALL_APPS, FEATURED_APP } from '~/constants/apps'
+
+export interface DiscoveryFeaturedItem {
+  appId: string
+  title?: string
+  subtitle?: string
+  startsAt?: number
+  expiresAt?: number
+}
+
+export interface DiscoveryWeeklyChartItem {
+  appId: string
+  rank: number
+}
+
+export interface DiscoverySnapshotResponse {
+  schemaVersion: number
+  generatedAt: number
+  featured: DiscoveryFeaturedItem[]
+  weeklyChart: {
+    weekStart: number
+    items: DiscoveryWeeklyChartItem[]
+  } | null
+}
+
+let inflightDiscovery: Promise<DiscoverySnapshotResponse> | null = null
 
 /**
  * 发现页数据 composable
- * 从 CloudBase 获取推荐和周榜数据，支持 fallback 到静态数据
+ * 通过服务端投影 `/api/catalog/discovery` 获取推荐和周榜数据，支持 fallback 到静态数据
  */
 export function useDiscovery() {
-  const { app } = useCloudbase()
-  const db = app.database()
-  const _ = db.command
+  const { $api } = useNuxtApp()
   const { getApp, ensureLoaded } = useAppCatalog()
 
   /** 今日推荐应用 */
@@ -28,68 +51,54 @@ export function useDiscovery() {
     return getApp(appId) ?? null
   }
 
-  /** 计算当周周一 00:00 时间戳 */
-  function getWeekStart(): number {
-    const now = new Date()
-    const day = now.getDay()
-    const diff = now.getDate() - day + (day === 0 ? -6 : 1)
-    const monday = new Date(now.getFullYear(), now.getMonth(), diff)
-    monday.setHours(0, 0, 0, 0)
-    return monday.getTime()
+  function fetchDiscoverySnapshot(): Promise<DiscoverySnapshotResponse> {
+    if (inflightDiscovery)
+      return inflightDiscovery
+    const run = $api<DiscoverySnapshotResponse>('/api/catalog/discovery')
+      .finally(() => {
+        if (inflightDiscovery === run)
+          inflightDiscovery = null
+      })
+    inflightDiscovery = run
+    return run
   }
 
   /** 加载今日推荐 */
   async function loadFeatured() {
     try {
-      const now = Date.now()
-      const { data } = await db
-        .collection('featured_apps')
-        .where({
-          isActive: true,
-          type: 'daily',
-          startDate: _.lte(now),
-          endDate: _.gte(now),
-        })
-        .orderBy('sortOrder', 'asc')
-        .limit(1)
-        .get()
-
-      if (data && data.length > 0) {
-        const record = data[0] as FeaturedAppRecord
-        featuredMeta.value = record
-        const resolved = resolveApp(record.appId)
-        if (resolved) {
-          featuredApp.value = {
-            ...resolved,
-            name: record.title || resolved.name,
-            subtitle: record.subtitle || resolved.subtitle,
-            tagline: record.tagline || resolved.tagline,
-            themeColor: record.coverColor || resolved.themeColor,
-          }
-          return
+      const discovery = await fetchDiscoverySnapshot()
+      for (const item of discovery.featured || []) {
+        const resolved = resolveApp(item.appId)
+        if (!resolved)
+          continue
+        featuredMeta.value = {
+          appId: item.appId,
+          title: item.title,
+          subtitle: item.subtitle,
+          startDate: item.startsAt,
+          endDate: item.expiresAt,
         }
+        featuredApp.value = {
+          ...resolved,
+          name: item.title || resolved.name,
+          subtitle: item.subtitle || resolved.subtitle,
+        }
+        return
       }
     }
     catch (e: any) {
       console.warn('[Discovery] loadFeatured failed, using fallback:', e?.error || e?.message || e)
     }
-    // fallback 到静态数据
     featuredApp.value = FEATURED_APP
   }
 
   /** 加载本周热门 */
   async function loadWeeklyChart() {
     try {
-      const weekStart = getWeekStart()
-      const { data } = await db
-        .collection('weekly_charts')
-        .where({ weekStart })
-        .orderBy('rank', 'asc')
-        .limit(10)
-        .get()
-
-      if (data && data.length > 0) {
-        const resolved = (data as WeeklyChartRecord[]).map(record => resolveApp(record.appId))
+      const discovery = await fetchDiscoverySnapshot()
+      const items = [...(discovery.weeklyChart?.items ?? [])].sort((a, b) => a.rank - b.rank)
+      if (items.length > 0) {
+        const resolved = items.map(record => resolveApp(record.appId))
         weeklyApps.value = resolved.filter((a): a is YlfAppInfo => a !== null)
         return
       }
@@ -97,7 +106,6 @@ export function useDiscovery() {
     catch (e: any) {
       console.warn('[Discovery] loadWeeklyChart failed, using fallback:', e?.error || e?.message || e)
     }
-    // fallback 到静态数据的前 5 个
     weeklyApps.value = ALL_APPS.slice(0, 5)
   }
 
@@ -113,7 +121,6 @@ export function useDiscovery() {
     catch (e: any) {
       const msg = e?.error_description || e?.error || e?.message || '加载失败'
       error.value = msg
-      // 确保有 fallback 数据
       if (!featuredApp.value || featuredApp.value === FEATURED_APP)
         featuredApp.value = FEATURED_APP
       if (!weeklyApps.value.length)

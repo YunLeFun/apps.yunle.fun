@@ -1,8 +1,6 @@
 import type { YlfAppInfo } from '@yunlefun/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// --- Mock ~/constants/apps ---
-// 用可控的小集合替换静态兜底数据（FEATURED_APP / ALL_APPS），便于精确断言回退行为。
 const { mockAllApps, mockFeaturedApp } = vi.hoisted(() => {
   function make(slug: string) {
     return {
@@ -36,7 +34,6 @@ vi.mock('~/constants/apps', () => ({
   FEATURED_APP: mockFeaturedApp,
 }))
 
-/** 构造一个目录应用（YlfAppInfo） */
 function makeApp(slug: string, overrides: Partial<YlfAppInfo> = {}): YlfAppInfo {
   return {
     id: slug,
@@ -50,35 +47,9 @@ function makeApp(slug: string, overrides: Partial<YlfAppInfo> = {}): YlfAppInfo 
   }
 }
 
-// --- Mock helpers ---
-
-// CloudBase db 仅服务 featured_apps / weekly_charts 集合（apps 集合已收敛到 useAppCatalog）
-function createMockDb() {
-  const mockCollection = {
-    where: vi.fn().mockReturnThis(),
-    orderBy: vi.fn().mockReturnThis(),
-    limit: vi.fn().mockReturnThis(),
-    get: vi.fn(),
-  }
-  const db = {
-    collection: vi.fn(() => mockCollection),
-    command: {
-      lte: vi.fn((v: any) => ({ $lte: v })),
-      gte: vi.fn((v: any) => ({ $gte: v })),
-    },
-  }
-  return { db, mockCollection }
-}
-
-let mockDbSetup: ReturnType<typeof createMockDb>
-
-vi.stubGlobal('useCloudbase', () => ({
-  app: { database: () => mockDbSetup.db },
-}))
-
-vi.stubGlobal('useState', (key: string, init: () => any) => ref(init()))
-
-// --- stub useAppCatalog（应用解析统一走 catalog.getApp，集合优先 + 内置兜底在其内部保证） ---
+const api = vi.fn()
+vi.stubGlobal('useNuxtApp', () => ({ $api: api }))
+vi.stubGlobal('useState', (_key: string, init: () => any) => ref(init()))
 
 interface CatalogStub {
   getApp: ReturnType<typeof vi.fn>
@@ -93,8 +64,6 @@ vi.stubGlobal('useAppCatalog', () => catalogStub)
 describe('useDiscovery', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockDbSetup = createMockDb()
-    // 目录中可解析的应用
     catalogApps = [
       makeApp('valaxy', { name: 'Valaxy', themeColor: '#0078e7', subtitle: '编辑精选', tagline: '新一代静态博客框架' }),
       makeApp('air-conditioner', { name: '云空调' }),
@@ -106,55 +75,47 @@ describe('useDiscovery', () => {
     }
   })
 
-  // 动态导入以便每次使用最新 mock
   async function loadDiscovery() {
     const { useDiscovery } = await import('../../app/composables/useDiscovery')
     return useDiscovery()
   }
 
   describe('loadFeatured', () => {
-    it('从 CloudBase 加载今日推荐并通过 catalog.getApp 解析', async () => {
-      const featuredRecord = {
-        _id: 'feat-1',
-        appId: 'valaxy',
-        type: 'daily',
-        title: '推荐标题',
-        subtitle: '今日精选',
-        tagline: '推荐标语',
-        coverColor: '#FF0000',
-        isActive: true,
-        startDate: Date.now() - 1000,
-        endDate: Date.now() + 86400000,
-      }
-
-      mockDbSetup.mockCollection.get.mockResolvedValue({
-        data: [featuredRecord],
+    it('从 /api/catalog/discovery 加载今日推荐并通过 catalog.getApp 解析', async () => {
+      api.mockResolvedValue({
+        schemaVersion: 1,
+        generatedAt: Date.now(),
+        featured: [{
+          appId: 'valaxy',
+          title: '推荐标题',
+          subtitle: '今日精选',
+          startsAt: Date.now() - 1000,
+          expiresAt: Date.now() + 86400_000,
+        }],
+        weeklyChart: null,
       })
 
       const { loadFeatured, featuredApp, featuredMeta } = await loadDiscovery()
       await loadFeatured()
 
-      expect(mockDbSetup.db.collection).toHaveBeenCalledWith('featured_apps')
+      expect(api).toHaveBeenCalledExactlyOnceWith('/api/catalog/discovery')
       expect(catalogStub.getApp).toHaveBeenCalledWith('valaxy')
-      expect(featuredMeta.value).toEqual(featuredRecord)
-      // 推荐记录的 meta 字段覆盖目录应用信息
+      expect(featuredMeta.value).toMatchObject({
+        appId: 'valaxy',
+        title: '推荐标题',
+        subtitle: '今日精选',
+      })
       expect(featuredApp.value.name).toBe('推荐标题')
       expect(featuredApp.value.subtitle).toBe('今日精选')
-      expect(featuredApp.value.tagline).toBe('推荐标语')
-      expect(featuredApp.value.themeColor).toBe('#FF0000')
-      // 未覆盖字段保留目录应用原值
       expect(featuredApp.value.slug).toBe('valaxy')
     })
 
     it('推荐记录未填写覆盖字段时保留目录应用原值', async () => {
-      mockDbSetup.mockCollection.get.mockResolvedValue({
-        data: [{
-          appId: 'valaxy',
-          type: 'daily',
-          isActive: true,
-          startDate: 0,
-          endDate: Date.now() + 86400000,
-        }],
+      api.mockResolvedValue({
+        schemaVersion: 1,
+        generatedAt: Date.now(),
+        featured: [{ appId: 'valaxy' }],
+        weeklyChart: null,
       })
 
       const { loadFeatured, featuredApp } = await loadDiscovery()
@@ -164,8 +125,13 @@ describe('useDiscovery', () => {
       expect(featuredApp.value.themeColor).toBe('#0078e7')
     })
 
-    it('cloudBase 无数据时回退到静态 FEATURED_APP', async () => {
-      mockDbSetup.mockCollection.get.mockResolvedValue({ data: [] })
+    it('discovery 无推荐数据时回退到静态 FEATURED_APP', async () => {
+      api.mockResolvedValue({
+        schemaVersion: 1,
+        generatedAt: Date.now(),
+        featured: [],
+        weeklyChart: null,
+      })
 
       const { loadFeatured, featuredApp } = await loadDiscovery()
       await loadFeatured()
@@ -174,8 +140,11 @@ describe('useDiscovery', () => {
     })
 
     it('catalog.getApp 解析失败时回退到 FEATURED_APP', async () => {
-      mockDbSetup.mockCollection.get.mockResolvedValue({
-        data: [{ appId: 'nonexistent', type: 'daily', isActive: true, startDate: 0, endDate: Date.now() + 86400000 }],
+      api.mockResolvedValue({
+        schemaVersion: 1,
+        generatedAt: Date.now(),
+        featured: [{ appId: 'nonexistent' }],
+        weeklyChart: null,
       })
 
       const { loadFeatured, featuredApp } = await loadDiscovery()
@@ -185,9 +154,9 @@ describe('useDiscovery', () => {
       expect(featuredApp.value).toEqual(mockFeaturedApp)
     })
 
-    it('查询失败时静默回退到 FEATURED_APP', async () => {
+    it('请求失败时静默回退到 FEATURED_APP', async () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      mockDbSetup.mockCollection.get.mockRejectedValue(new Error('network down'))
+      api.mockRejectedValue(new Error('network down'))
 
       const { loadFeatured, featuredApp } = await loadDiscovery()
       await loadFeatured()
@@ -198,42 +167,56 @@ describe('useDiscovery', () => {
   })
 
   describe('loadWeeklyChart', () => {
-    it('从 CloudBase 加载周榜并通过 catalog 解析应用', async () => {
-      const chartRecords = [
-        { appId: 'air-conditioner', weekStart: getTestWeekStart(), rank: 1 },
-        { appId: 'valaxy', weekStart: getTestWeekStart(), rank: 2 },
-      ]
-
-      mockDbSetup.mockCollection.get.mockResolvedValue({ data: chartRecords })
+    it('从 /api/catalog/discovery 加载周榜并按 rank 排序通过 catalog 解析', async () => {
+      api.mockResolvedValue({
+        schemaVersion: 1,
+        generatedAt: Date.now(),
+        featured: [],
+        weeklyChart: {
+          weekStart: 1000,
+          items: [
+            { appId: 'valaxy', rank: 2 },
+            { appId: 'air-conditioner', rank: 1 },
+          ],
+        },
+      })
 
       const { loadWeeklyChart, weeklyApps } = await loadDiscovery()
       await loadWeeklyChart()
 
-      expect(mockDbSetup.db.collection).toHaveBeenCalledWith('weekly_charts')
-      expect(mockDbSetup.mockCollection.where).toHaveBeenCalledWith({ weekStart: getTestWeekStart() })
-      expect(mockDbSetup.mockCollection.limit).toHaveBeenCalledWith(10)
+      expect(api).toHaveBeenCalledExactlyOnceWith('/api/catalog/discovery')
       expect(weeklyApps.value).toHaveLength(2)
       expect(weeklyApps.value.map(a => a.id)).toEqual(['air-conditioner', 'valaxy'])
     })
 
     it('过滤掉目录中无法解析的应用', async () => {
-      const chartRecords = [
-        { appId: 'air-conditioner', weekStart: getTestWeekStart(), rank: 1 },
-        { appId: 'nonexistent-app', weekStart: getTestWeekStart(), rank: 2 },
-      ]
-
-      mockDbSetup.mockCollection.get.mockResolvedValue({ data: chartRecords })
+      api.mockResolvedValue({
+        schemaVersion: 1,
+        generatedAt: Date.now(),
+        featured: [],
+        weeklyChart: {
+          weekStart: 1000,
+          items: [
+            { appId: 'air-conditioner', rank: 1 },
+            { appId: 'nonexistent-app', rank: 2 },
+          ],
+        },
+      })
 
       const { loadWeeklyChart, weeklyApps } = await loadDiscovery()
       await loadWeeklyChart()
 
-      // nonexistent-app 被过滤
       expect(weeklyApps.value).toHaveLength(1)
-      expect(weeklyApps.value[0].id).toBe('air-conditioner')
+      expect(weeklyApps.value[0]!.id).toBe('air-conditioner')
     })
 
-    it('cloudBase 无数据时回退到静态 ALL_APPS 前 5 个', async () => {
-      mockDbSetup.mockCollection.get.mockResolvedValue({ data: [] })
+    it('discovery 无周榜数据时回退到静态 ALL_APPS 前 5 个', async () => {
+      api.mockResolvedValue({
+        schemaVersion: 1,
+        generatedAt: Date.now(),
+        featured: [],
+        weeklyChart: null,
+      })
 
       const { loadWeeklyChart, weeklyApps } = await loadDiscovery()
       await loadWeeklyChart()
@@ -241,9 +224,9 @@ describe('useDiscovery', () => {
       expect(weeklyApps.value).toEqual(mockAllApps.slice(0, 5))
     })
 
-    it('查询失败时静默回退到 ALL_APPS 前 5 个', async () => {
+    it('请求失败时静默回退到 ALL_APPS 前 5 个', async () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      mockDbSetup.mockCollection.get.mockRejectedValue(new Error('network down'))
+      api.mockRejectedValue(new Error('network down'))
 
       const { loadWeeklyChart, weeklyApps } = await loadDiscovery()
       await loadWeeklyChart()
@@ -254,8 +237,13 @@ describe('useDiscovery', () => {
   })
 
   describe('loadAll', () => {
-    it('先 ensureLoaded 应用目录，再加载推荐与周榜', async () => {
-      mockDbSetup.mockCollection.get.mockResolvedValue({ data: [] })
+    it('先 ensureLoaded 应用目录，且复用单次 /api/catalog/discovery 请求', async () => {
+      api.mockResolvedValue({
+        schemaVersion: 1,
+        generatedAt: Date.now(),
+        featured: [],
+        weeklyChart: null,
+      })
 
       const { loadAll, loading, error } = await loadDiscovery()
 
@@ -263,9 +251,9 @@ describe('useDiscovery', () => {
       await loadAll()
 
       expect(catalogStub.ensureLoaded).toHaveBeenCalledTimes(1)
-      // ensureLoaded 先于 featured/weekly 的 DB 查询执行
+      expect(api).toHaveBeenCalledTimes(1)
       expect(catalogStub.ensureLoaded.mock.invocationCallOrder[0])
-        .toBeLessThan(mockDbSetup.db.collection.mock.invocationCallOrder[0])
+        .toBeLessThan(api.mock.invocationCallOrder[0]!)
       expect(loading.value).toBe(false)
       expect(error.value).toBeNull()
     })
@@ -283,13 +271,3 @@ describe('useDiscovery', () => {
     })
   })
 })
-
-/** 计算当周周一 00:00 时间戳（与 useDiscovery 中保持一致） */
-function getTestWeekStart(): number {
-  const now = new Date()
-  const day = now.getDay()
-  const diff = now.getDate() - day + (day === 0 ? -6 : 1)
-  const monday = new Date(now.getFullYear(), now.getMonth(), diff)
-  monday.setHours(0, 0, 0, 0)
-  return monday.getTime()
-}

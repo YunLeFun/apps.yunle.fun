@@ -1,6 +1,6 @@
 import type { AccountSnapshot, CoinTransaction } from '@yunlefun/types'
 import consola from 'consola'
-import { DEFAULT_CLOUDBASE_ENV_ID } from '~/constants/cloudbase'
+import { useYunleAuthClient } from '~/composables/auth/useYunleAuthClient'
 
 const DEFAULT_FINANCE_ORIGIN = 'https://api.yunle.fun'
 const DISABLED_FINANCE_ORIGINS = new Set(['sdk', 'disabled', 'off', 'false'])
@@ -20,14 +20,14 @@ function isAnonymousMobileSession(session: unknown): boolean {
 
 function resolveMobileFinanceOrigin(): string {
   try {
-    const pub = useRuntimeConfig()?.public as { financeOrigin?: unknown, tcbEnvId?: unknown } | undefined
+    const pub = useRuntimeConfig()?.public as { financeOrigin?: unknown } | undefined
     const raw = typeof pub?.financeOrigin === 'string' ? pub.financeOrigin.trim().replace(/\/+$/, '') : ''
     if (raw)
-      return DISABLED_FINANCE_ORIGINS.has(raw.toLowerCase()) ? '' : raw
-    return pub?.tcbEnvId === DEFAULT_CLOUDBASE_ENV_ID ? DEFAULT_FINANCE_ORIGIN : ''
+      return DISABLED_FINANCE_ORIGINS.has(raw.toLowerCase()) ? DEFAULT_FINANCE_ORIGIN : raw
+    return DEFAULT_FINANCE_ORIGIN
   }
   catch {
-    return ''
+    return DEFAULT_FINANCE_ORIGIN
   }
 }
 
@@ -70,7 +70,7 @@ function writeAccountCache(userId: string | undefined, account: AccountSnapshot 
 /**
  * 平台账户 composable（云币余额 + 会员状态 + 流水）。
  *
- * - 对接 www.yunle.fun 已部署的 `account-api` 云函数（共用同一 CloudBase 环境）
+ * - 对接广州 HTTP 账户 API（api.yunle.fun/account-api、wxpay-order）
  * - 全局共享：通过 useState 在多个组件间复用同一份账户快照
  * - 与登录态联动：用户变化时自动刷新 / 清空
  * - 本地缓存兜底：快照按用户写入 localStorage，下次启动先展示再后台刷新
@@ -78,17 +78,11 @@ function writeAccountCache(userId: string | undefined, account: AccountSnapshot 
  * 充值 / 开通会员的下单流程仍在 www 完成，App 端只读账户 + 按次扣费。
  */
 export function useCoin() {
-  const { app, auth } = useCloudbase()
+  const auth = useYunleAuthClient()
   const userStore = useUserStore()
 
   async function callFinance<T>(fnName: 'account-api' | 'wxpay-order', data: Record<string, unknown>): Promise<T> {
     const origin = resolveMobileFinanceOrigin()
-    if (!origin || typeof auth?.getSession !== 'function') {
-      if (!app)
-        throw new Error('账户服务暂不可用')
-      const res = await app.callFunction({ name: fnName, data })
-      return res.result as T
-    }
     const credentials = await auth.getSession()
     const session = credentials?.data?.session as { access_token?: unknown, user?: unknown } | undefined
     const token = session && !isAnonymousMobileSession(session) && typeof session.access_token === 'string'
@@ -96,6 +90,7 @@ export function useCoin() {
       : ''
     if (!token)
       throw new Error('请先登录')
+
     const response = await ($fetch.raw as unknown as (url: string, init: Record<string, unknown>) => Promise<{ ok: boolean, _data?: unknown }>)(`${origin}/${fnName}`, {
       method: 'POST',
       headers: {
@@ -124,7 +119,7 @@ export function useCoin() {
 
   /** 拉取账户全貌（余额 + 会员） */
   async function refresh(): Promise<AccountSnapshot | null> {
-    if (!userStore.isLoggedIn || !app) {
+    if (!userStore.isLoggedIn) {
       account.value = null
       return null
     }
@@ -147,9 +142,6 @@ export function useCoin() {
 
   /**
    * 扣减云币（供各子应用按次消费调用）。
-   *
-   * params：appId 业务应用标识、amount 扣减云币数（正整数）、
-   * bizId 业务幂等键（同一 bizId 只扣一次）、meta 业务自定义信息。
    */
   async function deduct(params: {
     appId: string
@@ -157,10 +149,7 @@ export function useCoin() {
     bizId?: string
     meta?: Record<string, unknown>
   }): Promise<{ balance: number, deduped: boolean }> {
-    if (!app)
-      throw new Error('账户服务暂不可用')
     const result = await callFinance<{ balance: number, deduped: boolean }>('account-api', { action: 'deductCoin', ...params })
-    // 同步本地余额
     if (account.value) {
       account.value = { ...account.value, coin: result.balance }
       writeAccountCache(userStore.userInfo?.id, account.value)
@@ -170,12 +159,9 @@ export function useCoin() {
 
   /**
    * 兜底对账：让服务端把当前用户卡在 pending 的订单逐一向微信核对并补发权益。
-   *
-   * 用于「支付成功但前端轮询窗口已关闭 / 异步回调漏达」的自愈：进入钱包页或
-   * 从 www 支付页返回 App 时调用一次，把漏发的云币 / 会员补回来。
    */
   async function reconcileOrders(): Promise<{ reconciled: number, paid: number }> {
-    if (!userStore.isLoggedIn || !app)
+    if (!userStore.isLoggedIn)
       return { reconciled: 0, paid: 0 }
     try {
       return await callFinance<{ reconciled: number, paid: number }>('wxpay-order', { action: 'reconcileOrders' })
@@ -191,7 +177,7 @@ export function useCoin() {
     items: CoinTransaction[]
     nextSkip: number | null
   }> {
-    if (!app)
+    if (!userStore.isLoggedIn)
       return { items: [], nextSkip: null }
     return await callFinance<{ items: CoinTransaction[], nextSkip: number | null }>('account-api', {
       action: 'listTransactions',
@@ -206,7 +192,6 @@ export function useCoin() {
     (newId, oldId) => {
       if (newId !== oldId) {
         if (newId) {
-          // 先丢弃上一账号的余额（尝试命中新账号缓存），再后台刷新
           account.value = readAccountCache(newId)
           refresh()
         }

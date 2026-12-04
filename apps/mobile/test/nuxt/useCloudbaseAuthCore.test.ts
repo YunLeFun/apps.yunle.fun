@@ -2,33 +2,23 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SESSION_RECOVERY_WINDOW_MS } from '~/utils/auth-session'
 
-// @cloudbase/js-sdk 的 ESM 产物在 Nuxt 测试环境下解析失败（见 SmsLogin.test.ts），
-// 本测试通过 mockNuxtImport(useCloudbase) 注入 auth mock，仅需打断 import 链
-vi.mock('@cloudbase/js-sdk', () => ({
-  default: {
-    init: () => ({
-      auth: () => ({}),
-    }),
-  },
-}))
-
 const TOKEN_EXPIRY_KEY = 'ylf_token_expiry'
 
 const getSession = vi.fn()
-const getUser = vi.fn()
-const updateUser = vi.fn()
-const resetPasswordForOld = vi.fn()
-const signInWithOtp = vi.fn()
+const setSession = vi.fn()
+const clearSession = vi.fn()
+const startLogin = vi.fn()
+const completeCallback = vi.fn()
+const redirectToLogout = vi.fn()
 
-mockNuxtImport('useCloudbase', () => () => ({
-  auth: {
-    getSession,
-    getUser,
-    updateUser,
-    resetPasswordForOld,
-    signInWithOtp,
-    onAuthStateChange: vi.fn(),
-  },
+mockNuxtImport('useYunleAuthClient', () => () => ({
+  getSession,
+  setSession,
+  clearSession,
+  signOut: clearSession,
+  startLogin,
+  completeCallback,
+  redirectToLogout,
 }))
 
 const storeState = { token: '' }
@@ -66,8 +56,6 @@ function setLoggedInWithExpiredToken(expiredAgoMs = 1000) {
 }
 
 beforeAll(async () => {
-  // 等初始路由就绪并预热首页组件链，
-  // 避免测试文件结束销毁环境时仍有 in-flight 动态导入报 EnvironmentTeardownError
   await useRouter().isReady()
   await import('~/pages/tabs/home.vue')
 })
@@ -76,7 +64,6 @@ beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   storeState.token = ''
-  // 重置单例，让每个用例拿到全新 core（含刷新锁）
   const nuxtApp = useNuxtApp() as unknown as Record<string, unknown>
   nuxtApp._cloudbaseAuthCore = undefined
 })
@@ -85,61 +72,41 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it.each(['postgres', 'frozen', 'unknown'])('切到 %s 后，同一页面上已经发出的邮箱验证只能由当前写方处理', async (mode) => {
-  const config = useRuntimeConfig().public
-  const previous = config.contactWriter
-  try {
-    config.contactWriter = 'cloudbase'
+describe('updateUserInfo 联系方式写入守卫与 account-api 资料更新', () => {
+  it('拒绝通过 updateUserInfo 修改 phone/email', async () => {
     const core = useCloudbaseAuthCore()
-    const login = useCloudbaseOtp(core)
-    const verify = vi.fn().mockResolvedValue({ error: null })
-    const email = 'new@example.test'
-    const confirmation = { email, token: '000000' }
-    updateUser.mockResolvedValueOnce({ data: { verifyOtp: verify }, error: null })
-    const pending = await core.changeEmail(email)
-    expect(updateUser).toHaveBeenCalledExactlyOnceWith({ email })
-    expect(pending?.verifyOtp).toBeTypeOf('function')
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
 
-    config.contactWriter = mode
-    expect(await core.changeEmail(email)).toBeNull()
-    await expect(pending!.verifyOtp!(confirmation)).rejects.toThrow('请从个人资料重新进入联系方式管理')
-    expect(await core.verifyEmailOtp(verify, email, confirmation.token)).toBe(false)
-    for (const params of [{ nickname: 'tester', email }, { nickname: 'tester', phone: '' }])
-      expect(await core.updateUserInfo(params)).toBe(false)
-    expect(updateUser).toHaveBeenCalledTimes(1)
-    expect(verify).not.toHaveBeenCalled()
+    for (const params of [{ nickname: 'tester', email: 'a@b.c' }, { nickname: 'tester', phone: '13800000000' }])
+      expect(await core.updateUserInfo(params as { nickname?: string })).toBe(false)
 
-    getSession.mockResolvedValue({ data: { session: null }, error: null })
-    updateUser.mockResolvedValueOnce({ data: {}, error: null })
-    expect(await core.updateUserInfo({ nickname: 'tester' })).toBe(true)
-    expect(updateUser).toHaveBeenLastCalledWith({ nickname: 'tester' })
-    resetPasswordForOld.mockResolvedValueOnce({ error: null })
-    expect(await core.resetPasswordWithOld('previous', 'replacement')).toBe(true)
-    expect(resetPasswordForOld).toHaveBeenCalledExactlyOnceWith({ old_password: 'previous', new_password: 'replacement' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 
-    const loginVerification = { verifyOtp: vi.fn() }
-    signInWithOtp.mockResolvedValueOnce({ data: loginVerification, error: null })
-    expect(await login.sendEmailOtp(email)).toBe(loginVerification)
-    expect(signInWithOtp).toHaveBeenCalledExactlyOnceWith({ email })
-  }
-  finally { config.contactWriter = previous }
-})
+  it('通过广州 account-api 更新昵称与简介并刷新用户资料', async () => {
+    getSession.mockResolvedValue({
+      data: { session: { access_token: 'oidc-jwt', refresh_token: 'ref-1', expires_at: Date.now() + 3600_000, expires_in: 3600 } },
+      error: null,
+    })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ sub: 'uid-1', name: 'New Nick', picture: '' }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ profile: { nickname: 'New Nick', description: 'bio' } }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
 
-it('旧写方逐次检查验证码结果，只在 SDK 确认成功后更新资料', async () => {
-  const core = useCloudbaseAuthCore()
-  const email = 'new@example.test'
-  const verify = vi.fn()
-    .mockResolvedValueOnce({ error: { message: 'expired' } })
-    .mockResolvedValueOnce({ error: null })
-  updateUser.mockResolvedValueOnce({ data: { verifyOtp: verify }, error: null })
-  const pending = await core.changeEmail(email)
-  expect(await core.verifyEmailOtp(pending!.verifyOtp!, email, '000000')).toBe(false)
-  expect(core.error.value).toBe('expired')
-  expect(getSession).not.toHaveBeenCalled()
-  getSession.mockResolvedValueOnce({ data: { session: null }, error: null })
-  expect(await core.verifyEmailOtp(pending!.verifyOtp!, email, '000001')).toBe(true)
-  expect(verify).toHaveBeenLastCalledWith({ email, token: '000001' })
-  expect(getSession).toHaveBeenCalledOnce()
+    const core = useCloudbaseAuthCore()
+    await expect(core.updateUserInfo({ nickname: 'New Nick', description: 'bio' })).resolves.toBe(true)
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.yunle.fun/account-api')
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit
+    expect(JSON.parse(String(init.body))).toEqual({
+      action: 'upsertMyProfile',
+      profile: { nickname: 'New Nick', description: 'bio' },
+    })
+    expect(core.user.value?.nickname).toBe('New Nick')
+    expect(core.user.value?.description).toBe('bio')
+  })
 })
 
 describe('ensureValidToken 凭证失效自动登出', () => {
@@ -147,19 +114,23 @@ describe('ensureValidToken 凭证失效自动登出', () => {
     setLoggedInWithExpiredToken()
     getSession.mockResolvedValue({
       data: null,
-      error: { status: 'invalid_grant', message: 'refresh token expired' },
+      error: { category: 'INVALID_CREDENTIALS', status: 'invalid_grant', message: 'refresh token expired' },
     })
 
     const { ensureValidToken } = useCloudbaseAuthCore()
     await expect(ensureValidToken()).resolves.toBe(false)
 
+    expect(clearSession).toHaveBeenCalled()
     expect(storeLogout).toHaveBeenCalled()
     expect(localStorage.getItem(TOKEN_EXPIRY_KEY)).toBeNull()
   })
 
   it('网络异常 → 保留登录态稍后重试', async () => {
     setLoggedInWithExpiredToken()
-    getSession.mockRejectedValue(new TypeError('Failed to fetch'))
+    getSession.mockResolvedValue({
+      data: null,
+      error: { category: 'SERVICE_ERROR', status: 'unreachable', message: 'Failed to fetch' },
+    })
 
     const { ensureValidToken } = useCloudbaseAuthCore()
     await expect(ensureValidToken()).resolves.toBe(false)
@@ -168,7 +139,7 @@ describe('ensureValidToken 凭证失效自动登出', () => {
     expect(storeState.token).toBe('stale-token')
   })
 
-  it('无错误但无会话（SDK 凭证丢失）→ 清除登录态', async () => {
+  it('无错误但无会话（本地凭证丢失）→ 清除登录态', async () => {
     setLoggedInWithExpiredToken()
     getSession.mockResolvedValue({ data: { session: null }, error: null })
 
@@ -182,19 +153,17 @@ describe('ensureValidToken 凭证失效自动登出', () => {
     storeState.token = 'stale-token'
     localStorage.setItem(TOKEN_EXPIRY_KEY, String(Date.now() + 60 * 60 * 1000))
     getSession.mockResolvedValue({
-      data: { session: { access_token: 'fresh-token', expires_in: 7200 } },
+      data: { session: { access_token: 'fresh-token', expires_in: 7200, expires_at: Date.now() + 7200_000 } },
       error: null,
     })
 
     const { ensureValidToken } = useCloudbaseAuthCore()
 
-    // 默认：本地记录说没过期 → 不发起刷新
     await expect(ensureValidToken()).resolves.toBe(true)
     expect(getSession).not.toHaveBeenCalled()
 
-    // force：服务端 401 不信任本地记录 → 必须真刷，并把新 token 同步到 store
     await expect(ensureValidToken({ force: true })).resolves.toBe(true)
-    expect(getSession).toHaveBeenCalledTimes(1)
+    expect(getSession).toHaveBeenCalledWith({ force: true })
     expect(storeLogin).toHaveBeenCalledWith('fresh-token', expect.anything())
     expect(Number(localStorage.getItem(TOKEN_EXPIRY_KEY))).toBeGreaterThan(Date.now())
   })
@@ -206,13 +175,12 @@ describe('ensureValidToken 凭证失效自动登出', () => {
       resolveSession = resolve
     }))
 
-    // 两次独立调用 composable，验证单例共享刷新锁
     const coreA = useCloudbaseAuthCore()
     const coreB = useCloudbaseAuthCore()
     const pending = Promise.all([coreA.ensureValidToken(), coreB.ensureValidToken()])
 
     resolveSession!({
-      data: { session: { access_token: 'fresh-token', expires_in: 7200 } },
+      data: { session: { access_token: 'fresh-token', expires_in: 7200, expires_at: Date.now() + 7200_000 } },
       error: null,
     })
     await expect(pending).resolves.toEqual([true, true])
@@ -262,7 +230,7 @@ describe('checkAuthStatus 启动时悬空登录态清理', () => {
     expect(storeState.token).toBe('stale-token')
   })
 
-  it('本地 SDK 凭证丢失但业务缓存仍显示已登录（悬空态）→ 清除登录态', async () => {
+  it('本地凭证丢失但业务缓存仍显示已登录（悬空态）→ 清除登录态', async () => {
     storeState.token = 'stale-token'
     getSession.mockResolvedValue({ data: { session: null }, error: null })
 
@@ -272,7 +240,7 @@ describe('checkAuthStatus 启动时悬空登录态清理', () => {
     expect(storeLogout).toHaveBeenCalled()
   })
 
-  it('本地 SDK 凭证丢失且本就未登录 → 保持未登录，不触发清理', async () => {
+  it('本地凭证丢失且本就未登录 → 保持未登录，不触发清理', async () => {
     getSession.mockResolvedValue({ data: { session: null }, error: null })
 
     const { checkAuthStatus } = useCloudbaseAuthCore()
@@ -281,21 +249,24 @@ describe('checkAuthStatus 启动时悬空登录态清理', () => {
     expect(storeLogout).not.toHaveBeenCalled()
   })
 
-  it('会话有效 → 记录过期时间并同步用户到 store', async () => {
+  it('会话有效 → 拉取 OIDC userinfo 并同步用户到 store', async () => {
     getSession.mockResolvedValue({
-      data: { session: { access_token: 'fresh-token', expires_in: 7200 } },
+      data: { session: { access_token: 'fresh-token', refresh_token: 'ref-1', expires_in: 7200, expires_at: Date.now() + 7200_000 } },
       error: null,
     })
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ sub: 'uid-1', name: 'tester', picture: '' }),
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/oauth2/userinfo')) {
+        return new Response(JSON.stringify({ sub: 'uid-1', name: 'tester', email: 'uid-1@phone.auth.invalid', phone_number: '13800000000', picture: '' }), { status: 200 })
+      }
+      return new Response('{}', { status: 404 })
     }))
 
-    const { checkAuthStatus } = useCloudbaseAuthCore()
+    const { checkAuthStatus, user } = useCloudbaseAuthCore()
     await checkAuthStatus()
 
     expect(Number(localStorage.getItem(TOKEN_EXPIRY_KEY))).toBeGreaterThan(Date.now())
-    expect(storeLogin).toHaveBeenCalledWith('fresh-token', expect.objectContaining({ id: 'uid-1' }))
+    expect(storeLogin).toHaveBeenCalledWith('fresh-token', expect.objectContaining({ id: 'uid-1', email: null, phone: '13800000000' }))
+    expect(user.value?.id).toBe('uid-1')
   })
 })
 
@@ -318,12 +289,21 @@ describe('fetchUser 临时故障不清登录态', () => {
     storeState.token = 'stale-token'
     getSession.mockResolvedValue({
       data: null,
-      error: { status: 'invalid_grant' },
+      error: { category: 'INVALID_CREDENTIALS', status: 'invalid_grant' },
     })
 
     const { fetchUser } = useCloudbaseAuthCore()
     await expect(fetchUser()).resolves.toBeNull()
 
     expect(storeLogout).toHaveBeenCalled()
+  })
+
+  it('logout 清理本地状态并跳转 auth.yunle.fun/logout', async () => {
+    const { logout } = useCloudbaseAuthCore()
+    await logout()
+
+    expect(clearSession).toHaveBeenCalledOnce()
+    expect(storeLogout).toHaveBeenCalledOnce()
+    expect(redirectToLogout).toHaveBeenCalledWith('/login')
   })
 })

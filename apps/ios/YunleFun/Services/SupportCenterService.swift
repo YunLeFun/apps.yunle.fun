@@ -52,7 +52,7 @@ struct SupportCenterService: SupportCenterServing {
             code = try await authorization.issue(request, identity: identity)
         } catch HostAuthorizationError.unauthorized { throw SupportCenterError.unauthorized }
         let (exchange, _): (Exchange, [HTTPCookie]) = try await requestURL(
-            URL(string: "https://api.yunle.fun/sso-ticket")!, method: "POST", fields: [
+            URL(string: "https://api.yunle.fun/v1/auth/sso/tickets")!, method: "POST", fields: [
                 "action": "exchangeSsoCode", "clientId": "support-web", "redirectUri": request.redirectURI,
                 "scope": "identity:bootstrap", "code": code.code, "nonce": nonce, "codeVerifier": verifier,
             ])

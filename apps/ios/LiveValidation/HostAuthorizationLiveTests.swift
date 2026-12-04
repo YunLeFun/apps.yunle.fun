@@ -1605,7 +1605,7 @@ final class HostAuthorizationLiveTests: XCTestCase {
             stage = "native code issuance"
             let issued = try await host.issue(request, identity: identity)
             stages.append("native service issues a real PKCE-bound one-time code")
-            let exchangeURL = URL(string: "https://api.yunle.fun/sso-ticket")!
+            let exchangeURL = URL(string: "https://api.yunle.fun/v1/auth/sso/tickets")!
             let exchange: [String: Any] = [
                 "action": "exchangeSsoCode", "clientId": request.clientID, "redirectUri": request.redirectURI,
                 "scope": "identity:bootstrap", "code": issued.code, "nonce": nonce, "codeVerifier": verifier,

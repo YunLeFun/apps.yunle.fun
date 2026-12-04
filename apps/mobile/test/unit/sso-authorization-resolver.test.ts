@@ -8,7 +8,7 @@ import {
 } from '../../server/utils/sso-authorization-resolver'
 import { acquisition } from './acquisition-fixture'
 
-const endpoint = 'https://api.yunle.fun/sso-ticket'
+const endpoint = 'https://api.yunle.fun/v1/auth/sso/tickets'
 const nativeInput = {
   mode: 'redirect',
   clientId: 'cms-ios',
@@ -50,7 +50,7 @@ describe('central SSO authorization resolver transport', () => {
       codeChallengeMethod: 'S256',
       acquisition,
       userId: 'untrusted',
-    }, { endpoint: 'https://api.yunle.fun/sso-ticket', request })
+    }, { endpoint: 'https://api.yunle.fun/v1/auth/sso/tickets', request })
     const body = JSON.parse(request.mock.calls[0]![1]?.body as string)
     expect(body).toMatchObject({ acquisition })
     expect(body).not.toHaveProperty('userId')
@@ -70,7 +70,7 @@ describe('central SSO authorization resolver transport', () => {
       codeChallengeMethod: 'S256',
       uid: 'attacker-selected-subject',
     }, {
-      endpoint: 'https://api.yunle.fun/sso-ticket',
+      endpoint: 'https://api.yunle.fun/v1/auth/sso/tickets',
       request,
     })
 
@@ -92,10 +92,10 @@ describe('central SSO authorization resolver transport', () => {
 
   it('rejects malformed input and non-HTTPS resolver configuration', async () => {
     await expect(resolveCentralSsoAuthorization(null, {
-      endpoint: 'https://api.yunle.fun/sso-ticket',
+      endpoint: 'https://api.yunle.fun/v1/auth/sso/tickets',
     })).rejects.toBeInstanceOf(SsoAuthorizationResolverInputError)
     await expect(resolveCentralSsoAuthorization({}, {
-      endpoint: 'http://api.yunle.fun/sso-ticket',
+      endpoint: 'http://api.yunle.fun/v1/auth/sso/tickets',
     })).rejects.toThrow('Central SSO resolver URL is invalid')
     await expect(resolveCentralSsoAuthorization({
       mode: 'redirect',
@@ -107,7 +107,7 @@ describe('central SSO authorization resolver transport', () => {
       codeChallenge: 'c'.repeat(43),
       codeChallengeMethod: 'S256',
     }, {
-      endpoint: 'https://api.yunle.fun/sso-ticket',
+      endpoint: 'https://api.yunle.fun/v1/auth/sso/tickets',
     })).rejects.toBeInstanceOf(SsoAuthorizationResolverInputError)
     await expect(resolveCentralSsoAuthorization({
       mode: 'redirect',
@@ -119,7 +119,7 @@ describe('central SSO authorization resolver transport', () => {
       codeChallenge: 'c'.repeat(43),
       codeChallengeMethod: 'S256',
     }, {
-      endpoint: 'https://api.yunle.fun/sso-ticket?target=evil',
+      endpoint: 'https://api.yunle.fun/v1/auth/sso/tickets?target=evil',
     })).rejects.toThrow('Central SSO resolver URL is invalid')
   })
 })

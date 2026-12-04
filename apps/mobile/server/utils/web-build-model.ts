@@ -15,7 +15,7 @@ export function getWebBuildRuntimeConfig() {
   try {
     const origin = new URL(config.webBuildRuntimeOrigin)
     if (origin.protocol === 'https:' && origin.pathname === '/' && !origin.username && !origin.password && !origin.hash && !origin.search)
-      return { endpoint: new URL('/ai/v1/chat', origin), signingSecret: config.webBuildRuntimeSigningSecret }
+      return { endpoint: new URL('/v1/ai/chat', origin), signingSecret: config.webBuildRuntimeSigningSecret }
   }
   catch {
     return null

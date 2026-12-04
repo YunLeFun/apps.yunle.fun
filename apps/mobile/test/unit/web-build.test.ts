@@ -273,7 +273,7 @@ describe('web build membership at the HTTP routes', () => {
           expect(body).toEqual({ action: 'getAccount' })
           return peer && !peer.active ? Response.json({ membership: { isActive: false, expireAt: null } }) : account()
         }
-        case `${runtimeOrigin}/ai/v1/chat`: {
+        case `${runtimeOrigin}/v1/ai/chat`: {
           expect(auth === fixtureBearer || peer !== undefined).toBe(true)
           expect(options.headers).toMatchObject({ 'X-Application-Id': 'web-build', 'Origin': 'https://apps.yunle.fun' })
           expect(options.redirect).toBe('error')

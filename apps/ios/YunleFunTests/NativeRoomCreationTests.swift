@@ -49,7 +49,7 @@ final class NativeRoomCreationServiceTests: XCTestCase {
         XCTAssertEqual(room.inviteCode, "ABC234")
         let requests = fixture.requests
         XCTAssertEqual(requests.prefix(3).compactMap(\.url?.absoluteString), [
-            "https://api.yunle.fun/sso-ticket", "https://api.play.yunle.fun/v1/session/exchange", "https://api.play.yunle.fun/v1/rooms"])
+            "https://api.yunle.fun/v1/auth/sso/tickets", "https://api.play.yunle.fun/v1/session/exchange", "https://api.play.yunle.fun/v1/rooms"])
         let exchange = try body(requests[0]), hostRequest = await host.request
         let resolved = try XCTUnwrap(hostRequest)
         let verifier = try XCTUnwrap(exchange["codeVerifier"] as? String)

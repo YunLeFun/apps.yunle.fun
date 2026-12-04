@@ -201,7 +201,7 @@ export default defineNuxtConfig({
     diagnosticAdminUids: process.env.NUXT_DIAGNOSTIC_ADMIN_UIDS || firstPartySubmitterUids,
     ssoResolverUrl: process.env.NUXT_SSO_RESOLVER_URL || '',
     // 只读服务不可用时使用原有 SCF 核验入口。
-    ssoTicketUrl: process.env.NUXT_SSO_TICKET_URL || 'https://api.yunle.fun/sso-ticket',
+    ssoTicketUrl: process.env.NUXT_SSO_TICKET_URL || 'https://api.yunle.fun/v1/auth/sso/tickets',
     // Private Apps-to-account-api acquisition credential; never expose it in public runtime config.
     appsAcquisitionInternalToken: process.env.NUXT_APPS_ACQUISITION_INTERNAL_TOKEN || process.env.APPS_ACQUISITION_INTERNAL_TOKEN || '',
     accountApiOrigin: process.env.NUXT_ACCOUNT_API_ORIGIN || '',

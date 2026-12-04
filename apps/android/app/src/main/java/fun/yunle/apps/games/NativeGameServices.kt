@@ -314,7 +314,7 @@ internal class NativeRoomCreationService(
     private val authorization: HostAuthorizationServing,
     private val origin: String = "https://play.yunle.fun",
     private val apiOrigin: String = "https://api.play.yunle.fun",
-    private val exchangeUrl: String = "https://api.yunle.fun/sso-ticket",
+    private val exchangeUrl: String = "https://api.yunle.fun/v1/auth/sso/tickets",
 ) : NativeRoomCreating {
     private val rng = SecureRandom()
 

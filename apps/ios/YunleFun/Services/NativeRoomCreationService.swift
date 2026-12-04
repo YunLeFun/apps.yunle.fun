@@ -12,7 +12,7 @@ protocol NativeRoomCreating: Sendable {
 struct NativeRoomCreationService: NativeRoomCreating {
     static let origin = URL(string: "https://play.yunle.fun")!
     static let api = URL(string: "https://api.play.yunle.fun")!
-    static let exchange = URL(string: "https://api.yunle.fun/sso-ticket")!
+    static let exchange = URL(string: "https://api.yunle.fun/v1/auth/sso/tickets")!
     private let session: URLSession
     private let authorization: HostAuthorizationServing
 

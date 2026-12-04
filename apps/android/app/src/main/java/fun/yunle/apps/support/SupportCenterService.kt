@@ -376,7 +376,7 @@ internal class SupportCenterService(
 
     companion object {
         const val DEFAULT_ORIGIN = "https://support.yunle.fun"
-        const val DEFAULT_EXCHANGE_URL = "https://api.yunle.fun/sso-ticket"
+        const val DEFAULT_EXCHANGE_URL = "https://api.yunle.fun/v1/auth/sso/tickets"
         const val GUEST_COOKIE_NAME = "__Host-ylf-support-guest"
         const val SESSION_COOKIE_NAME = "__Host-ylf-support-session"
         const val MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024

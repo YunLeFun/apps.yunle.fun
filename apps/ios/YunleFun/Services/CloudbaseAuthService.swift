@@ -43,7 +43,7 @@ struct CloudbaseAuthService: AccountAuthenticating {
     let weChatBroker: URL
 
     init(session: URLSession? = nil, origin: URL = gateway,
-         weChatBroker: URL = URL(string: "https://api.yunle.fun/sso-ticket")!) {
+         weChatBroker: URL = URL(string: "https://api.yunle.fun/v1/auth/sso/tickets")!) {
         self.origin = origin
         self.weChatBroker = weChatBroker
         if let session { self.session = session }

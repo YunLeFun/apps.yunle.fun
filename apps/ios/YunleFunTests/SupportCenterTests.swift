@@ -16,7 +16,7 @@ final class SupportCenterServiceTests: XCTestCase {
         let access = try await service.connect(identity: AuthorizedAccount(userID: "user-a", accessToken: "native-test-token"), consent: false)
         let requests = fixture.requests
         XCTAssertEqual(requests.count, 2)
-        XCTAssertEqual(requests[0].url?.absoluteString, "https://api.yunle.fun/sso-ticket")
+        XCTAssertEqual(requests[0].url?.absoluteString, "https://api.yunle.fun/v1/auth/sso/tickets")
         XCTAssertNil(requests[0].value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(requests[0].value(forHTTPHeaderField: "Cookie"))
         let exchange = try body(requests[0]), proof = try body(requests[1])

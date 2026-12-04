@@ -1,7 +1,7 @@
 import { sanitizeAcquisitionContext } from '../../app/utils/acquisition'
 
 export const CLOUDRUN_SSO_RESOLVER = 'https://api.yunle.fun/auth/sso/resolve'
-export const SCF_SSO_RESOLVER = 'https://api.yunle.fun/sso-ticket'
+export const SCF_SSO_RESOLVER = 'https://api.yunle.fun/v1/auth/sso/tickets'
 
 export function ssoResolverEndpoints(preferred?: string, ticket?: string) {
   const fallbackEndpoint = ticket || SCF_SSO_RESOLVER

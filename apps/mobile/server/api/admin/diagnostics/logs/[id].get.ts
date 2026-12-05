@@ -1,5 +1,5 @@
 import { createError, getRouterParam } from 'h3'
-import { useCloudbaseAdmin } from '../../../../utils/cloudbase-admin'
+import { resolveMainApiOrigin } from '../../../../utils/account-api'
 import { requireDiagnosticAdmin } from '../../../../utils/diagnostic-admin'
 import { getActiveDiagnosticLogUpload } from '../../../../utils/diagnostic-log-admin-service'
 
@@ -13,8 +13,11 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const { db } = useCloudbaseAdmin()
-  const upload = await getActiveDiagnosticLogUpload(db, uploadId)
+  const config = useRuntimeConfig(event) as Record<string, unknown>
+  const upload = await getActiveDiagnosticLogUpload({
+    origin: resolveMainApiOrigin(config),
+    internalToken: typeof config.accountApiInternalToken === 'string' ? config.accountApiInternalToken : '',
+  }, uploadId)
   if (!upload) {
     throw createError({
       statusCode: 404,

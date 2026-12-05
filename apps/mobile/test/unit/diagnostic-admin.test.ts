@@ -1,4 +1,3 @@
-import type { CloudbaseAdminDb } from '../../server/utils/cloudbase-admin'
 import { describe, expect, it, vi } from 'vitest'
 import {
   isDiagnosticAdminUid,
@@ -10,6 +9,10 @@ import {
 } from '../../server/utils/diagnostic-log-admin-service'
 
 const now = Date.UTC(2026, 6, 29, 8)
+const target = {
+  origin: 'https://api.yunle.fun',
+  internalToken: 'internal-diagnostics-secret-token-123456',
+}
 
 function storedUpload(overrides: Record<string, unknown> = {}) {
   return {
@@ -32,24 +35,6 @@ function storedUpload(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function createDiagnosticDb(records: unknown[]) {
-  const query = {
-    orderBy: vi.fn().mockReturnThis(),
-    limit: vi.fn().mockReturnThis(),
-    get: vi.fn().mockResolvedValue({ data: records }),
-  }
-  const collection = {
-    where: vi.fn(() => query),
-    doc: vi.fn(() => ({
-      get: vi.fn().mockResolvedValue({ data: records }),
-    })),
-  }
-  const db = {
-    collection: vi.fn(() => collection),
-  } as unknown as CloudbaseAdminDb
-  return { collection, db, query }
-}
-
 describe('diagnostic admin allowlist', () => {
   it('parses comma-separated UIDs without accepting partial matches', () => {
     expect([...parseDiagnosticAdminUids(' uid-1,uid-2, uid-1 ')])
@@ -65,61 +50,63 @@ describe('diagnostic admin allowlist', () => {
 })
 
 describe('diagnostic admin data service', () => {
-  it('lists only active summaries for the requested UID', async () => {
-    const { collection, db, query } = createDiagnosticDb([
-      storedUpload(),
-      storedUpload({
-        _id: 'expired-upload',
-        supportCode: 'EXPIRED123456',
-        createdAt: now - 1000,
-        expiresAt: now,
-      }),
-    ])
+  it('queries main-api admin diagnostics list with bearer token', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      items: [storedUpload()],
+      queriedAt: now,
+    }), { status: 200 })) as unknown as typeof globalThis.fetch
 
-    const uploads = await listActiveDiagnosticLogUploads(db, {
+    const uploads = await listActiveDiagnosticLogUploads(target, {
       uid: 'uid-1',
       supportCode: '',
       limit: 20,
-    }, now)
+    }, fetchMock)
 
-    expect(collection.where).toHaveBeenCalledWith({ ownerUid: 'uid-1' })
-    expect(query.orderBy).toHaveBeenCalledWith('createdAt', 'desc')
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.yunle.fun/v1/diagnostics/admin/logs?uid=uid-1&limit=20',
+      expect.objectContaining({
+        method: 'GET',
+        headers: expect.objectContaining({
+          authorization: `Bearer ${target.internalToken}`,
+        }),
+      }),
+    )
     expect(uploads).toHaveLength(1)
-    expect(uploads[0]).not.toHaveProperty('logs')
+    expect(uploads[0]._id).toBe('upload-1')
   })
 
-  it('uses the supportCode index and applies an optional UID check in memory', async () => {
-    const { collection, db, query } = createDiagnosticDb([
-      storedUpload({ ownerUid: 'uid-2' }),
-    ])
-    const uploads = await listActiveDiagnosticLogUploads(db, {
-      uid: 'uid-1',
-      supportCode: 'ABCDEF123456',
-      limit: 20,
-    }, now)
+  it('passes supportCode filter and loads full log detail or null on 404', async () => {
+    const listFetch = vi.fn(async () => new Response(JSON.stringify({
+      items: [],
+      queriedAt: now,
+    }), { status: 200 })) as unknown as typeof globalThis.fetch
 
-    expect(collection.where).toHaveBeenCalledWith({ supportCode: 'ABCDEF123456' })
-    expect(query.orderBy).not.toHaveBeenCalled()
-    expect(uploads).toEqual([])
-  })
-
-  it('returns full logs by upload ID and hides expired records', async () => {
-    const active = createDiagnosticDb([storedUpload()])
     await expect(
-      getActiveDiagnosticLogUpload(active.db, 'upload-1', now),
+      listActiveDiagnosticLogUploads(target, {
+        uid: 'uid-1',
+        supportCode: 'ABCDEF123456',
+        limit: 10,
+      }, listFetch),
+    ).resolves.toEqual([])
+    expect(listFetch).toHaveBeenCalledWith(
+      'https://api.yunle.fun/v1/diagnostics/admin/logs?supportCode=ABCDEF123456&uid=uid-1&limit=10',
+      expect.anything(),
     )
-      .resolves
-      .toMatchObject({
-        _id: 'upload-1',
-        logs: [{ level: 'error', message: 'failed', timestamp: now - 1000 }],
-      })
-    expect(active.collection.doc).toHaveBeenCalledWith('upload-1')
 
-    const expired = createDiagnosticDb([storedUpload({ expiresAt: now })])
+    const detailFetch = vi.fn(async (url: string) => (
+      url.endsWith('/upload-1')
+        ? new Response(JSON.stringify(storedUpload()), { status: 200 })
+        : new Response(JSON.stringify({ error: 'not_found' }), { status: 404 })
+    )) as unknown as typeof globalThis.fetch
+
     await expect(
-      getActiveDiagnosticLogUpload(expired.db, 'upload-1', now),
-    )
-      .resolves
-      .toBeNull()
+      getActiveDiagnosticLogUpload(target, 'upload-1', detailFetch),
+    ).resolves.toMatchObject({
+      _id: 'upload-1',
+      logs: [{ level: 'error', message: 'failed', timestamp: now - 1000 }],
+    })
+    await expect(
+      getActiveDiagnosticLogUpload(target, 'expired-upload', detailFetch),
+    ).resolves.toBeNull()
   })
 })

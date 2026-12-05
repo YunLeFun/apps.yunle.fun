@@ -1,77 +1,46 @@
-import { randomUUID } from 'node:crypto'
-import { createError, readBody } from 'h3'
-import { useCloudbaseAdmin } from '../../utils/cloudbase-admin'
-import { requireRegisteredCloudbaseUser } from '../../utils/cloudbase-auth'
-import {
-  DIAGNOSTIC_UPLOAD_RETENTION_MS,
-  validateDiagnosticLogUpload,
-} from '../../utils/diagnostic-logs'
-
-const UPLOAD_COOLDOWN_MS = 60 * 1000
+import { createError, getRequestHeader, readBody } from 'h3'
+import { resolveMainApiOrigin } from '../../utils/account-api'
+import { parseBearerToken } from '../../utils/cloudbase-auth'
+import { validateDiagnosticLogUpload } from '../../utils/diagnostic-logs'
 
 export default defineEventHandler(async (event) => {
-  const user = await requireRegisteredCloudbaseUser(event)
+  const token = parseBearerToken(getRequestHeader(event, 'authorization'))
+  if (!token)
+    throw createError({ statusCode: 401, message: '请先登录' })
+
   const now = Date.now()
   const input = validateDiagnosticLogUpload(await readBody(event), now)
-  const { db } = useCloudbaseAdmin()
-  const collection = db.collection('diagnostic_log_uploads')
+  const origin = resolveMainApiOrigin(useRuntimeConfig(event) as Record<string, unknown>)
 
-  const { data: recentUploads } = await collection
-    .where({ ownerUid: user.uid })
-    .orderBy('createdAt', 'desc')
-    .limit(1)
-    .get()
-  const latestUpload = recentUploads?.[0]
-  if (isRecord(latestUpload)
-    && typeof latestUpload.createdAt === 'number'
-    && now - latestUpload.createdAt < UPLOAD_COOLDOWN_MS) {
-    throw createError({
-      statusCode: 429,
-      message: '提交过于频繁，请一分钟后再试',
+  let response: Response
+  try {
+    response = await fetch(`${origin}/v1/diagnostics/logs`, {
+      method: 'POST',
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15_000),
+      headers: {
+        'authorization': `Bearer ${token}`,
+        'content-type': 'application/json',
+        'accept': 'application/json',
+      },
+      body: JSON.stringify(input),
     })
   }
-
-  const supportCode = randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()
-  const expiresAt = now + DIAGNOSTIC_UPLOAD_RETENTION_MS
-  const addResult = await collection.add({
-    schemaVersion: 1,
-    supportCode,
-    ownerUid: user.uid,
-    issueDescription: input.issueDescription,
-    startTime: input.startTime,
-    endTime: input.endTime,
-    logCount: input.logs.length,
-    sizeBytes: input.sizeBytes,
-    logs: input.logs,
-    client: input.client,
-    status: 'new',
-    createdAt: now,
-    updatedAt: now,
-    expiresAt,
-  })
-  const uploadId = typeof addResult.id === 'string' ? addResult.id : ''
-
-  try {
-    await collection
-      .where({ expiresAt: db.command.lt(now) })
-      .remove()
-  }
   catch {
-    // 清理失败不影响本次已完成的上传；定时函数或后续提交会再次清理。
-    console.warn('[Diagnostics] expired diagnostic log cleanup deferred')
+    throw createError({ statusCode: 503, message: '诊断日志服务暂时不可用，请稍后重试' })
   }
 
-  return {
-    code: 0,
-    data: {
-      uploadId,
-      supportCode,
-      logCount: input.logs.length,
-      expiresAt,
-    },
+  const payload = await response.json().catch(() => null) as { message?: unknown } | null
+  if (!response.ok) {
+    const message = typeof payload?.message === 'string' && payload.message.trim()
+      ? payload.message.trim()
+      : '诊断日志上传失败，请稍后重试'
+    const statusCode = response.status === 400 || response.status === 401 || response.status === 413 || response.status === 429
+      ? response.status
+      : 503
+    throw createError({ statusCode, message })
   }
+
+  return payload
 })
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null
-}

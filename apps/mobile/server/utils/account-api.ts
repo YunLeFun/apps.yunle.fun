@@ -58,6 +58,21 @@ export function resolveAccountApiTarget(
     : null
 }
 
+export function resolveMainApiOrigin(
+  config: Record<string, unknown>,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const configured = typeof config.accountApiOrigin === 'string' && config.accountApiOrigin.trim()
+    ? config.accountApiOrigin.trim()
+    : (env.NUXT_ACCOUNT_API_ORIGIN || '').trim()
+  if (configured && !CLOUDBASE_ORIGIN_FLAGS.has(configured.toLowerCase())) {
+    const origin = normalizeHttpOrigin(configured)
+    if (origin)
+      return origin
+  }
+  return DEFAULT_ACCOUNT_API_ORIGIN
+}
+
 export async function invokeAccountApi(event: H3Event, fields: Record<string, unknown>, unavailableMessage: string): Promise<unknown> {
   const token = parseBearerToken(getRequestHeader(event, 'authorization'))
   if (!token)

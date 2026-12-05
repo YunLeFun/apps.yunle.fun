@@ -1,34 +1,22 @@
-import { createError, getRouterParam, readBody, setResponseHeader } from 'h3'
-import { createCloudbaseWorkshopMembershipModule } from '../../../../domain/workshop-membership/cloudbase'
-import { requireRegisteredCloudbaseUser } from '../../../../utils/cloudbase-auth'
-import { rethrowWorkshopMembershipError } from '../../../../utils/workshop-errors'
+import { createError, getRouterParam, readBody } from 'h3'
+import { proxyAppMarket } from '../../../../utils/app-market-api'
 
 type MembershipDecision = 'approve' | 'reject' | 'remove' | 'block' | 'unblock'
 
 export default defineEventHandler(async (event) => {
-  const user = await requireRegisteredCloudbaseUser(event)
   const workshopId = getRouterParam(event, 'id')?.trim().toUpperCase() || ''
   const targetUid = getRouterParam(event, 'uid')?.trim() || ''
   const body = await readBody<unknown>(event)
-  const actionValue = isRecord(body) ? body.action : null
-  const action = isMembershipDecision(actionValue) ? actionValue : null
-  if (!workshopId || !targetUid || !action)
+  const rawAction = isRecord(body) ? (body.action ?? body.decision) : null
+  const decision = isMembershipDecision(rawAction) ? rawAction : null
+  if (!workshopId || !targetUid || !decision)
     throw createError({ statusCode: 400, message: '坊客操作参数无效' })
 
-  try {
-    const membership = createCloudbaseWorkshopMembershipModule()
-    const result = await membership.decide(
-      workshopId,
-      targetUid,
-      action,
-      { uid: user.uid },
-    )
-    setResponseHeader(event, 'Cache-Control', 'private, no-store')
-    return { membership: result }
-  }
-  catch (error: unknown) {
-    rethrowWorkshopMembershipError(error)
-  }
+  return proxyAppMarket(event, `/v1/workshops/${encodeURIComponent(workshopId)}/members/${encodeURIComponent(targetUid)}`, {
+    method: 'POST',
+    forwardAuth: 'required',
+    body: { decision },
+  })
 })
 
 function isMembershipDecision(value: unknown): value is MembershipDecision {

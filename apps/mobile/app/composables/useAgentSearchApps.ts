@@ -1,5 +1,10 @@
-import type { SearchAppsInput } from '../../server/utils/agent-search-apps'
 import type { AgentAppCard } from '~/types/agent'
+
+export interface SearchAppsInput {
+  query: string
+  category?: string
+  limit?: number
+}
 
 interface SearchAppsResponse {
   code?: number

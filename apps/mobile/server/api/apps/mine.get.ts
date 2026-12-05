@@ -1,7 +1,5 @@
-import { listOwnedApps } from '../../utils/app-submissions'
-import { requireRegisteredCloudbaseUser } from '../../utils/cloudbase-auth'
+import { proxyAppMarket } from '../../utils/app-market-api'
 
-export default defineEventHandler(async (event) => {
-  const user = await requireRegisteredCloudbaseUser(event)
-  return { items: await listOwnedApps(user) }
-})
+export default defineEventHandler(event =>
+  proxyAppMarket(event, '/v1/apps/mine', { forwardAuth: 'required' }),
+)

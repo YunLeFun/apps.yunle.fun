@@ -1,11 +1,5 @@
-import { setResponseHeader } from 'h3'
-import { requireRegisteredCloudbaseUser } from '../../utils/cloudbase-auth'
-import { getOwnedWorkshopManagement } from '../../utils/personal-workshops'
+import { proxyAppMarket } from '../../utils/app-market-api'
 
-export default defineEventHandler(async (event) => {
-  const user = await requireRegisteredCloudbaseUser(event)
-  setResponseHeader(event, 'Cache-Control', 'private, no-store')
-  return {
-    management: await getOwnedWorkshopManagement(user),
-  }
-})
+export default defineEventHandler(event =>
+  proxyAppMarket(event, '/v1/workshops/mine', { forwardAuth: 'required' }),
+)

@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
   owned: false,
   ledgerGet: vi.fn(),
 }))
-vi.mock('../../server/utils/public-apps', () => ({ getPublicAppByKey: state.application }))
+vi.mock('../../server/utils/app-market-api', () => ({ fetchMainApiPublicAppByKey: state.application }))
 vi.mock('../../server/utils/cloudbase-admin', () => ({
   useCloudbaseAdmin: () => ({
     db: { collection: () => ({ where: () => ({ limit: () => ({ get: state.ledgerGet }) }) }) },

@@ -1,22 +1,32 @@
-import type { SearchAppsInput } from '../../utils/agent-search-apps'
+import type { AgentAppCard } from '~/types/agent'
 import { createError, readBody, setResponseHeader } from 'h3'
-import { searchApps } from '../../utils/agent-search-apps'
+import { proxyAppMarket } from '../../utils/app-market-api'
 import { requireRegisteredCloudbaseUser } from '../../utils/cloudbase-auth'
 
 const MAX_QUERY_LENGTH = 120
 const MAX_CATEGORY_LENGTH = 40
+
+interface SearchAppsInput {
+  query: string
+  category?: string
+  limit?: number
+}
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'private, no-store')
   await requireRegisteredCloudbaseUser(event)
 
   const input = normalizeSearchAppsInput(await readBody(event))
-  const apps = await searchApps(input)
+  const response = await proxyAppMarket<{ apps: AgentAppCard[] }>(event, '/v1/apps/search', {
+    method: 'POST',
+    body: input,
+    privateCache: true,
+  })
 
   return {
     code: 0,
     data: {
-      apps,
+      apps: Array.isArray(response?.apps) ? response.apps : [],
     },
   }
 })

@@ -3,10 +3,10 @@ import type { CloudbaseAdminDb } from './cloudbase-admin'
 import type { AppRecord } from '~/types/app'
 import { Buffer } from 'node:buffer'
 import { createError, readRawBody, setResponseHeader } from 'h3'
-import { invokeAccountApi } from './account-api'
+import { invokeAccountApi, resolveMainApiOrigin } from './account-api'
+import { fetchMainApiPublicAppByKey } from './app-market-api'
 import { useCloudbaseAdmin } from './cloudbase-admin'
 import { requireRegisteredCloudbaseUser } from './cloudbase-auth'
-import { getPublicAppByKey } from './public-apps'
 
 interface AccountSnapshot {
   coin: number
@@ -132,8 +132,9 @@ export async function handleApplicationAcquisition(event: H3Event) {
   catch { throw createError({ statusCode: 400 }) }
   const input = readApplicationAcquisitionInput(body)
   const invoke = (fields: Record<string, unknown>) => invokeAccountApi(event, fields, unavailableMessage)
+  const mainApiOrigin = resolveMainApiOrigin(useRuntimeConfig(event) as Record<string, unknown>)
   return resolveApplicationAcquisition(user.uid, input, {
-    application: getPublicAppByKey,
+    application: key => fetchMainApiPublicAppByKey(key, mainApiOrigin),
     account: () => invoke({ action: 'getAccount' }),
     purchased: hasApplicationPurchase,
     deduct: (appId, amount, bizId) => invoke({ action: 'deductCoin', appId, amount, bizId, meta: { scene: 'purchase-app' } }),

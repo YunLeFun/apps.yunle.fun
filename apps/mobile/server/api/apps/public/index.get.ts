@@ -1,13 +1,5 @@
-import { setResponseHeader } from 'h3'
-import {
-  catalogAppViewToRecord,
-  createCloudbaseCatalogResolver,
-} from '../../../domain/catalog/cloudbase'
+import { proxyAppMarket } from '../../../utils/app-market-api'
 
-export default defineEventHandler(async (event) => {
-  const resolver = createCloudbaseCatalogResolver()
-  const view = await resolver.resolveCatalog({ surface: 'public_market' }, null)
-  const items = view.apps.map(catalogAppViewToRecord)
-  setResponseHeader(event, 'Cache-Control', 'no-store')
-  return { items }
-})
+export default defineEventHandler(event =>
+  proxyAppMarket(event, '/v1/apps/public', { privateCache: false }),
+)

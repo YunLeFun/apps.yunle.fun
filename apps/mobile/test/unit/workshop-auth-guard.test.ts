@@ -8,11 +8,13 @@ const ownerMutationRoutes = [
 ]
 
 describe('personal workshop auth guards', () => {
-  it('allows active registered accounts without requiring app-submission verification', () => {
+  it('forwards authenticated account context without requiring CloudBase client verification', () => {
     for (const routeUrl of ownerMutationRoutes) {
       const source = readFileSync(routeUrl, 'utf8')
-      expect(source).toContain('requireRegisteredCloudbaseUser')
+      expect(source).toContain('proxyAppMarket')
+      expect(source).toContain('forwardAuth: \'required\'')
       expect(source).not.toContain('requireVerifiedCloudbaseUser')
+      expect(source).not.toContain('requireRegisteredCloudbaseUser')
     }
   })
 })

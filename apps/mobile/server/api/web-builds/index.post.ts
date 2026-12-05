@@ -51,7 +51,7 @@ export default defineEventHandler(async (event) => {
   if (action === 'submit') {
     if (personalTestSession || testPeerUid)
       throw createError({ statusCode: 403, message: '网页验收会话仅用于生成和分享' })
-    return submitWebBuildToMarket(user, id, revision, shortName)
+    return submitWebBuildToMarket(user, id, revision, shortName, event)
   }
   if (typeof action === 'string' && action.startsWith('room.')) {
     if (personalTestSession)

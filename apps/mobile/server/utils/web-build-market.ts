@@ -1,22 +1,106 @@
+import type { H3Event } from 'h3'
 import type { ServerAuthUser } from './cloudbase-auth'
 import type { AppRecord } from '~/types/app'
-import { createError } from 'h3'
-import { normalizeMarketShortName } from '../domain/app-identifiers'
-import { APPS_COLLECTION, createAppSubmission, submitOwnedAppToPublicMarket, updateAppSubmission } from './app-submissions'
-import { readOwnedApplicationState, requireAppIdentityMigration } from './app-write-version'
-import { useCloudbaseAdmin } from './cloudbase-admin'
+import { createError, getRequestHeader } from 'h3'
+import { resolveMainApiOrigin } from './account-api'
+import { parseBearerToken } from './cloudbase-auth'
 import { webBuildVersionUrl } from './web-build-config'
 import { getWebBuildForSubmission } from './web-build-storage'
 
-export async function submitWebBuildToMarket(user: ServerAuthUser, id: string, revision: unknown, shortName: unknown) {
-  const { db } = useCloudbaseAdmin()
+const RESERVED_SHORT_NAMES = new Set(['admin', 'api', 'apps', 'app', 'new', 'edit', 'login', 'logout', 'signup', 'register', 'settings', 'account', 'support', 'help', 'market', 'workshop', 'public', 'official', 'yunlefun', 'u'])
+const MAIN_API_TIMEOUT_MS = 10_000
+
+function normalizeMarketShortName(value: unknown): string {
+  const name = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  if (!/^[a-z][a-z0-9-]{1,49}$/.test(name) || RESERVED_SHORT_NAMES.has(name)) {
+    throw createError({
+      statusCode: 400,
+      statusMessage: '市场短名须为 2–50 位小写字母、数字或连字符，以字母开头，且不能使用系统保留名称',
+      data: { code: 'MARKET_SHORT_NAME_INVALID' },
+    })
+  }
+  return name
+}
+
+interface OwnedAppResponse {
+  app: AppRecord & {
+    writeVersion?: string
+    yunlefunListing?: { shortName?: string } | null
+  }
+}
+
+async function callMainApi<T>(
+  origin: string,
+  path: string,
+  token: string,
+  options: { method?: 'GET' | 'POST', body?: unknown, ifMatch?: string, allowNotFound?: boolean } = {},
+): Promise<T | null> {
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${token}`,
+    accept: 'application/json',
+  }
+  if (options.ifMatch)
+    headers['if-match'] = options.ifMatch
+  if (options.body !== undefined)
+    headers['content-type'] = 'application/json'
+
+  let response: Response
+  try {
+    response = await fetch(`${origin}${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(MAIN_API_TIMEOUT_MS),
+    })
+  }
+  catch {
+    throw createError({ statusCode: 503, message: '应用目录服务暂不可用' })
+  }
+
+  if (options.allowNotFound && response.status === 404)
+    return null
+
+  const payload = await response.json().catch(() => null) as Record<string, unknown> | null
+  if (!response.ok) {
+    const message = typeof payload?.message === 'string' && payload.message.trim()
+      ? payload.message
+      : '应用投稿失败'
+    throw createError({
+      statusCode: response.status,
+      statusMessage: message,
+      message,
+      ...(payload?.data && typeof payload.data === 'object' ? { data: payload.data } : {}),
+    })
+  }
+
+  return payload as T
+}
+
+export async function submitWebBuildToMarket(
+  user: ServerAuthUser,
+  id: string,
+  revision: unknown,
+  shortName: unknown,
+  event?: H3Event,
+) {
+  const token = event ? parseBearerToken(getRequestHeader(event, 'authorization')) : ''
+  if (!token)
+    throw createError({ statusCode: 401, message: '请先登录' })
+
   const { page, releaseId } = await getWebBuildForSubmission(id, user.uid, revision)
-  await requireAppIdentityMigration(db)
+  const origin = resolveMainApiOrigin(event ? (useRuntimeConfig(event) as Record<string, unknown>) : {})
   const slug = `web-build-${id}`
-  const matches = await db.collection(APPS_COLLECTION).where({ slug, ownerUid: user.uid }).limit(1).get()
-  const existing = matches.data?.[0] as AppRecord | undefined
-  const state = existing ? await readOwnedApplicationState(db, existing._id, user.uid) : null
-  const reservedName = state?.listing?.shortName ?? normalizeMarketShortName(shortName)
+
+  const existingRes = await callMainApi<OwnedAppResponse>(
+    origin,
+    `/v1/apps/mine/${encodeURIComponent(slug)}`,
+    token,
+    { allowNotFound: true },
+  )
+  const existing = existingRes?.app ?? null
+  const reservedName = existing?.yunlefunListing?.shortName ?? normalizeMarketShortName(shortName)
   const websiteUrl = webBuildVersionUrl(id, releaseId)
   const input = {
     name: page.title,
@@ -28,29 +112,41 @@ export async function submitWebBuildToMarket(user: ServerAuthUser, id: string, r
     emoji: '🌐',
     category: '其他',
     audience: 'public',
+    webBuildId: id,
   }
 
-  let app
-  if (!state) {
-    app = (await createAppSubmission(user, input, id)).app
+  let app: OwnedAppResponse['app']
+  if (!existing) {
+    const created = await callMainApi<OwnedAppResponse>(origin, '/v1/apps/submissions', token, {
+      method: 'POST',
+      body: input,
+    })
+    app = created!.app
   }
-  else if (state.app.websiteUrl !== websiteUrl || state.app.publicationStatus !== 'published') {
-    app = (await updateAppSubmission(user, state.app._id, input, `"${state.writeVersion}"`, id)).app
+  else if (existing.websiteUrl !== websiteUrl || existing.publicationStatus !== 'published') {
+    const updated = await callMainApi<OwnedAppResponse>(
+      origin,
+      `/v1/apps/${encodeURIComponent(existing._id)}/submissions`,
+      token,
+      {
+        method: 'POST',
+        ifMatch: existing.writeVersion ? `"${existing.writeVersion}"` : undefined,
+        body: input,
+      },
+    )
+    app = updated!.app
   }
   else {
-    app = { ...state.app, writeVersion: state.writeVersion }
+    app = existing
   }
 
-  await submitOwnedAppToPublicMarket(user, app._id, {
-    ifMatch: `"${app.writeVersion}"`,
-    shortName: reservedName,
-    webBuild: {
-      id,
-      async verify(transaction) {
-        const current = await getWebBuildForSubmission(id, user.uid, revision, transaction)
-        if (current.releaseId !== releaseId)
-          throw createError({ statusCode: 409, statusMessage: '已发布版本发生变化，请刷新后再投稿' })
-      },
+  await callMainApi(origin, `/v1/apps/${encodeURIComponent(app._id)}/public-market`, token, {
+    method: 'POST',
+    ifMatch: app.writeVersion ? `"${app.writeVersion}"` : undefined,
+    body: {
+      shortName: reservedName,
+      webBuildId: id,
+      expectedReleaseId: releaseId,
     },
   })
   return { slug }

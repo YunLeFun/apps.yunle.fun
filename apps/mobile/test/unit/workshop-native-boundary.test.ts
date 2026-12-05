@@ -3,19 +3,15 @@ import { createServer } from 'node:http'
 import { createApp, createRouter, defineEventHandler, toNodeListener } from 'h3'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const fixtures = vi.hoisted(() => ({ resolve: vi.fn() }))
-vi.mock('../../server/domain/catalog/cloudbase', () => ({
-  createCloudbaseCatalogResolver: () => ({ resolveCatalog: fixtures.resolve }),
-  catalogAppViewToRecord: (app: unknown) => app,
-}))
-
-describe('workshop native identity boundary', () => {
+describe('workshop proxy identity boundary', () => {
   const nativeFetch = globalThis.fetch
   let server: ReturnType<typeof createServer>
   let origin: string
+  const upstreamCalls: Array<{ url: string, auth: string | null }> = []
+
   beforeAll(async () => {
     vi.stubGlobal('defineEventHandler', defineEventHandler)
-    vi.stubGlobal('useRuntimeConfig', () => ({ public: { tcbEnvId: 'test-env' } }))
+    vi.stubGlobal('useRuntimeConfig', () => ({ accountApiOrigin: 'https://api.yunle.fun' }))
     const route = (await import('../../server/api/workshops/[id].get')).default
     const middleware = (await import('../../server/middleware/workshop-no-store')).default
     const app = createApp()
@@ -25,62 +21,47 @@ describe('workshop native identity boundary', () => {
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   })
-  beforeEach(async () => {
+
+  beforeEach(() => {
     vi.clearAllMocks()
-    const { clearCloudbaseAuthCache } = await import('../../server/utils/cloudbase-auth')
-    clearCloudbaseAuthCache()
-    fixtures.resolve.mockResolvedValue({ surface: 'workshop', access: 'anonymous', workshop: { _id: 'ABC234' }, apps: [] })
-    vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
-      const token = new Headers(init?.headers).get('authorization')
-      if (token === 'Bearer valid-test')
-        return new Response(JSON.stringify({ sub: 'verified-user', status: 'ACTIVE' }))
-      if (token === 'Bearer anonymous-test')
-        return new Response(JSON.stringify({ sub: 'anonymous-user', status: 'ACTIVE', is_anonymous: true }))
-      if (token === 'Bearer suspended-test')
-        return new Response(JSON.stringify({ sub: 'suspended-user', status: 'SUSPENDED' }))
-      if (token === 'Bearer offline-test')
-        return new Response('{}', { status: 503 })
-      return new Response('{}', { status: 401 })
+    upstreamCalls.length = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const auth = new Headers(init?.headers).get('authorization')
+      upstreamCalls.push({ url: String(url), auth })
+      if (auth === 'Bearer invalid-test')
+        return Response.json({ error: 'unauthorized', message: '请先登录' }, { status: 401 })
+      if (auth === 'Bearer offline-test')
+        throw new Error('upstream unavailable')
+      return Response.json({ surface: 'workshop', access: auth ? 'active' : 'anonymous', workshop: { _id: 'ABC234' }, apps: [] })
     }))
   })
+
   afterAll(async () => {
     vi.unstubAllGlobals()
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
   })
-  it('keeps anonymous lookup public and no-store', async () => {
+
+  it('keeps anonymous lookup public, normalizes ID casing, and sets private no-store', async () => {
     const result = await nativeFetch(`${origin}/api/workshops/abc234`)
     expect(result.status).toBe(200)
     expect(result.headers.get('cache-control')).toBe('private, no-store')
-    expect(fixtures.resolve).toHaveBeenCalledWith({ surface: 'workshop', workshopId: 'ABC234' }, null)
-    expect(fetch).not.toHaveBeenCalled()
+    expect(upstreamCalls).toEqual([{ url: 'https://api.yunle.fun/v1/workshops/ABC234', auth: null }])
   })
-  it('does not silently downgrade expired credentials into a visitor membership', async () => {
-    const result = await nativeFetch(`${origin}/api/workshops/ABC234`, { headers: { Authorization: 'Bearer invalid-test' } })
-    expect(result.status).toBe(401)
-    expect(result.headers.get('cache-control')).toBe('private, no-store')
-    expect(fixtures.resolve).not.toHaveBeenCalled()
+
+  it('propagates 401 on invalid bearer and 503 when upstream offline', async () => {
+    const invalid = await nativeFetch(`${origin}/api/workshops/ABC234`, { headers: { Authorization: 'Bearer invalid-test' } })
+    expect(invalid.status).toBe(401)
+    expect(invalid.headers.get('cache-control')).toBe('private, no-store')
+
+    const offline = await nativeFetch(`${origin}/api/workshops/ABC234`, { headers: { Authorization: 'Bearer offline-test' } })
+    expect(offline.status).toBe(503)
+    expect(offline.headers.get('cache-control')).toBe('private, no-store')
   })
-  it('passes only the verified registered UID to the catalog resolver', async () => {
-    const result = await nativeFetch(`${origin}/api/workshops/ABC234?uid=client-forgery`, { headers: { Authorization: 'Bearer valid-test' } })
-    expect(result.status).toBe(200)
-    expect(fixtures.resolve).toHaveBeenCalledWith({ surface: 'workshop', workshopId: 'ABC234' }, { uid: 'verified-user' })
-  })
-  it.each(['anonymous-test', 'suspended-test'])('denies an ineligible authenticated identity: %s', async (token) => {
-    const result = await nativeFetch(`${origin}/api/workshops/ABC234`, { headers: { Authorization: `Bearer ${token}` } })
-    expect(result.status).toBe(403)
-    expect(result.headers.get('cache-control')).toBe('private, no-store')
-    expect(fixtures.resolve).not.toHaveBeenCalled()
-  })
-  it('keeps identity upstream outages distinct from expired sessions', async () => {
-    const result = await nativeFetch(`${origin}/api/workshops/ABC234`, { headers: { Authorization: 'Bearer offline-test' } })
-    expect(result.status).toBe(503)
-    expect(result.headers.get('cache-control')).toBe('private, no-store')
-    expect(fixtures.resolve).not.toHaveBeenCalled()
-  })
-  it('does not resolve invalid workshop IDs and still disables caching', async () => {
+
+  it('rejects invalid workshop IDs locally before calling upstream', async () => {
     const result = await nativeFetch(`${origin}/api/workshops/AB0123`)
     expect(result.status).toBe(404)
     expect(result.headers.get('cache-control')).toBe('private, no-store')
-    expect(fixtures.resolve).not.toHaveBeenCalled()
+    expect(upstreamCalls).toHaveLength(0)
   })
 })

@@ -1,8 +1,10 @@
 import { readBody } from 'h3'
-import { createAppSubmission } from '../../utils/app-submissions'
-import { requireVerifiedCloudbaseUser } from '../../utils/cloudbase-auth'
+import { proxyAppMarket } from '../../utils/app-market-api'
 
-export default defineEventHandler(async (event) => {
-  const user = await requireVerifiedCloudbaseUser(event)
-  return createAppSubmission(user, await readBody(event))
-})
+export default defineEventHandler(async event =>
+  proxyAppMarket(event, '/v1/apps/submissions', {
+    method: 'POST',
+    forwardAuth: 'required',
+    body: await readBody(event),
+  }),
+)

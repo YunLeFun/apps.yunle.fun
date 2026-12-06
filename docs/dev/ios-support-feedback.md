@@ -155,7 +155,7 @@ JS 字符串限制按 UTF-16 计数，Swift 应使用 `.utf16.count`。大小上
 - 客户端须校验成功 code、编号格式、条数与冻结快照一致、过期时间合理；`uploadId` 在现实现中可能为空，不能作为用户唯一凭据。
 - 服务端保存 `schemaVersion: 1`、`status: new`、ownerUid、范围、大小、日志、client 与创建/更新时间。
 - 集合为 [ADMINONLY](https://github.com/YunLeFun/apps.yunle.fun/blob/ceee732aac6dbaed547fffb6728708fb9afb2a1e/scripts/cloudbase-rules/diagnostic_log_uploads.json)，支持人员经 [管理员接口](./cloudbase-rules.md) 查询；普通用户知道编号也不能读取。没有用户历史/回执找回接口。
-- 仓库已有 [到期清理函数](https://github.com/YunLeFun/apps.yunle.fun/blob/ceee732aac6dbaed547fffb6728708fb9afb2a1e/cloudfunctions/cleanup-diagnostic-logs/index.js) 和上传后的兜底清理；文档记载每小时清理，但本次未核验线上定时器或部署。
+- 上传接口同时负责过期诊断日志的兜底清理（原 CloudBase `cleanup-diagnostic-logs` 定时云函数已随上海 SCF 清零一并退役）。
 
 ## 账号、冻结快照与脱敏
 

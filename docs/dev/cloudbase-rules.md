@@ -110,7 +110,7 @@ Web 目录与详情页默认走 Nitro 的 `/api/apps/public` 只读字段白名�
 
 `app_submissions`、`app_review_events`、`app_submitters` 均为服务端专用集合，浏览器读写全部关闭。完整流程与迁移方式见 [应用提交、审核与发布](../product/app-submission-review.md)。
 
-`diagnostic_log_uploads` 保存用户在「反馈」页主动提交的脱敏 App 日志，权限为 `ADMINONLY`。客户端不能直连该集合，只能经 `/api/diagnostics/logs` 完成登录校验、时间范围/大小限制和服务端二次脱敏；`cleanup-diagnostic-logs` 私有 Event 云函数每小时清理 `expiresAt` 已到期的文档，上传接口也会执行兜底清理。
+`diagnostic_log_uploads` 保存用户在「反馈」页主动提交的脱敏 App 日志，权限为 `ADMINONLY`。客户端不能直连该集合，只能经 `/api/diagnostics/logs` 完成登录校验、时间范围/大小限制和服务端二次脱敏，并在上传接口执行过期文档兜底清理。
 
 诊断管理接口使用独立的 `NUXT_DIAGNOSTIC_ADMIN_UIDS` 服务端白名单（多个 UID 用逗号分隔），不能仅凭传入的 UID 查询：
 

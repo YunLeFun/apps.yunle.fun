@@ -70,7 +70,7 @@ function writeAccountCache(userId: string | undefined, account: AccountSnapshot 
 /**
  * 平台账户 composable（云币余额 + 会员状态 + 流水）。
  *
- * - 对接广州 HTTP 账户 API（api.yunle.fun/account-api、wxpay-order）
+ * - 对接广州 HTTP 账户/账单/支付 REST API（`/v1/account/*`、`/v1/billing/*`、`/v1/payments/*`）
  * - 全局共享：通过 useState 在多个组件间复用同一份账户快照
  * - 与登录态联动：用户变化时自动刷新 / 清空
  * - 本地缓存兜底：快照按用户写入 localStorage，下次启动先展示再后台刷新
@@ -81,7 +81,10 @@ export function useCoin() {
   const auth = useYunleAuthClient()
   const userStore = useUserStore()
 
-  async function callFinance<T>(fnName: 'account-api' | 'wxpay-order', data: Record<string, unknown>): Promise<T> {
+  async function callFinanceRest<T>(
+    path: string,
+    options: { method: 'GET' | 'POST', body?: Record<string, unknown> } = { method: 'GET' },
+  ): Promise<T> {
     const origin = resolveMobileFinanceOrigin()
     const credentials = await auth.getSession()
     const session = credentials?.data?.session as { access_token?: unknown, user?: unknown } | undefined
@@ -91,13 +94,13 @@ export function useCoin() {
     if (!token)
       throw new Error('请先登录')
 
-    const response = await ($fetch.raw as unknown as (url: string, init: Record<string, unknown>) => Promise<{ ok: boolean, _data?: unknown }>)(`${origin}/${fnName}`, {
-      method: 'POST',
+    const response = await ($fetch.raw as unknown as (url: string, init: Record<string, unknown>) => Promise<{ ok: boolean, _data?: unknown }>)(`${origin}${path}`, {
+      method: options.method,
       headers: {
-        'content-type': 'application/json',
-        'authorization': `Bearer ${token}`,
+        authorization: `Bearer ${token}`,
+        ...(options.body !== undefined ? { 'content-type': 'application/json' } : {}),
       },
-      body: data,
+      ...(options.body !== undefined ? { body: options.body } : {}),
       ignoreResponseError: true,
       timeout: 15_000,
       retry: 0,
@@ -126,7 +129,7 @@ export function useCoin() {
     loading.value = true
     error.value = null
     try {
-      account.value = await callFinance<AccountSnapshot>('account-api', { action: 'getAccount' })
+      account.value = await callFinanceRest<AccountSnapshot>('/v1/account/me')
       writeAccountCache(userStore.userInfo?.id, account.value)
       return account.value
     }
@@ -149,7 +152,10 @@ export function useCoin() {
     bizId?: string
     meta?: Record<string, unknown>
   }): Promise<{ balance: number, deduped: boolean }> {
-    const result = await callFinance<{ balance: number, deduped: boolean }>('account-api', { action: 'deductCoin', ...params })
+    const result = await callFinanceRest<{ balance: number, deduped: boolean }>('/v1/billing/coins/deductions', {
+      method: 'POST',
+      body: params,
+    })
     if (account.value) {
       account.value = { ...account.value, coin: result.balance }
       writeAccountCache(userStore.userInfo?.id, account.value)
@@ -164,7 +170,10 @@ export function useCoin() {
     if (!userStore.isLoggedIn)
       return { reconciled: 0, paid: 0 }
     try {
-      return await callFinance<{ reconciled: number, paid: number }>('wxpay-order', { action: 'reconcileOrders' })
+      return await callFinanceRest<{ reconciled: number, paid: number }>('/v1/payments/wechat/orders/reconcile', {
+        method: 'POST',
+        body: {},
+      })
     }
     catch (err) {
       consola.warn('[useCoin] reconcile failed:', err)
@@ -179,11 +188,9 @@ export function useCoin() {
   }> {
     if (!userStore.isLoggedIn)
       return { items: [], nextSkip: null }
-    return await callFinance<{ items: CoinTransaction[], nextSkip: number | null }>('account-api', {
-      action: 'listTransactions',
-      skip: params.skip ?? 0,
-      limit: params.limit ?? 20,
-    })
+    const skip = params.skip ?? 0
+    const limit = params.limit ?? 20
+    return await callFinanceRest<{ items: CoinTransaction[], nextSkip: number | null }>(`/v1/billing/transactions?skip=${skip}&limit=${limit}`)
   }
 
   // 用户变化时自动刷新

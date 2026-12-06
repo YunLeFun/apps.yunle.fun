@@ -259,12 +259,8 @@ describe('web build membership at the HTTP routes', () => {
           return new Response(null, { status: 401 })
         case `${gateway()}/auth/v1/user/me`:
           return Response.json(peer ? { sub: peer.uid, name: peer.uid, phone_verified: peer.verified, status: 'ACTIVE' } : profile)
-        case `${gateway()}/v1/functions/account-api`:
-        case 'https://api.yunle.fun/account-api': {
-          const expectedUrl = environmentId === 'yunlefun-8g7ybcxc7345c490'
-            ? 'https://api.yunle.fun/account-api'
-            : `${gateway()}/v1/functions/account-api`
-          expect(String(url)).toBe(expectedUrl)
+        case `${gateway()}/v1/functions/account-api`: {
+          expect(environmentId).not.toBe('yunlefun-8g7ybcxc7345c490')
           expect(auth === fixtureBearer || peer !== undefined).toBe(true)
           expect(options.redirect).toBe('error')
           const body = JSON.parse(String(options.body))
@@ -273,20 +269,37 @@ describe('web build membership at the HTTP routes', () => {
           expect(body).toEqual({ action: 'getAccount' })
           return peer && !peer.active ? Response.json({ membership: { isActive: false, expireAt: null } }) : account()
         }
-        case `${runtimeOrigin}/v1/ai/chat`: {
+        case 'https://api.yunle.fun/v1/account/me': {
+          expect(environmentId).toBe('yunlefun-8g7ybcxc7345c490')
           expect(auth === fixtureBearer || peer !== undefined).toBe(true)
-          expect(options.headers).toMatchObject({ 'X-Application-Id': 'web-build', 'Origin': 'https://apps.yunle.fun' })
+          expect(options.method).toBe('GET')
           expect(options.redirect).toBe('error')
-          const requestId = (options.headers as Record<string, string>)['Idempotency-Key']!
-          const { applicationId, messages, attestation } = JSON.parse(String(options.body))
-          expect(applicationId).toBe('web-build')
-          expect(messages).toMatchObject([{ role: 'system' }, { role: 'user' }])
-          const digest = createHash('sha256').update(JSON.stringify(messages)).digest('hex')
-          expect(attestation.signature).toBe(createHmac('sha256', signingSecret)
-            .update(['v1', applicationId, requestId, String(attestation.timestamp), digest].join('\n')).digest('hex'))
-          return model()
+          return peer && !peer.active ? Response.json({ membership: { isActive: false, expireAt: null } }) : account()
         }
-        default: return upload(String(url), options)
+        default: {
+          const parsedUrl = new URL(String(url))
+          if (parsedUrl.origin === 'https://api.yunle.fun' && parsedUrl.pathname.startsWith('/v1/social/room-invites/peers/')) {
+            expect(environmentId).toBe('yunlefun-8g7ybcxc7345c490')
+            expect(options.method).toBe('GET')
+            expect(options.redirect).toBe('error')
+            const targetId = decodeURIComponent(parsedUrl.pathname.slice('/v1/social/room-invites/peers/'.length))
+            return Response.json(await checkInvitePeer(auth, targetId))
+          }
+          if (String(url) === `${runtimeOrigin}/v1/ai/chat`) {
+            expect(auth === fixtureBearer || peer !== undefined).toBe(true)
+            expect(options.headers).toMatchObject({ 'X-Application-Id': 'web-build', 'Origin': 'https://apps.yunle.fun' })
+            expect(options.redirect).toBe('error')
+            const requestId = (options.headers as Record<string, string>)['Idempotency-Key']!
+            const { applicationId, messages, attestation } = JSON.parse(String(options.body))
+            expect(applicationId).toBe('web-build')
+            expect(messages).toMatchObject([{ role: 'system' }, { role: 'user' }])
+            const digest = createHash('sha256').update(JSON.stringify(messages)).digest('hex')
+            expect(attestation.signature).toBe(createHmac('sha256', signingSecret)
+              .update(['v1', applicationId, requestId, String(attestation.timestamp), digest].join('\n')).digest('hex'))
+            return model()
+          }
+          return upload(String(url), options)
+        }
       }
     }))
   })
@@ -337,7 +350,7 @@ describe('web build membership at the HTTP routes', () => {
     const seen: string[] = []
     let offline = false
     vi.stubGlobal('fetch', async (url: string | URL, options: RequestInit) => {
-      if (String(url) !== 'https://invite.test/internal/web-build/invitations')
+      if (String(url) !== 'https://invite.test/v1/service/web-build/invitations')
         return outside(url, options)
       expect(new Headers(options.headers).get('authorization')).toBe(`Bearer ${token}`)
       expect(options.redirect).toBe('error')

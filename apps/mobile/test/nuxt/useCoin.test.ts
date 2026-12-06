@@ -142,11 +142,11 @@ describe('useCoin 账户快照本地缓存与广州 HTTP', () => {
       expect(balance.value).toBe(450)
       await expect(reconcileOrders()).resolves.toEqual({ reconciled: 1, paid: 1 })
       await expect(listTransactions()).resolves.toEqual({ items: [], nextSkip: null })
-      expect(rawFetch.mock.calls.map(([url, init]) => [url, init.headers.authorization, init.body.action])).toEqual([
-        ['https://api.yunle.fun/account-api', 'Bearer mobile-jwt', 'getAccount'],
-        ['https://api.yunle.fun/account-api', 'Bearer mobile-jwt', 'deductCoin'],
-        ['https://api.yunle.fun/wxpay-order', 'Bearer mobile-jwt', 'reconcileOrders'],
-        ['https://api.yunle.fun/account-api', 'Bearer mobile-jwt', 'listTransactions'],
+      expect(rawFetch.mock.calls.map(([url, init]) => [url, init.method, init.headers.authorization, init.body?.appId ?? init.body])).toEqual([
+        ['https://api.yunle.fun/v1/account/me', 'GET', 'Bearer mobile-jwt', undefined],
+        ['https://api.yunle.fun/v1/billing/coins/deductions', 'POST', 'Bearer mobile-jwt', 'demo'],
+        ['https://api.yunle.fun/v1/payments/wechat/orders/reconcile', 'POST', 'Bearer mobile-jwt', {}],
+        ['https://api.yunle.fun/v1/billing/transactions?skip=0&limit=20', 'GET', 'Bearer mobile-jwt', undefined],
       ])
     }
     finally {

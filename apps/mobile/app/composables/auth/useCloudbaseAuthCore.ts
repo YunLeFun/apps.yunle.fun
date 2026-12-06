@@ -204,15 +204,10 @@ function createCloudbaseAuthCore() {
     return result === 'ok'
   }
 
-  async function fetchBestEffortProfile(userId: string, accessToken: string): Promise<AccountProfilePayload | null> {
+  async function fetchBestEffortProfile(userId: string): Promise<AccountProfilePayload | null> {
     try {
-      const response = await fetch(`${financeOrigin}/account-api`, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'authorization': `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({ action: 'getProfile', userId }),
+      const response = await fetch(`${financeOrigin}/v1/account/profiles?userId=${encodeURIComponent(userId)}`, {
+        method: 'GET',
         signal: AbortSignal.timeout(4000),
       })
       if (!response.ok)
@@ -281,7 +276,7 @@ function createCloudbaseAuthCore() {
         updatedAt: '',
       }
 
-      const profile = await fetchBestEffortProfile(info.sub, accessToken)
+      const profile = await fetchBestEffortProfile(info.sub)
       if (profile) {
         if (typeof profile.login === 'string' && profile.login)
           mappedUser.login = profile.login
@@ -373,16 +368,13 @@ function createCloudbaseAuthCore() {
       if (params.avatar_url !== undefined)
         profile.avatar = params.avatar_url
 
-      const response = await fetch(`${financeOrigin}/account-api`, {
-        method: 'POST',
+      const response = await fetch(`${financeOrigin}/v1/account/profiles/me`, {
+        method: 'PATCH',
         headers: {
           'content-type': 'application/json',
           'authorization': `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          action: 'upsertMyProfile',
-          profile,
-        }),
+        body: JSON.stringify(profile),
       })
       if (!response.ok) {
         const payload = await response.json().catch(() => null) as { error?: string, message?: string } | null

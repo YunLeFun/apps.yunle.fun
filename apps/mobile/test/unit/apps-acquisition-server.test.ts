@@ -166,7 +166,7 @@ describe('apps acquisition trusted BFF handler', () => {
     expect(mocks.callFunction).toHaveBeenCalledOnce()
   })
 
-  it('posts directly to Guangzhou /account-api when tcbEnvId is prod or accountApiOrigin is configured', async () => {
+  it('posts directly to Guangzhou /v1/service/acquisitions/apps when tcbEnvId is prod or accountApiOrigin is configured', async () => {
     vi.stubGlobal('useRuntimeConfig', () => ({
       appsAcquisitionInternalToken: serviceToken,
       accountApiOrigin: 'https://api.yunle.fun/',
@@ -190,11 +190,12 @@ describe('apps acquisition trusted BFF handler', () => {
     expect(request.node.res.statusCode).toBe(409)
     expect(mocks.callFunction).not.toHaveBeenCalled()
     expect(vi.mocked(fetch).mock.calls[1]).toEqual([
-      'https://api.yunle.fun/account-api',
+      'https://api.yunle.fun/v1/service/acquisitions/apps',
       expect.objectContaining({
         method: 'POST',
         redirect: 'error',
-        body: JSON.stringify({ action: 'recordAppsUserAcquisition', serviceToken: PRIVATE_TOKEN, userId: 'verified-uid', context: acquisition, authMethod: 'phone_otp' }),
+        headers: expect.objectContaining({ Authorization: `Bearer ${PRIVATE_TOKEN}` }),
+        body: JSON.stringify({ userId: 'verified-uid', context: acquisition, authMethod: 'phone_otp' }),
       }),
     ])
   })

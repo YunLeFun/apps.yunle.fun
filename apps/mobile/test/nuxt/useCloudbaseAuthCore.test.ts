@@ -98,12 +98,17 @@ describe('updateUserInfo 联系方式写入守卫与 account-api 资料更新', 
     const core = useCloudbaseAuthCore()
     await expect(core.updateUserInfo({ nickname: 'New Nick', description: 'bio' })).resolves.toBe(true)
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.yunle.fun/account-api')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.yunle.fun/v1/account/profiles/me')
     const init = fetchMock.mock.calls[0]?.[1] as RequestInit
+    expect(init.method).toBe('PATCH')
     expect(JSON.parse(String(init.body))).toEqual({
-      action: 'upsertMyProfile',
-      profile: { nickname: 'New Nick', description: 'bio' },
+      nickname: 'New Nick',
+      description: 'bio',
     })
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('https://api.yunle.fun/v1/account/profiles?userId=uid-1')
+    const profileInit = fetchMock.mock.calls[2]?.[1] as RequestInit
+    expect(profileInit.method).toBe('GET')
+    expect(profileInit.headers).toBeUndefined()
     expect(core.user.value?.nickname).toBe('New Nick')
     expect(core.user.value?.description).toBe('bio')
   })

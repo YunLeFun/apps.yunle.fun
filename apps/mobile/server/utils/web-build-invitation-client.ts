@@ -19,7 +19,7 @@ export function webBuildInvitationClient<T>() {
   return async (operation: Operation, args: Arguments): Promise<Result<T>> => {
     let result: Result<T>
     try {
-      const response = await fetch(new URL('/internal/web-build/invitations', url), {
+      const response = await fetch(new URL('/v1/service/web-build/invitations', url), {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ operation, ...args }),

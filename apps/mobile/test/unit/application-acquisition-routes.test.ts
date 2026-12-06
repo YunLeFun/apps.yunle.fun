@@ -53,9 +53,9 @@ describe('application acquisition authenticated route', () => {
         return new Response(null, { status: 401 })
       if (String(url).endsWith('/auth/v1/user/me'))
         return Response.json({ sub: 'verified-user', status })
-      const body = JSON.parse(String(init.body))
+      const body = init.body ? JSON.parse(String(init.body)) : {}
       calls.push({ url: String(url), body, headers: init.headers as Record<string, string>, redirect: String(init.redirect) })
-      if (body.action === 'getAccount')
+      if (String(url).endsWith('/v1/account/me') || body.action === 'getAccount')
         return Response.json({ coin: 100, membership: { isActive: false, expireAt: null } })
       state.owned = true
       return Response.json({ balance: 90, deduped: false })
@@ -117,6 +117,6 @@ describe('application acquisition authenticated route', () => {
     }))
     const response = await post({ action: 'check', appId: 'paid-app' })
     expect(response.status).toBe(200)
-    expect(calls[0]?.url).toBe('https://api.yunle.fun/account-api')
+    expect(calls[0]?.url).toBe('https://api.yunle.fun/v1/account/me')
   })
 })

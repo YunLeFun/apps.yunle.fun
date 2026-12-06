@@ -78,13 +78,17 @@ async function recordForAuthenticatedUser(event: H3Event, signal: AbortSignal): 
     return { ok: false, code: 'acquisition_unavailable', statusCode: 503, retryable: true }
 
   if (target?.mode === 'guangzhou') {
-    const response = await fetch(target.url, {
+    const response = await fetch(`${target.origin}/v1/service/acquisitions/apps`, {
       method: 'POST',
       redirect: 'error',
       cache: 'no-store',
       signal,
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify(payload),
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${serviceToken}`,
+      },
+      body: JSON.stringify({ userId: user.uid, context, authMethod }),
     })
     const parsed = await response.json().catch(() => null)
     return readAppsAcquisitionResult(parsed) || { ok: false, code: 'acquisition_invalid_response', statusCode: 503, retryable: false }

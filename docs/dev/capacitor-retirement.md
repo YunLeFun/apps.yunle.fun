@@ -59,3 +59,10 @@ Web 类型检查、生产构建、Android 同步与 Debug 整包构建、iOS / m
 随后按仓库既有 CI 的 collect / verify 流程复验，72 项专项与独立回收测试通过；核对 32 项归属记录，剩余存储为空、目录已删除，验证进程与创建进程不同。
 没有更改原生测试断言或增加跳过来隐藏首轮失败。
 未分发旧壳无需作为产品升级来源继续维护；这不代表原生客户端整体的支付 Sandbox、硬件、性能或辅助功能矩阵已经完成。
+
+## 2026-12-07：Web 公共展示入口收口至 `www.yunle.fun`
+
+- `apps/mobile/server/routes/app/[slug].get.ts`：将浏览器侧公开应用详情 `/app/:slug` 永久重定向（`301`）至 `https://www.yunle.fun/apps/:slug`（同时 `www.yunle.fun` 已补齐 `/app/:slug` → `/apps/:slug` 兜底与多端下载/定制落地能力）。已安装原生客户端的设备仍通过 Universal Links / App Links 直接拉起应用，不受服务端重定向影响。
+- `apps/mobile/server/routes/developer/[login].get.ts`：将公开开发者主页 `/developer/:login` 永久重定向（`301`）至 `https://www.yunle.fun/u/:login`。
+- `apps/mobile/server/assets/app-landing.html`：将首屏、底部及页脚的网页版主入口切换至 `https://www.yunle.fun/explore` 与 `https://www.yunle.fun/apps`，下载入口继续指向 `https://www.yunle.fun/download`。
+- **继续保留的原生依赖边界**：`/api/**`、`/.well-known/**`（AASA / `assetlinks.json`）、`/auth/wechat/**`、`/w/**`、`/cards/**`、`/boards/**` 均保持原样服务，待原生 iOS / Android / macOS / Electron 客户端完成 API 域名迁移后再进入 `apps/mobile` 整包下线。

@@ -24,7 +24,7 @@ describe('static App landing', () => {
     const html = await response.text()
     expect(getItem).toHaveBeenCalledWith('app-landing.html')
     expect(html).toBe(asset)
-    expect(html).toContain('href="/tabs/home"')
+    expect(html).toContain('href="https://www.yunle.fun/explore"')
     expect(html).toContain('href="https://www.yunle.fun/download"')
     expect(html).toContain('<script defer src="/landing/app.js"></script>')
     expect(html).toContain('name="apple-itunes-app"')

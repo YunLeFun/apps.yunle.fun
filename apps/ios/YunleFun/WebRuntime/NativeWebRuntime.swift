@@ -64,7 +64,7 @@ final class NativeWebRuntime: ObservableObject {
     private struct Session {
         let id = UUID()
         let browser: WebViewController
-        let presentation: UINavigationController
+        let presentation: NativeWebNavigationController
         var profile: WebProfileRepository.Selection?
     }
     private var sessions: [String: Session] = [:]
@@ -661,6 +661,7 @@ final class NativeWebRuntime: ObservableObject {
                 for session in sessions.values where session.presentation.presentingViewController != nil {
                     if let page = authorizationPages[session.browser.appInfo?.id ?? ""] { authorizationBroker?.cancel(page: page) }
                     session.browser.cancelPendingAuthorizations()
+                    session.presentation.prepareDismissTransition()
                 }
                 // Dismiss from the owner of the entire hierarchy, including first-party sheets.
                 presenter.dismiss(animated: true) { [weak self] in self?.finishPresentation(transition) }
@@ -883,6 +884,7 @@ final class NativeWebRuntime: ObservableObject {
         if verifyingScopedApplicationID == app.id { invalidateOpenRequest() }
         if pendingOpen?.application.id == app.id { pendingOpen = nil }
         guard let session = sessions[app.id] else { return }
+        session.presentation.prepareDismissTransition()
         session.presentation.presentingViewController?.dismiss(animated: true)
         removeSession(app)
     }
@@ -897,6 +899,7 @@ final class NativeWebRuntime: ObservableObject {
                self?.revealHostForNavigation(navigate)
            }) { return }
         session.browser.onMinimize?()
+        session.presentation.prepareDismissTransition()
         root.dismiss(animated: true, completion: navigate)
     }
 
@@ -1001,6 +1004,7 @@ final class NativeWebRuntime: ObservableObject {
     }
 
     private func markRecent(_ app: CloudApplication) {
+        if applications.first == app { return }
         applications.removeAll { $0.id == app.id }
         applications.insert(app, at: 0)
     }
@@ -1053,11 +1057,322 @@ private extension WebGameInteractionSettings {
     }
 }
 
-private final class NativeWebNavigationController: UINavigationController {
+struct LandscapeDismissSnapshot {
+    let view: UIView
+    let size: CGSize
+    let orientation: UIInterfaceOrientation
+}
+
+@MainActor
+final class LandscapeDismissAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+    private let prepared: LandscapeDismissSnapshot?
+
+    init(prepared: LandscapeDismissSnapshot?) {
+        self.prepared = prepared
+        super.init()
+    }
+
+    static func rotationAngle(from initial: UIInterfaceOrientation, to final: UIInterfaceOrientation) -> CGFloat {
+        func angle(for orientation: UIInterfaceOrientation) -> CGFloat {
+            switch orientation {
+            case .landscapeRight: return .pi / 2
+            case .portraitUpsideDown: return .pi
+            case .landscapeLeft: return -.pi / 2
+            default: return 0
+            }
+        }
+        var delta = angle(for: initial) - angle(for: final)
+        while delta > .pi { delta -= 2 * .pi }
+        while delta <= -.pi { delta += 2 * .pi }
+        return delta
+    }
+
+    static func resolvedFinalOrientation(
+        containerBounds: CGRect,
+        sceneOrientation: UIInterfaceOrientation?,
+        initialOrientation: UIInterfaceOrientation
+    ) -> UIInterfaceOrientation {
+        let isBoundsLandscape = containerBounds.width > containerBounds.height
+        if let sceneOrientation, sceneOrientation != .unknown,
+           sceneOrientation.isLandscape == isBoundsLandscape || containerBounds.width == containerBounds.height {
+            return sceneOrientation
+        }
+        if containerBounds.height > containerBounds.width {
+            return .portrait
+        }
+        return initialOrientation
+    }
+
+    static func targetTransform(
+        initialTransform: CGAffineTransform,
+        rotation: CGFloat,
+        initialSize: CGSize
+    ) -> CGAffineTransform {
+        let verticalTravel: CGFloat = rotation == 0
+            ? min(max(initialSize.height * 0.12, 36), 56)
+            : min(max(initialSize.height * 0.06, 20), 28)
+        return CGAffineTransform(scaleX: 0.90, y: 0.90)
+            .concatenating(initialTransform)
+            .concatenating(CGAffineTransform(translationX: 0, y: verticalTravel))
+    }
+
+    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
+        guard UIView.areAnimationsEnabled, transitionContext?.isAnimated != false else { return 0 }
+        return UIAccessibility.isReduceMotionEnabled ? 0.20 : 0.28
+    }
+
+    func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
+        let containerView = transitionContext.containerView
+        let fromView = transitionContext.view(forKey: .from) ?? transitionContext.viewController(forKey: .from)?.view
+        let toVC = transitionContext.viewController(forKey: .to)
+        let toView = transitionContext.view(forKey: .to) ?? toVC?.view
+
+        if let toView {
+            if let toVC {
+                let finalFrame = transitionContext.finalFrame(for: toVC)
+                toView.frame = finalFrame.isEmpty ? containerView.bounds : finalFrame
+            } else {
+                toView.frame = containerView.bounds
+            }
+            if toView.superview !== containerView {
+                containerView.insertSubview(toView, at: 0)
+            } else {
+                containerView.sendSubviewToBack(toView)
+            }
+            toView.layoutIfNeeded()
+        }
+
+        guard transitionContext.isAnimated, UIView.areAnimationsEnabled else {
+            transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
+            return
+        }
+
+        let duration = transitionDuration(using: transitionContext)
+        let snapshotView: UIView?
+        let initialSize: CGSize
+        let initialOrientation: UIInterfaceOrientation
+
+        if let prepared {
+            snapshotView = prepared.view
+            initialSize = prepared.size
+            initialOrientation = prepared.orientation
+        } else if let fromView,
+                  fromView.bounds.width > 0,
+                  fromView.bounds.height > 0,
+                  let fallbackSnapshot = fromView.snapshotView(afterScreenUpdates: false) {
+            snapshotView = fallbackSnapshot
+            initialSize = fromView.bounds.size
+            let sceneOrientation = containerView.window?.windowScene?.interfaceOrientation
+            let isFromLandscape = fromView.bounds.width > fromView.bounds.height
+            if let sceneOrientation, sceneOrientation != .unknown,
+               sceneOrientation.isLandscape == isFromLandscape || fromView.bounds.width == fromView.bounds.height {
+                initialOrientation = sceneOrientation
+            } else {
+                initialOrientation = isFromLandscape ? .landscapeRight : .portrait
+            }
+        } else {
+            snapshotView = nil
+            initialSize = fromView?.bounds.size ?? containerView.bounds.size
+            initialOrientation = .portrait
+        }
+
+        guard let snapshotView, initialSize.width > 0, initialSize.height > 0 else {
+            let fromWasHidden = fromView?.isHidden ?? false
+            let fromOriginalAlpha = fromView?.alpha ?? 1
+            UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                fromView?.alpha = 0
+            } completion: { _ in
+                fromView?.isHidden = fromWasHidden
+                fromView?.alpha = fromOriginalAlpha
+                transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
+            }
+            return
+        }
+
+        let scrim = UIView(frame: containerView.bounds)
+        scrim.backgroundColor = .black
+        scrim.alpha = 0.20
+        scrim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        containerView.addSubview(scrim)
+
+        let card = UIView(frame: CGRect(origin: .zero, size: initialSize))
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.backgroundColor = fromView?.backgroundColor ?? .systemBackground
+        card.clipsToBounds = true
+        card.layer.cornerCurve = .continuous
+        card.layer.cornerRadius = 0
+
+        snapshotView.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(snapshotView)
+        containerView.addSubview(card)
+
+        NSLayoutConstraint.activate([
+            snapshotView.topAnchor.constraint(equalTo: card.topAnchor),
+            snapshotView.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+            snapshotView.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            snapshotView.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+
+            card.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
+            card.centerYAnchor.constraint(equalTo: containerView.centerYAnchor),
+            card.widthAnchor.constraint(equalToConstant: initialSize.width),
+            card.heightAnchor.constraint(equalToConstant: initialSize.height),
+        ])
+        containerView.layoutIfNeeded()
+
+        let finalOrientation = Self.resolvedFinalOrientation(
+            containerBounds: containerView.bounds,
+            sceneOrientation: containerView.window?.windowScene?.interfaceOrientation,
+            initialOrientation: initialOrientation
+        )
+        let rotation = Self.rotationAngle(from: initialOrientation, to: finalOrientation)
+        let initialTransform = CGAffineTransform(rotationAngle: rotation)
+        card.transform = initialTransform
+
+        let fromWasHidden = fromView?.isHidden ?? false
+        fromView?.isHidden = true
+
+        var completed = false
+        let finish: () -> Void = {
+            guard !completed else { return }
+            completed = true
+            card.removeFromSuperview()
+            scrim.removeFromSuperview()
+            fromView?.isHidden = fromWasHidden
+            fromView?.alpha = 1
+            fromView?.transform = .identity
+            transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
+        }
+
+        if UIAccessibility.isReduceMotionEnabled {
+            let animator = UIViewPropertyAnimator(duration: duration, curve: .easeOut) {
+                card.alpha = 0
+                scrim.alpha = 0
+            }
+            animator.addCompletion { _ in finish() }
+            animator.startAnimation()
+        } else {
+            let animator = UIViewPropertyAnimator(
+                duration: duration,
+                controlPoint1: CGPoint(x: 0.22, y: 1.0),
+                controlPoint2: CGPoint(x: 0.36, y: 1.0)
+            )
+            animator.addAnimations {
+                card.transform = Self.targetTransform(
+                    initialTransform: initialTransform,
+                    rotation: rotation,
+                    initialSize: initialSize
+                )
+                card.layer.cornerRadius = 36
+                scrim.alpha = 0
+            }
+            animator.addCompletion { _ in finish() }
+            animator.startAnimation()
+            UIView.animate(
+                withDuration: 0.22,
+                delay: 0.03,
+                options: [.curveEaseOut, .allowUserInteraction]
+            ) {
+                card.alpha = 0
+            }
+        }
+    }
+}
+
+final class NativeWebNavigationController: UINavigationController, UIViewControllerTransitioningDelegate, WebDismissTransitionPreparable {
+    private var pendingDismissSnapshot: LandscapeDismissSnapshot?
+
+    override init(rootViewController: UIViewController) {
+        super.init(rootViewController: rootViewController)
+        transitioningDelegate = self
+    }
+
+    override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
+        super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
+        transitioningDelegate = self
+    }
+
+    override init(navigationBarClass: AnyClass?, toolbarClass: AnyClass?) {
+        super.init(navigationBarClass: navigationBarClass, toolbarClass: toolbarClass)
+        transitioningDelegate = self
+    }
+
+    required init?(coder aDecoder: NSCoder) {
+        super.init(coder: aDecoder)
+        transitioningDelegate = self
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        transitioningDelegate = self
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        pendingDismissSnapshot = nil
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        pendingDismissSnapshot = nil
+    }
+
     override var childForStatusBarStyle: UIViewController? { topViewController }
     override var childForStatusBarHidden: UIViewController? { topViewController }
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { topViewController?.supportedInterfaceOrientations ?? super.supportedInterfaceOrientations }
     override var preferredInterfaceOrientationForPresentation: UIInterfaceOrientation { topViewController?.preferredInterfaceOrientationForPresentation ?? super.preferredInterfaceOrientationForPresentation }
+
+    private func shouldUseLandscapeDismissTransition(currentOrientation: UIInterfaceOrientation?) -> Bool {
+        if (topViewController as? WebViewController)?.preferredGameOrientation == "landscape" {
+            return true
+        }
+        return currentOrientation?.isLandscape == true
+    }
+
+    func prepareDismissTransition() {
+        let hasNestedPresentation = presentedViewController != nil || topViewController?.presentedViewController != nil
+        guard UIView.areAnimationsEnabled,
+              !hasNestedPresentation,
+              isViewLoaded,
+              let window = view.window,
+              let orientation = window.windowScene?.interfaceOrientation,
+              orientation != .unknown,
+              shouldUseLandscapeDismissTransition(currentOrientation: orientation),
+              view.bounds.width > 0,
+              view.bounds.height > 0,
+              let snapshot = view.snapshotView(afterScreenUpdates: false) else {
+            pendingDismissSnapshot = nil
+            return
+        }
+        pendingDismissSnapshot = LandscapeDismissSnapshot(
+            view: snapshot,
+            size: view.bounds.size,
+            orientation: orientation
+        )
+    }
+
+    func animationController(
+        forPresented presented: UIViewController,
+        presenting: UIViewController,
+        source: UIViewController
+    ) -> UIViewControllerAnimatedTransitioning? {
+        nil
+    }
+
+    func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        let prepared = pendingDismissSnapshot
+        pendingDismissSnapshot = nil
+        let hasNestedPresentation = presentedViewController != nil || topViewController?.presentedViewController != nil
+        guard dismissed === self,
+              UIView.areAnimationsEnabled,
+              !hasNestedPresentation else {
+            return nil
+        }
+        let currentOrientation = viewIfLoaded?.window?.windowScene?.interfaceOrientation
+        guard prepared != nil || shouldUseLandscapeDismissTransition(currentOrientation: currentOrientation) else {
+            return nil
+        }
+        return LandscapeDismissAnimator(prepared: prepared)
+    }
 }
 
 struct RuntimePresentationAnchor: UIViewControllerRepresentable {

@@ -420,6 +420,231 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertNil(find("web.launch-loading", in: browser.view))
     }
 
+    func testLandscapeDismissAnimatorRotationAnglesAndResolvedOrientation() {
+        XCTAssertEqual(LandscapeDismissAnimator.rotationAngle(from: .landscapeRight, to: .portrait), .pi / 2, accuracy: 0.0001)
+        XCTAssertEqual(LandscapeDismissAnimator.rotationAngle(from: .landscapeLeft, to: .portrait), -.pi / 2, accuracy: 0.0001)
+        XCTAssertEqual(LandscapeDismissAnimator.rotationAngle(from: .landscapeRight, to: .landscapeRight), 0, accuracy: 0.0001)
+        XCTAssertEqual(LandscapeDismissAnimator.rotationAngle(from: .landscapeLeft, to: .landscapeLeft), 0, accuracy: 0.0001)
+        XCTAssertEqual(LandscapeDismissAnimator.rotationAngle(from: .landscapeRight, to: .landscapeLeft), .pi, accuracy: 0.0001)
+        XCTAssertEqual(LandscapeDismissAnimator.rotationAngle(from: .portrait, to: .portrait), 0, accuracy: 0.0001)
+
+        let portraitBounds = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let landscapeBounds = CGRect(x: 0, y: 0, width: 852, height: 393)
+        XCTAssertEqual(
+            LandscapeDismissAnimator.resolvedFinalOrientation(
+                containerBounds: portraitBounds,
+                sceneOrientation: .landscapeRight,
+                initialOrientation: .landscapeRight
+            ),
+            .portrait
+        )
+        XCTAssertEqual(
+            LandscapeDismissAnimator.resolvedFinalOrientation(
+                containerBounds: portraitBounds,
+                sceneOrientation: .portrait,
+                initialOrientation: .landscapeRight
+            ),
+            .portrait
+        )
+        XCTAssertEqual(
+            LandscapeDismissAnimator.resolvedFinalOrientation(
+                containerBounds: landscapeBounds,
+                sceneOrientation: .landscapeLeft,
+                initialOrientation: .landscapeLeft
+            ),
+            .landscapeLeft
+        )
+        XCTAssertEqual(
+            LandscapeDismissAnimator.resolvedFinalOrientation(
+                containerBounds: landscapeBounds,
+                sceneOrientation: .portrait,
+                initialOrientation: .landscapeRight
+            ),
+            .landscapeRight
+        )
+
+        let landscapeSize = CGSize(width: 852, height: 393)
+        let crossTarget = LandscapeDismissAnimator.targetTransform(
+            initialTransform: CGAffineTransform(rotationAngle: .pi / 2),
+            rotation: .pi / 2,
+            initialSize: landscapeSize
+        )
+        XCTAssertEqual(crossTarget.tx, 0, accuracy: 0.0001)
+        XCTAssertEqual(crossTarget.ty, 23.58, accuracy: 0.01)
+        let crossCenter = CGPoint.zero.applying(crossTarget)
+        XCTAssertEqual(crossCenter.x, 0, accuracy: 0.0001)
+        XCTAssertEqual(crossCenter.y, crossTarget.ty, accuracy: 0.0001)
+
+        let sameTarget = LandscapeDismissAnimator.targetTransform(
+            initialTransform: .identity,
+            rotation: 0,
+            initialSize: landscapeSize
+        )
+        XCTAssertEqual(sameTarget.tx, 0, accuracy: 0.0001)
+        XCTAssertEqual(sameTarget.ty, 47.16, accuracy: 0.01)
+    }
+
+    func testNativeMinimizeDismissesImmediatelyWithoutSnapshotDelayAndGuardsReentry() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        let browser = WebViewController()
+        browser.usesSystemNavigationBar = true
+        browser.customTitle = "测试收起"
+        let navigation = NativeWebNavigationController(rootViewController: browser)
+        navigation.modalPresentationStyle = .fullScreen
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        let animationsWereEnabled = UIView.areAnimationsEnabled
+        defer {
+            browser.cancelPendingAuthorizations()
+            root.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKey()
+            UIView.setAnimationsEnabled(animationsWereEnabled)
+        }
+        UIView.setAnimationsEnabled(false)
+        let presented = XCTestExpectation(description: "navigation presented")
+        root.present(navigation, animated: false) { presented.fulfill() }
+        await fulfillment(of: [presented], timeout: 5)
+
+        var minimizeCount = 0
+        browser.onMinimize = { minimizeCount += 1 }
+        let start = ProcessInfo.processInfo.systemUptime
+        _ = browser.perform(NSSelectorFromString("minimizeTapped"))
+        _ = browser.perform(NSSelectorFromString("minimizeTapped"))
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+
+        XCTAssertEqual(minimizeCount, 1)
+        XCTAssertLessThan(elapsed, 0.2)
+
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline, root.presentedViewController != nil || browser.viewIfLoaded?.window != nil {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertNil(root.presentedViewController)
+        XCTAssertNil(browser.viewIfLoaded?.window)
+    }
+
+    func testLandscapeNavigationControllerSelectsCustomDismissAnimatorAndRestoresViewForReuse() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousOrientation = scene.interfaceOrientation
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        let animationsWereEnabled = UIView.areAnimationsEnabled
+
+        let portraitBrowser = WebViewController()
+        portraitBrowser.usesSystemNavigationBar = true
+        portraitBrowser.preferredGameOrientation = "portrait"
+        let portraitNavigation = NativeWebNavigationController(rootViewController: portraitBrowser)
+        portraitNavigation.modalPresentationStyle = .fullScreen
+
+        let landscapeBrowser = WebViewController()
+        landscapeBrowser.usesSystemNavigationBar = true
+        landscapeBrowser.preferredGameOrientation = "landscape"
+        let landscapeNavigation = NativeWebNavigationController(rootViewController: landscapeBrowser)
+        landscapeNavigation.modalPresentationStyle = .fullScreen
+
+        defer {
+            portraitBrowser.cancelPendingAuthorizations()
+            landscapeBrowser.cancelPendingAuthorizations()
+            root.dismiss(animated: false)
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKey()
+            UIView.setAnimationsEnabled(animationsWereEnabled)
+            if previousOrientation != .unknown, scene.interfaceOrientation != previousOrientation {
+                let mask = UIInterfaceOrientationMask(rawValue: 1 << previousOrientation.rawValue)
+                previous?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+            }
+        }
+
+        UIView.setAnimationsEnabled(true)
+
+        // Portrait browser in a portrait scene keeps standard UIKit dismissal.
+        let portraitPresented = XCTestExpectation(description: "portrait navigation presented")
+        root.present(portraitNavigation, animated: false) { portraitPresented.fulfill() }
+        await fulfillment(of: [portraitPresented], timeout: 5)
+        XCTAssertTrue(portraitNavigation.transitioningDelegate === portraitNavigation)
+        if scene.interfaceOrientation.isPortrait {
+            portraitNavigation.prepareDismissTransition()
+            XCTAssertNil(portraitNavigation.animationController(forDismissed: portraitNavigation))
+        }
+        let portraitDismissed = XCTestExpectation(description: "portrait navigation dismissed")
+        root.dismiss(animated: false) { portraitDismissed.fulfill() }
+        await fulfillment(of: [portraitDismissed], timeout: 5)
+
+        // Landscape game selects custom dismiss animator unless animations are disabled or a nested sheet is active.
+        let landscapePresented = XCTestExpectation(description: "landscape navigation presented")
+        root.present(landscapeNavigation, animated: false) { landscapePresented.fulfill() }
+        await fulfillment(of: [landscapePresented], timeout: 5)
+        XCTAssertTrue(landscapeNavigation.transitioningDelegate === landscapeNavigation)
+        XCTAssertNil(landscapeNavigation.animationController(forPresented: landscapeNavigation, presenting: root, source: root))
+
+        landscapeNavigation.prepareDismissTransition()
+        XCTAssertTrue(landscapeNavigation.animationController(forDismissed: landscapeNavigation) is LandscapeDismissAnimator)
+
+        UIView.setAnimationsEnabled(false)
+        XCTAssertNil(landscapeNavigation.animationController(forDismissed: landscapeNavigation))
+        UIView.setAnimationsEnabled(true)
+
+        let nestedSheet = UIViewController()
+        nestedSheet.modalPresentationStyle = .pageSheet
+        let sheetPresented = XCTestExpectation(description: "nested sheet presented")
+        landscapeBrowser.present(nestedSheet, animated: false) { sheetPresented.fulfill() }
+        await fulfillment(of: [sheetPresented], timeout: 5)
+        landscapeNavigation.prepareDismissTransition()
+        XCTAssertNil(landscapeNavigation.animationController(forDismissed: landscapeNavigation))
+        let sheetDismissed = XCTestExpectation(description: "nested sheet dismissed")
+        landscapeBrowser.dismiss(animated: false) { sheetDismissed.fulfill() }
+        await fulfillment(of: [sheetDismissed], timeout: 5)
+
+        // Run an actual animated dismissal and verify view restoration and reuse.
+        var minimized = false
+        landscapeBrowser.onMinimize = { minimized = true }
+        _ = landscapeBrowser.perform(NSSelectorFromString("minimizeTapped"))
+        XCTAssertTrue(minimized)
+
+        let dismissDeadline = Date().addingTimeInterval(5)
+        while Date() < dismissDeadline,
+              root.presentedViewController != nil || landscapeBrowser.viewIfLoaded?.window != nil || landscapeNavigation.isBeingDismissed {
+            try await Task.sleep(nanoseconds: 25_000_000)
+        }
+        XCTAssertNil(root.presentedViewController)
+        XCTAssertNil(landscapeBrowser.viewIfLoaded?.window)
+        XCTAssertFalse(landscapeNavigation.view.isHidden)
+        XCTAssertEqual(landscapeNavigation.view.alpha, 1, accuracy: 0.001)
+        XCTAssertEqual(landscapeNavigation.view.transform, .identity)
+
+        let represented = XCTestExpectation(description: "landscape navigation re-presented")
+        root.present(landscapeNavigation, animated: false) { represented.fulfill() }
+        await fulfillment(of: [represented], timeout: 5)
+        XCTAssertTrue(root.presentedViewController === landscapeNavigation)
+        XCTAssertTrue(landscapeBrowser.viewIfLoaded?.window === window)
+        XCTAssertFalse(landscapeNavigation.view.isHidden)
+        XCTAssertEqual(landscapeNavigation.view.alpha, 1, accuracy: 0.001)
+        XCTAssertEqual(landscapeNavigation.view.transform, .identity)
+
+        if previousOrientation != .unknown, scene.interfaceOrientation != previousOrientation {
+            let finalDismiss = XCTestExpectation(description: "final dismiss for orientation restore")
+            root.dismiss(animated: false) { finalDismiss.fulfill() }
+            await fulfillment(of: [finalDismiss], timeout: 5)
+            let mask = UIInterfaceOrientationMask(rawValue: 1 << previousOrientation.rawValue)
+            previous?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+            let orientDeadline = Date().addingTimeInterval(5)
+            while Date() < orientDeadline, scene.interfaceOrientation != previousOrientation {
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        }
+    }
+
     private func capture(_ fixture: Fixture, _ name: String) {
         let image = UIGraphicsImageRenderer(bounds: fixture.navigation.view.bounds).image { _ in
             fixture.navigation.view.drawHierarchy(in: fixture.navigation.view.bounds, afterScreenUpdates: true)

@@ -43,6 +43,11 @@ enum WebViewDisplayMode: String {
 
 enum WebAppMenuAction { case share, copyLink, openBrowser, reload, end }
 
+@MainActor
+protocol WebDismissTransitionPreparable: AnyObject {
+    func prepareDismissTransition()
+}
+
 struct WebAppMenuPage {
     let controller: UIViewController
     let isCurrent: () -> Bool
@@ -1301,6 +1306,21 @@ class WebViewController: UIViewController {
 
     /// 最小化（压后台）：收起容器但插件层保活，重开同应用秒恢复（彻底释放走「结束」）
     @objc private func minimizeTapped() {
+        if usesSystemNavigationBar {
+            let container = navigationController ?? self
+            guard !isBeingDismissed, !container.isBeingDismissed,
+                  container.presentingViewController != nil else { return }
+            minimizePending = false
+            previewImage = ""
+            (navigationController as? WebDismissTransitionPreparable)?.prepareDismissTransition()
+            if let owner = navigationController?.presentingViewController {
+                owner.dismiss(animated: true)
+            } else {
+                dismiss(animated: true)
+            }
+            onMinimize?()
+            return
+        }
         guard !minimizePending else { return }
         minimizePending = true
         minimizeGeneration += 1
@@ -1312,9 +1332,7 @@ class WebViewController: UIViewController {
             if let data = image?.jpegData(compressionQuality: 0.7) {
                 self.previewImage = "data:image/jpeg;base64," + data.base64EncodedString()
             }
-            if self.usesSystemNavigationBar, let owner = self.navigationController?.presentingViewController {
-                owner.dismiss(animated: true)
-            } else { self.dismiss(animated: true) }
+            self.dismiss(animated: true)
             self.onMinimize?()
         }
         guard webView.bounds.width > 0, webView.bounds.height > 0 else {

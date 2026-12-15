@@ -53,6 +53,8 @@
 	<string>用于将你选择的应用分享卡片存储到照片。</string>
 	<key>UILaunchScreen</key>
 	<dict/>
+	<key>YunleAppleLink</key>
+	<string>$(YUNLE_APPLE_LINK)</string>
 	<key>YunleFeedbackAppGroup</key>
 	<string>$(FEEDBACK_APP_GROUP)</string>
 </dict>

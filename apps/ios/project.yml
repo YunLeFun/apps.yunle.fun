@@ -50,6 +50,7 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        YunleAppleLink: $(YUNLE_APPLE_LINK)
         YunleFeedbackAppGroup: $(FEEDBACK_APP_GROUP)
         UILaunchScreen: {}
         NSCameraUsageDescription: 用于扫描云应用和个人工坊二维码。
@@ -75,7 +76,10 @@ targets:
         'OTHER_LDFLAGS[sdk=iphoneos*]': $(inherited) $(YUNLE_WECHAT_LDFLAGS_$(YUNLE_WECHAT_SDK_ENABLED))
         YUNLE_WECHAT_DEFINITIONS_YES: YUNLE_HAS_WECHAT_SDK=1
         YUNLE_WECHAT_LDFLAGS_YES: -force_load "$(TARGET_TEMP_DIR)/YunleWeChatSDK/libWechatOpenSDK.a" -framework Security -framework UIKit -framework CoreGraphics -framework WebKit -lz -lsqlite3 -lc++
-        CODE_SIGN_ENTITLEMENTS: YunleFun/YunleFun.entitlements
+        YUNLE_APPLE_LINK: NO
+        YUNLE_ENTITLEMENTS_NO: YunleFun/YunleFun.entitlements
+        YUNLE_ENTITLEMENTS_YES: YunleFun/YunleFunApple.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(YUNLE_ENTITLEMENTS_$(YUNLE_APPLE_LINK))
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: 云乐坊
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.lifestyle

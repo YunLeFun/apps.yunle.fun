@@ -251,6 +251,7 @@
 		D0C2A0107895676A1C9025D9 /* ApplicationStaticResourceCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D34D84755359703FA7DA048 /* ApplicationStaticResourceCacheTests.swift */; };
 		D122414942886B2BD649082A /* SupportFeedbackProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D32C1369AF7A50469B97AE4 /* SupportFeedbackProtocol.swift */; };
 		D186AE88635B88DC10B99938 /* DiagnosticService.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE4E1AC671E4B86400772F3F /* DiagnosticService.swift */; };
+		D2AD409EC1B62153542A7D5E /* AccountSecurityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 345D3F27F62B2C69CFD81FDD /* AccountSecurityView.swift */; };
 		D3AAEDAD4648FC5DC752FD27 /* YunleAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B06FD3B78D55BBC791917830 /* YunleAuthService.swift */; };
 		D3C23B64234B8865A69F9976 /* WebProfileRecoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F6BE3771F502D52A3EF2AD /* WebProfileRecoveryView.swift */; };
 		D3D148A83E7E0FB5465FC387 /* ScanResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C00F88E35F0AE928B2572CD /* ScanResult.swift */; };
@@ -306,6 +307,7 @@
 		FBDA5E0C5D986D10ECAD1B4E /* SupportWebsiteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9E9D55E8DF613B6EC0718CD /* SupportWebsiteView.swift */; };
 		FC89B5C57842FD9940DD8B45 /* AssistantComposerField.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDE16B5AC6A49812FAFC68EE /* AssistantComposerField.swift */; };
 		FDA7675FB59297246659D8B2 /* ConversationBoardCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77508FCF90E8AF594E9AAD3F /* ConversationBoardCanvas.swift */; };
+		FE3ABB9B456FABFC01DD49FF /* AccountSecurityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22C2B40CE431529DA0D71FF2 /* AccountSecurityService.swift */; };
 		FE7A2816D5105FDEA8AD2FDE /* WalletVisualFixtureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80ACDE8DD828BCBB5B220B47 /* WalletVisualFixtureTests.swift */; };
 		FFB2D2968748F4A40901611B /* SupportMailComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7754D6FCD87D4767163DF9BC /* SupportMailComposer.swift */; };
 		FFFBB5BD351434D37648B670 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29EF81B3F893020A70E7CEE4 /* HomeView.swift */; };
@@ -414,6 +416,7 @@
 		208E0C78A488ED3FD3DB510A /* Assistant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Assistant.swift; sourceTree = "<group>"; };
 		21DF72EB9600B55AB2FCC643 /* SharedFeedbackReceiptsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedFeedbackReceiptsSection.swift; sourceTree = "<group>"; };
 		222F49174154E525E67FBD58 /* GamesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamesView.swift; sourceTree = "<group>"; };
+		22C2B40CE431529DA0D71FF2 /* AccountSecurityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSecurityService.swift; sourceTree = "<group>"; };
 		231DFB369624390113AD7651 /* AccountManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountManagementView.swift; sourceTree = "<group>"; };
 		251D23F319A863999BC3D62E /* LegacyLocalDataReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyLocalDataReader.swift; sourceTree = "<group>"; };
 		262E4E602D6DB2AAEF358FF2 /* CookExternalLinkLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CookExternalLinkLiveTests.swift; sourceTree = "<group>"; };
@@ -442,6 +445,7 @@
 		32AAD2D1EB24C18F15E52166 /* WebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
 		32AC2734FC4BF7D54D4EAF42 /* ApplicationCacheRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCacheRuntimeTests.swift; sourceTree = "<group>"; };
 		3453F5587718E3ED66556BB8 /* ShareFeedbackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareFeedbackView.swift; sourceTree = "<group>"; };
+		345D3F27F62B2C69CFD81FDD /* AccountSecurityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSecurityView.swift; sourceTree = "<group>"; };
 		36494C7178C5765491EBD12F /* ApplicationAcquisition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationAcquisition.swift; sourceTree = "<group>"; };
 		36855356A2046EAAACB64AEA /* SupportTicketClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportTicketClientTests.swift; sourceTree = "<group>"; };
 		37598FCD479F6A029E5A9E0B /* Publishing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Publishing.swift; sourceTree = "<group>"; };
@@ -534,6 +538,7 @@
 		8651E87AAAA0AFE076B0D00E /* HomeBackupsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeBackupsView.swift; sourceTree = "<group>"; };
 		86EB319B999E3EF70CC7ED24 /* NativeGameLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGameLifecycleTests.swift; sourceTree = "<group>"; };
 		87B37F2FAD6B826144FF3B84 /* WorkshopDiscoverySections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkshopDiscoverySections.swift; sourceTree = "<group>"; };
+		87DD3761E47D06D7E1DBABFC /* YunleFunApple.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = YunleFunApple.entitlements; sourceTree = "<group>"; };
 		893498B73E6CD5929B1E7FC5 /* CatalogIconAssets.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogIconAssets.generated.swift; sourceTree = "<group>"; };
 		8B8275F728732E1F7DAF41F1 /* YunleWeChatBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = YunleWeChatBridge.m; sourceTree = "<group>"; };
 		8C00F88E35F0AE928B2572CD /* ScanResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanResult.swift; sourceTree = "<group>"; };
@@ -946,6 +951,8 @@
 			isa = PBXGroup;
 			children = (
 				231DFB369624390113AD7651 /* AccountManagementView.swift */,
+				22C2B40CE431529DA0D71FF2 /* AccountSecurityService.swift */,
+				345D3F27F62B2C69CFD81FDD /* AccountSecurityView.swift */,
 				09C1FCD85CC1C05CE2FC1E36 /* LoginView.swift */,
 				BF88F14453ABF0F53635E0CF /* ProfileAvatar.swift */,
 			);
@@ -1071,6 +1078,7 @@
 				D527A223571533097746AE03 /* Info.plist */,
 				C3CBB9507ECD6E1245CE64E7 /* PrivacyInfo.xcprivacy */,
 				A848EAE5A5AFA35A032958AD /* YunleFun.entitlements */,
+				87DD3761E47D06D7E1DBABFC /* YunleFunApple.entitlements */,
 				4CF150F0923081D5A3869284 /* App */,
 				C897ACC14EFDEEE1199FBD4D /* DesignSystem */,
 				7A9C479591264E40A258F669 /* Features */,
@@ -1513,6 +1521,8 @@
 				B2BCEE36111224F3A1120C9F /* Account.swift in Sources */,
 				311AA0DDABB85B1CB892598A /* AccountManagementView.swift in Sources */,
 				298ADBF26876F95464D96C84 /* AccountRequestAccess.swift in Sources */,
+				FE3ABB9B456FABFC01DD49FF /* AccountSecurityService.swift in Sources */,
+				D2AD409EC1B62153542A7D5E /* AccountSecurityView.swift in Sources */,
 				15D4AB37106320A5644C5DA5 /* AccountSession.swift in Sources */,
 				8A2424E7DBD2C78C8FE5BF8D /* AccountSignIn.swift in Sources */,
 				91C41E8E3BB05B9DC83078DD /* AccountStore.swift in Sources */,
@@ -2018,7 +2028,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = YunleFun/YunleFun.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(YUNLE_ENTITLEMENTS_$(YUNLE_APPLE_LINK))";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				"GCC_PREPROCESSOR_DEFINITIONS[sdk=iphoneos*]" = "$(inherited) $(YUNLE_WECHAT_DEFINITIONS_$(YUNLE_WECHAT_SDK_ENABLED))";
 				GENERATE_INFOPLIST_FILE = YES;
@@ -2039,6 +2049,9 @@
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = YunleFun/WeChat/YunleWeChatBridge.h;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				YUNLE_APPLE_LINK = NO;
+				YUNLE_ENTITLEMENTS_NO = YunleFun/YunleFun.entitlements;
+				YUNLE_ENTITLEMENTS_YES = YunleFun/YunleFunApple.entitlements;
 				YUNLE_WECHAT_DEFINITIONS_YES = "YUNLE_HAS_WECHAT_SDK=1";
 				YUNLE_WECHAT_LDFLAGS_YES = "-force_load \"$(TARGET_TEMP_DIR)/YunleWeChatSDK/libWechatOpenSDK.a\" -framework Security -framework UIKit -framework CoreGraphics -framework WebKit -lz -lsqlite3 -lc++";
 				YUNLE_WECHAT_SDK_ENABLED = YES;
@@ -2355,7 +2368,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = YunleFun/YunleFun.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(YUNLE_ENTITLEMENTS_$(YUNLE_APPLE_LINK))";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				FEEDBACK_APP_GROUP = "group.fun.yunle.apps.benchmark-dev";
 				"GCC_PREPROCESSOR_DEFINITIONS[sdk=iphoneos*]" = "$(inherited) $(YUNLE_WECHAT_DEFINITIONS_$(YUNLE_WECHAT_SDK_ENABLED))";
@@ -2377,6 +2390,9 @@
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = YunleFun/WeChat/YunleWeChatBridge.h;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				YUNLE_APPLE_LINK = NO;
+				YUNLE_ENTITLEMENTS_NO = YunleFun/YunleFun.entitlements;
+				YUNLE_ENTITLEMENTS_YES = YunleFun/YunleFunApple.entitlements;
 				YUNLE_WECHAT_DEFINITIONS_YES = "YUNLE_HAS_WECHAT_SDK=1";
 				YUNLE_WECHAT_LDFLAGS_YES = "-force_load \"$(TARGET_TEMP_DIR)/YunleWeChatSDK/libWechatOpenSDK.a\" -framework Security -framework UIKit -framework CoreGraphics -framework WebKit -lz -lsqlite3 -lc++";
 				YUNLE_WECHAT_SDK_ENABLED = NO;
@@ -2458,7 +2474,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CODE_SIGN_ENTITLEMENTS = YunleFun/YunleFun.entitlements;
+				CODE_SIGN_ENTITLEMENTS = "$(YUNLE_ENTITLEMENTS_$(YUNLE_APPLE_LINK))";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				FEEDBACK_APP_GROUP = "group.fun.yunle.apps.native-dev";
 				"GCC_PREPROCESSOR_DEFINITIONS[sdk=iphoneos*]" = "$(inherited) $(YUNLE_WECHAT_DEFINITIONS_$(YUNLE_WECHAT_SDK_ENABLED))";
@@ -2480,6 +2496,9 @@
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = YunleFun/WeChat/YunleWeChatBridge.h;
 				TARGETED_DEVICE_FAMILY = "1,2";
+				YUNLE_APPLE_LINK = NO;
+				YUNLE_ENTITLEMENTS_NO = YunleFun/YunleFun.entitlements;
+				YUNLE_ENTITLEMENTS_YES = YunleFun/YunleFunApple.entitlements;
 				YUNLE_WECHAT_DEFINITIONS_YES = "YUNLE_HAS_WECHAT_SDK=1";
 				YUNLE_WECHAT_LDFLAGS_YES = "-force_load \"$(TARGET_TEMP_DIR)/YunleWeChatSDK/libWechatOpenSDK.a\" -framework Security -framework UIKit -framework CoreGraphics -framework WebKit -lz -lsqlite3 -lc++";
 				YUNLE_WECHAT_SDK_ENABLED = NO;

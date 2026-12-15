@@ -87,3 +87,11 @@ xcodebuild -project YunleFun.xcodeproj -scheme YunleFun \
 键盘布局另有显式启用的 KeyboardLayoutDiagnostics，当前 iOS 27 的 UIKit Sheet / SwiftUI keyboard toolbar 组合仍有可复现告警（1 通过 / 2 失败）。它不属于日常功能验收；未启用时跳过不表示修复。现有 Sheet 与键盘完成操作保留，候选底部工具栏因遮挡已撤回，见[诊断与复测入口](../../docs/dev/ios-keyboard-layout-diagnostics.md)。
 
 原生云应用已接入按需下载缓存、更新和单个 / 全部清理，入口位于应用详情、运行时更多菜单及设置。自动更新默认关闭，可在设置开启；开启后默认仅 Wi-Fi 静默下载、下次重新打开生效，失败保留旧缓存。公开免费市场版本保存首页与已加载资源；iOS 17 及以上的管理后台和支持中心只预下载公共静态资源，页面、登录和接口仍在线请求，删除资源缓存保留网站登录与本地使用数据。详见[应用下载缓存](../../docs/dev/ios-application-cache.md)。
+
+### 账号与安全
+
+「我 → 账号与安全」使用系统认证窗口进行一次性身份验证，返回后由 SwiftUI 表单管理手机号、邮箱、密码、通行密钥、登录会话、第三方关联和注销申请。身份服务需先登记 `apps-ios-contacts` 和 `apps-ios-security`，详见 API 仓库 `docs/services/auth.md`。普通登录不申请写入注销的权限。
+
+正式包使用微信 OpenSDK。Apple 绑定需正式包的 App ID 和描述文件启用 Sign in with Apple，构建时传入 `YUNLE_APPLE_LINK=YES` 选择含该权限的签名配置。服务端开关与设备支持均满足后才能发起绑定。通行密钥使用 `webcredentials:auth.yunle.fun`，与 Apple 账号绑定独立。
+
+发布前用隔离账号和真机验证验证码收取、切换账号、授权取消、系统通行密钥、第三方授权回调和退出会话。注销申请及撤销应使用专用可恢复测试账号。

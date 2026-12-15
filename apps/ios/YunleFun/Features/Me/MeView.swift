@@ -17,7 +17,7 @@ struct MeView: View {
     private enum Shortcut: Hashable { case messages, wallet, applications, workshops }
 
     private enum Entry: Hashable {
-        case profile, login, membership, history, accounts, settings, about, reports, help, feedback
+        case security, profile, login, membership, history, accounts, settings, about, reports, help, feedback
         case shortcut(Shortcut)
     }
 
@@ -72,6 +72,11 @@ struct MeView: View {
                 }
                 // A user who removed their active account can still switch to another saved account.
                 if !accounts.overview.users.isEmpty {
+                    if let user {
+                        navigationRow("账号与安全", systemImage: "lock.shield", entry: .security) {
+                            AccountSecurityView(user: user).id(user.id)
+                        }
+                    }
                     navigationRow("账号管理", systemImage: "person.2", entry: .accounts) { AccountManagementView() }
                 }
                 navigationRow("设置", systemImage: "gearshape", entry: .settings) { SettingsView() }

@@ -92,7 +92,6 @@ struct AccountIdentityLabel: View {
 struct AccountProfileView: View {
     @EnvironmentObject private var accounts: AccountStore
 
-    @State private var contact: AccountContact?
 
     var body: some View {
         Form {
@@ -115,12 +114,9 @@ struct AccountProfileView: View {
                     Text(user.canSetLogin ? "用户名仅可设置一次。" : "用户名已固定。想更改显示名称，请编辑昵称。")
                 }
                 Section {
-                    contactRow(.phone, title: "手机号", icon: "phone", value: user.phoneNumber)
-                    contactRow(.email, title: "邮箱", icon: "envelope", value: user.email)
-                } header: { Text("登录与安全") } footer: {
-                    Text("在云乐坊账号中心验证身份后绑定或换绑。换绑后可能需要重新登录。")
-                }
-                Section {
+                    NavigationLink { AccountSecurityView(user: user).id(user.id) } label: {
+                        Label("账号与安全", systemImage: "lock.shield")
+                    }
                     NavigationLink { AccountManagementView() } label: {
                         Label("账号管理", systemImage: "person.2")
                     }
@@ -130,25 +126,6 @@ struct AccountProfileView: View {
         }
         .navigationTitle("个人资料")
         .refreshable { await accounts.restore() }
-        .onChange(of: accounts.identityGeneration) { _ in contact = nil }
-        .sheet(item: $contact, onDismiss: { Task { await accounts.restore() } }) { channel in
-            if let id = accounts.user?.id, let url = channel.settingsURL(userID: id) {
-                SafariView(url: url).ignoresSafeArea()
-            }
-        }
-    }
-
-    private func contactRow(_ channel: AccountContact, title: String, icon: String, value: String?) -> some View {
-        Button { contact = channel } label: {
-            LabeledContent {
-                Text(value?.nilIfEmpty ?? "去绑定").multilineTextAlignment(.trailing)
-                Image(systemName: "arrow.up.right.square").accessibilityHidden(true)
-            } label: {
-                Label(title, systemImage: icon).foregroundStyle(.primary)
-            }
-        }
-        .accessibilityHint("在云乐坊账号中心管理" + title)
-        .accessibilityIdentifier("profile." + channel.rawValue)
     }
 }
 

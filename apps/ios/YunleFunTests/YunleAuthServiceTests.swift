@@ -244,13 +244,71 @@ final class AuthHTTPProtocol: URLProtocol {
 }
 
 extension YunleAuthServiceTests {
-    func testContactSettingsUseAuthOriginAndOneFragmentChannel() throws {
-        XCTAssertEqual(AccountContact.phone.settingsURL(userID: "123")?.absoluteString,
-                       "https://auth.yunle.fun/account/contacts#uid=123&channel=phone")
-        let url = try XCTUnwrap(AccountContact.email.settingsURL(userID: "a+b&channel=phone#"))
-        XCTAssertNil(url.query)
-        XCTAssertEqual(url.absoluteString, "https://auth.yunle.fun/account/contacts#uid=a%2Bb%26channel%3Dphone%23&channel=email")
-        XCTAssertNil(AccountContact.email.settingsURL(userID: ""))
-        XCTAssertNil(AccountContact.phone.settingsURL(userID: String(repeating: "a", count: 257)))
+    func testSettingsGrantsHaveDedicatedClientsAndDoNotRequestRefresh() throws {
+        for grant in [SettingsGrant.contacts, .security, .deletion] {
+            let url = try grant.authorizeURL(YunleAuthService.makePKCEChallenge())
+            let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+            let params = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+            XCTAssertEqual(params["code_challenge_method"], "S256")
+            XCTAssertFalse(try XCTUnwrap(params["scope"]).contains("offline_access"))
+            if grant == .deletion {
+                XCTAssertEqual(params["client_id"], "apps-native")
+                XCTAssertEqual(params["resource"], "https://api.yunle.fun")
+                XCTAssertEqual(params["prompt"], "login")
+            } else {
+                XCTAssertEqual(params["client_id"], "apps-ios-" + grant.rawValue)
+                XCTAssertEqual(params["resource"], "https://auth.yunle.fun")
+                XCTAssertEqual(params["scope"], "openid account:" + grant.rawValue)
+                XCTAssertEqual(params["redirect_uri"], "yunlefun://auth/" + grant.rawValue)
+                XCTAssertEqual(params["prompt"], "login consent select_account")
+            }
+        }
     }
+
+    func testTemporarySettingsAccessCannotSwitchIdentityOrRequireRefreshToken() async throws {
+        let jwt = Self.makeJWT(payload: ["sub": "a"])
+        let (auth, fixture) = service(Array(repeating: (200, #"{"access_token":"\#(jwt)","expires_in":300}"#), count: 2))
+        let request = OidcSignInRequest(code: "code", codeVerifier: "verifier", redirectURI: auth.redirectURI)
+        let token = try await auth.settingsToken(request, grant: .deletion, userID: "a")
+        XCTAssertEqual(token, jwt)
+        XCTAssertEqual(try formBody(fixture.requests[0])["resource"], "https://api.yunle.fun")
+        do {
+            _ = try await auth.settingsToken(request, grant: .deletion, userID: "b")
+            XCTFail("A different login must not authorize the action")
+        } catch { XCTAssertEqual(error as? AccountError, .sessionChanged) }
+    }
+
+    #if os(iOS)
+    func testContactCodeAndDeletionRequestsNeverShareTokens() async throws {
+        let auth = "auth.yunle.fun", platform = "api.yunle.fun"
+        let fixture = AuthHTTPFixture(replies: [
+            (200, #"{"id":"challenge"}"#), (200, #"{"ok":true}"#),
+            (200, #"{"status":"pending","canCancel":true,"scheduledAt":1900000000000}"#),
+            (200, #"{"status":"none","canCancel":false}"#)
+        ])
+        for host in [auth, platform] { AuthHTTPProtocol.register(host, fixture: fixture) }
+        defer { for host in [auth, platform] { AuthHTTPProtocol.unregister(host) } }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AuthHTTPProtocol.self]
+        let session = URLSession(configuration: config)
+        let phone = AccountSecurityService(grant: .contacts, token: "phone", userID: "uid", session: session)
+        let deletion = AccountSecurityService(grant: .deletion, token: "delete", userID: "uid", session: session)
+        do {
+            let _: DeletionStatus = try await phone.call(.requestDeletion)
+            XCTFail("Reject resource confusion before transmission")
+        } catch { XCTAssertEqual(error as? AccountError, .invalidResponse) }
+        let challenge: ContactChallenge = try await phone.call(.begin, ["channel": "phone", "target": "13800001234"])
+        try await phone.submit(.verify, ["channel": "phone", "code": "000001", "id": challenge.id])
+        let pending: DeletionStatus = try await deletion.call(.requestDeletion)
+        XCTAssertTrue(pending.canCancel)
+        let cancelled: DeletionStatus = try await deletion.call(.cancelDeletion)
+        XCTAssertFalse(cancelled.canCancel)
+        XCTAssertEqual(fixture.requests.map { $0.url?.host }, [auth, auth, platform, platform])
+        XCTAssertEqual(fixture.requests.map { $0.httpMethod }, ["POST", "POST", "POST", "DELETE"])
+        XCTAssertEqual(fixture.requests[0].url?.path, "/account/contacts/begin")
+        XCTAssertEqual(try jsonBody(fixture.requests[1])["uid"], "uid")
+        XCTAssertEqual(fixture.requests[2].value(forHTTPHeaderField: "Authorization"), "Bearer delete")
+        XCTAssertEqual(fixture.requests[2].url?.path, "/v1/account/deletion")
+    }
+    #endif
 }

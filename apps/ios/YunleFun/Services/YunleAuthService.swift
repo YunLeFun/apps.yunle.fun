@@ -65,7 +65,8 @@ struct YunleAuthService: AccountAuthenticating {
         return PKCEChallenge(state: state, codeVerifier: verifier, codeChallenge: challenge)
     }
 
-    func authorizationURL(state: String, codeChallenge: String, prompt: String? = nil) throws -> URL {
+    func authorizationURL(state: String, codeChallenge: String, prompt: String? = nil,
+                          scope: String = Self.defaultScopes, resource: String = Self.resource) throws -> URL {
         guard !state.isEmpty, !codeChallenge.isEmpty,
               var components = URLComponents(
                   url: authOrigin.appendingPathComponent("api/auth/oauth2/authorize"),
@@ -77,8 +78,8 @@ struct YunleAuthService: AccountAuthenticating {
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "client_id", value: clientID),
             URLQueryItem(name: "redirect_uri", value: redirectURI),
-            URLQueryItem(name: "scope", value: Self.defaultScopes),
-            URLQueryItem(name: "resource", value: Self.resource),
+            URLQueryItem(name: "scope", value: scope),
+            URLQueryItem(name: "resource", value: resource),
             URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "code_challenge", value: codeChallenge),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
@@ -357,18 +358,42 @@ extension YunleAuthService: AccountProfileServing {
     }
 }
 
-enum AccountContact: String, Identifiable {
-    case phone, email
-    var id: String { rawValue }
+enum SettingsGrant: String {
+    case contacts, security, deletion
 
-    func settingsURL(userID: String) -> URL? {
-        guard !userID.isEmpty, userID.utf16.count <= 256 else { return nil }
-        var components = URLComponents(url: YunleAuthService.authOrigin, resolvingAgainstBaseURL: false)
-        components?.path = "/account/contacts"
-        // Match the website's fragment contract. The browser authorizes independently.
-        let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
-        guard let encoded = userID.addingPercentEncoding(withAllowedCharacters: safe) else { return nil }
-        components?.percentEncodedFragment = "uid=\(encoded)&channel=\(rawValue)"
-        return components?.url
+    var client: YunleAuthService {
+        if self == .deletion { return YunleAuthService() }
+        return YunleAuthService(clientID: "apps-ios-" + rawValue, redirectURI: "yunlefun://auth/" + rawValue)
+    }
+
+    var scope: String {
+        self == .deletion ? "openid account:deletion:read account:deletion:write" : "openid account:" + rawValue
+    }
+
+    var resource: String {
+        self == .deletion ? YunleAuthService.resource : YunleAuthService.authOrigin.absoluteString
+    }
+
+    func authorizeURL(_ pkce: YunleAuthService.PKCEChallenge) throws -> URL {
+        try client.authorizationURL(state: pkce.state, codeChallenge: pkce.codeChallenge,
+                                    prompt: self == .deletion ? "login" : "login consent select_account",
+                                    scope: scope, resource: resource)
+    }
+}
+
+extension YunleAuthService {
+    // A one-off authorization never replaces the signed-in account or enters its keychain.
+    func settingsToken(_ request: OidcSignInRequest, grant: SettingsGrant, userID: String) async throws -> String {
+        guard clientID == grant.client.clientID, request.redirectURI == redirectURI else { throw AccountError.invalidResponse }
+        let body = formURLEncodedBody([
+            ("grant_type", "authorization_code"), ("client_id", clientID), ("code", request.code),
+            ("redirect_uri", redirectURI), ("code_verifier", request.codeVerifier), ("resource", grant.resource)
+        ])
+        let data = try await send(url: authOrigin.appendingPathComponent("api/auth/oauth2/token"), method: "POST",
+                                  body: body, contentType: "application/x-www-form-urlencoded; charset=utf-8",
+                                  accessToken: nil, deviceID: UUID().uuidString)
+        let payload = try JSONDecoder().decode(OAuthTokenPayload.self, from: data)
+        guard payload.expiresIn > 0, Self.jwtSubject(payload.accessToken) == userID else { throw AccountError.sessionChanged }
+        return payload.accessToken
     }
 }

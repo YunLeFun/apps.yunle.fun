@@ -8,6 +8,7 @@
         <string>applinks:apps.yunle.fun</string>
         <string>applinks:play.yunle.fun</string>
         <string>applinks:www.yunle.fun</string>
+        <string>webcredentials:auth.yunle.fun</string>
         <string>webcredentials:www.yunle.fun</string>
     </array>
     <key>com.apple.developer.ubiquity-kvstore-identifier</key>

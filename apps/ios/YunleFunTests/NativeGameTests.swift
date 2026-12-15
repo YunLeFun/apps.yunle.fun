@@ -195,8 +195,8 @@ final class NativeGameTests: XCTestCase {
         defer { AuthHTTPProtocol.unregister(host) }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [AuthHTTPProtocol.self]
-        let service = RoomInviteService(transport: CloudbaseAuthService(session: URLSession(configuration: configuration),
-                                                                        origin: URL(string: "https://" + host)!))
+        let service = RoomInviteService(session: URLSession(configuration: configuration),
+                                        apiOrigin: URL(string: "https://" + host)!)
         let messages = try await service.messages(skip: 0, identity: AuthorizedAccount(userID: "recipient", accessToken: "fixture-token"))
         let message = try XCTUnwrap(messages.items.first)
         XCTAssertEqual(message.actor.nickname, "小云")
@@ -204,7 +204,7 @@ final class NativeGameTests: XCTestCase {
         XCTAssertEqual(invite.gameId, "gomoku")
         XCTAssertEqual(invite.intent, try NativeGameRoomIntent(input: "AB23CD", role: .player))
         XCTAssertNil(RoomInviteMessage.Room(inviteCode: "https://example.test", gameId: nil).intent)
-        XCTAssertEqual(fixture.requests.first?.url?.path, "/v1/functions/account-api")
+        XCTAssertEqual(fixture.requests.first?.url?.path, "/v1/social/room-invites")
         XCTAssertEqual(fixture.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
     }
 

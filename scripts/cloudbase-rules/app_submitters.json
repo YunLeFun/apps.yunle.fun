@@ -1,7 +1,0 @@
-{
-  "action": "updateResourcePermission",
-  "resourceType": "noSqlDatabase",
-  "resourceId": "app_submitters",
-  "permission": "CUSTOM",
-  "securityRule": "{\"read\":false,\"create\":false,\"update\":false,\"delete\":false}"
-}

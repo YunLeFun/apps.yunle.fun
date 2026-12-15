@@ -9,7 +9,7 @@ final class AssistantCancellationTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [PendingAssistantHTTPProtocol.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        let service = AssistantService(session: session, gateway: URL(string: "https://\(host)")!)
+        let service = AssistantService(session: session, apiOrigin: URL(string: "https://\(host)")!)
         let stream = try await service.events(input: assistantInput, identity: .init(userID: "alice", accessToken: "fixture-only"))
         let received = expectation(description: "incremental content received before EOF")
         let consumer = Task {

@@ -627,12 +627,8 @@ private actor RuntimePersonalReadGate {
 
 private struct RuntimeRecoveryAuth: AccountAuthenticating {
     func user(accessToken: String, deviceID: String) async throws -> AccountUser { AccountUser(id: accessToken) }
-    func passwordSignIn(identifier: String, password: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse { throw AccountError.invalidResponse }
-    func sendVerification(address: VerificationAddress, deviceID: String, captcha: String?) async throws -> VerificationChallenge { throw AccountError.invalidResponse }
-    func verify(_ challenge: VerificationChallenge, code: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse { throw AccountError.invalidResponse }
+    func exchangeAuthorizationCode(_ request: OidcSignInRequest, deviceID: String) async throws -> AuthTokenResponse { throw AccountError.invalidResponse }
     func refresh(_ refreshToken: String, deviceID: String) async throws -> AuthTokenResponse { throw AccountError.invalidResponse }
     func signOut(accessToken: String, deviceID: String) async throws { throw AccountError.invalidResponse }
     func updateProfile(userID: String, name: String, description: String, accessToken: String, deviceID: String) async throws { throw AccountError.invalidResponse }
-    func captcha(deviceID: String) async throws -> CaptchaImage { throw AccountError.invalidResponse }
-    func verifyCaptcha(token: String, text: String, deviceID: String) async throws -> String { throw AccountError.invalidResponse }
 }

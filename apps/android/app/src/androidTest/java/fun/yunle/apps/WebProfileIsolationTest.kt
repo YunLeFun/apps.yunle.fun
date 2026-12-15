@@ -14,7 +14,8 @@ import `fun`.yunle.apps.account.AccountAuthenticating
 import `fun`.yunle.apps.account.AccountSession
 import `fun`.yunle.apps.account.AccountUser
 import `fun`.yunle.apps.account.AuthTokenResponse
-import `fun`.yunle.apps.account.CloudbaseAuthService
+import `fun`.yunle.apps.account.OidcSignInRequest
+import `fun`.yunle.apps.account.YunleAuthService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -217,7 +218,13 @@ class WebProfileIsolationTest {
     private fun <T> onMain(block: () -> T): T = runBlocking(Dispatchers.Main) { block() }
 
     private fun signIn(id: String) = runBlocking(Dispatchers.Main) {
-        YunleContainer.accounts.passwordSignIn(identifier = id, password = "fixture")
+        YunleContainer.accounts.signInWithOidc(
+            OidcSignInRequest(
+                code = id,
+                codeVerifier = "fixture",
+                redirectUri = YunleAuthService.REDIRECT_URI,
+            ),
+        )
         assertEquals(id, YunleContainer.accounts.user?.id)
     }
 
@@ -256,9 +263,12 @@ class WebProfileIsolationTest {
         }
     }
 
-    private object FixtureAccounts : AccountAuthenticating by CloudbaseAuthService(origin = "http://127.0.0.1:1") {
-        override suspend fun passwordSignIn(identifier: String, password: String, deviceID: String, captcha: String?) =
-            AuthTokenResponse(accessToken = identifier, refreshToken = "fixture", expiresIn = 3600, subject = identifier)
+    private object FixtureAccounts : AccountAuthenticating by YunleAuthService(
+        authOrigin = "http://127.0.0.1:1",
+        apiOrigin = "http://127.0.0.1:1",
+    ) {
+        override suspend fun exchangeAuthorizationCode(request: OidcSignInRequest, deviceID: String) =
+            AuthTokenResponse(accessToken = request.code, refreshToken = "fixture", expiresIn = 3600, subject = request.code)
 
         override suspend fun user(accessToken: String, deviceID: String) =
             AccountUser(id = accessToken, name = accessToken)

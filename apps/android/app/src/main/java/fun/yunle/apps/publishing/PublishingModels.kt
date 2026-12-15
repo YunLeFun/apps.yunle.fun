@@ -114,7 +114,7 @@ internal object PublishingValue {
     private val SLUG_RE = Regex("^[a-z][a-z0-9-]{1,49}$")
     private val HEX_COLOR_RE = Regex("^#[A-Fa-f0-9]{6}$")
     private val GITHUB_REPO_RE = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-    private val CLOUD_ICON_PATH_RE = Regex("^/app-icons/[a-fA-F0-9]{16}/[a-fA-F0-9-]{36}\\.png$")
+    private val UPLOADED_ICON_PATH_RE = Regex(".*/app-icons/[a-fA-F0-9]{16}/[a-fA-F0-9-]{36}\\.png$")
 
     fun writeVersion(value: String): Boolean =
         value.toByteArray(Charsets.UTF_8).size == 64 && WRITE_VERSION_RE.matches(value)
@@ -146,17 +146,15 @@ internal object PublishingValue {
             !value.any { it.isWhitespace() }
     }
 
-    fun iconSource(raw: String): Boolean {
+    fun iconSource(raw: String): Boolean = https(raw)
+
+    fun uploadedIconUrl(raw: String): Boolean {
         val value = raw.trim()
-        if (https(value)) return true
-        if (value.length > 2048) return false
+        if (!https(value)) return false
         val uri = runCatching { URI(value) }.getOrNull() ?: return false
-        return uri.scheme == "cloud" &&
-            !uri.host.isNullOrEmpty() &&
-            uri.rawUserInfo == null &&
-            uri.rawQuery == null &&
+        return uri.rawQuery == null &&
             uri.rawFragment == null &&
-            CLOUD_ICON_PATH_RE.matches(uri.rawPath.orEmpty())
+            UPLOADED_ICON_PATH_RE.matches(uri.rawPath.orEmpty())
     }
 }
 

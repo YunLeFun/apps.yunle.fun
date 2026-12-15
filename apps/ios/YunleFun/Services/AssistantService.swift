@@ -5,12 +5,12 @@ protocol AssistantServing: Sendable {
     func search(query: String, identity: AuthorizedAccount) async throws -> [AssistantAppCard]
 }
 struct AssistantService: AssistantServing {
-    static let botID = "agent-yunlefun-1g1ef4a470aefe98"
+    static let botID = "app-discovery"
     let session: URLSession
-    let gateway: URL
+    let apiOrigin: URL
     let appsOrigin: URL
-    init(session: URLSession? = nil, gateway: URL = CloudbaseAuthService.gateway, appsOrigin: URL = CatalogService.productionOrigin) {
-        self.gateway = gateway; self.appsOrigin = appsOrigin
+    init(session: URLSession? = nil, apiOrigin: URL = YunleAuthService.platformAPIOrigin, appsOrigin: URL = CatalogService.productionOrigin) {
+        self.apiOrigin = apiOrigin; self.appsOrigin = appsOrigin
         if let session { self.session = session }
         else {
             let config = URLSessionConfiguration.ephemeral
@@ -25,7 +25,7 @@ struct AssistantService: AssistantServing {
               input.messages.allSatisfy({ $0.content.utf16.count <= 8000 }) else { throw AssistantError.tooLong }
         let body = try JSONEncoder().encode(input)
         guard body.count <= 128 * 1024 else { throw AssistantError.tooLong }
-        let url = gateway.appendingPathComponent("v1/aibot/bots").appendingPathComponent(Self.botID).appendingPathComponent("send-message")
+        let url = apiOrigin.appendingPathComponent("v1/apps/assistant/stream")
         var request = authorizedRequest(url: url, identity: identity)
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept"); request.httpBody = body
         let (bytes, response) = try await session.bytes(for: request)

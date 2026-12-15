@@ -69,27 +69,63 @@ enum RoomInviteError: LocalizedError, AccountRequestFailure {
 }
 
 struct RoomInviteService {
-    private let transport: CloudbaseAuthService
+    private let session: URLSession
+    private let apiOrigin: URL
     private static let pageSize = 20
 
-    init(transport: CloudbaseAuthService = CloudbaseAuthService()) { self.transport = transport }
+    init(session: URLSession? = nil, apiOrigin: URL = YunleAuthService.platformAPIOrigin) {
+        self.apiOrigin = apiOrigin
+        if let session { self.session = session }
+        else {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpShouldSetCookies = false
+            config.httpCookieAcceptPolicy = .never
+            config.httpCookieStorage = nil
+            config.urlCredentialStorage = nil
+            config.urlCache = nil
+            config.timeoutIntervalForRequest = 20
+            config.timeoutIntervalForResource = 30
+            self.session = URLSession(configuration: config, delegate: RoomInviteRedirectPolicy(), delegateQueue: nil)
+        }
+    }
 
     func friends(skip: Int, identity: AuthorizedAccount) async throws -> RoomInvitePage<RoomInviteFriend> {
-        try await page("listRoomInviteFriends", skip: skip, identity: identity)
+        try await page("v1/social/room-invites/friends", skip: skip, identity: identity)
     }
 
     func messages(skip: Int, identity: AuthorizedAccount) async throws -> RoomInvitePage<RoomInviteMessage> {
-        try await page("listRoomInvites", skip: skip, identity: identity, options: ["includeReplies": true, "includeWebBuild": true])
+        try await page(
+            "v1/social/room-invites",
+            skip: skip,
+            identity: identity,
+            extraQuery: [
+                URLQueryItem(name: "includeReplies", value: "true"),
+                URLQueryItem(name: "includeWebBuild", value: "true"),
+            ]
+        )
     }
 
     func send(room: NativeGameRoomIntent, to friend: RoomInviteFriend, identity: AuthorizedAccount) async throws {
-        let receipt: Receipt = try await call(["action": "sendRoomInvite", "targetId": friend.id,
-                                               "inviteCode": room.inviteCode], identity: identity)
+        let receipt: Receipt = try await call(
+            "v1/social/room-invites",
+            method: "POST",
+            fields: ["targetId": friend.id, "inviteCode": room.inviteCode],
+            identity: identity
+        )
         try requireSuccess(receipt)
     }
 
     func replyLater(to inviteID: String, identity: AuthorizedAccount) async throws {
-        let receipt: Receipt = try await call(["action": "replyRoomInviteLater", "inviteId": inviteID], identity: identity)
+        guard !inviteID.isEmpty, !inviteID.contains("/"), !inviteID.contains("?"), !inviteID.contains("#"), inviteID != ".", inviteID != ".." else {
+            throw RoomInviteError.inviteUnavailable
+        }
+        let encoded = inviteID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? inviteID
+        let receipt: Receipt = try await call(
+            "v1/social/room-invites/\(encoded)/defer",
+            method: "POST",
+            fields: [:],
+            identity: identity
+        )
         try requireSuccess(receipt)
     }
 
@@ -107,30 +143,51 @@ struct RoomInviteService {
 
     private struct Receipt: Decodable { let ok: Bool; let code: String? }
 
-    private func page<Item: Decodable & Identifiable>(_ action: String, skip: Int,
-                                                      identity: AuthorizedAccount, options: [String: Bool] = [:]) async throws -> RoomInvitePage<Item> {
+    private func page<Item: Decodable & Identifiable>(
+        _ path: String,
+        skip: Int,
+        identity: AuthorizedAccount,
+        extraQuery: [URLQueryItem] = []
+    ) async throws -> RoomInvitePage<Item> {
         guard (0...1_000_000).contains(skip) else { throw RoomInviteError.unavailable }
-        var fields: [String: Any] = ["action": action, "skip": skip, "limit": Self.pageSize]
-        for (key, value) in options { fields[key] = value }
-        let result: RoomInvitePage<Item> = try await call(fields, identity: identity)
+        let query = [
+            URLQueryItem(name: "skip", value: String(skip)),
+            URLQueryItem(name: "limit", value: String(Self.pageSize)),
+        ] + extraQuery
+        let result: RoomInvitePage<Item> = try await call(path, method: "GET", query: query, identity: identity)
         guard result.items.count <= Self.pageSize, Set(result.items.map(\.id)).count == result.items.count,
               result.nextSkip == nil || result.nextSkip == skip + Self.pageSize else { throw RoomInviteError.unavailable }
         return result
     }
 
-    private func call<Value: Decodable>(_ fields: [String: Any], identity: AuthorizedAccount) async throws -> Value {
-        let endpoint = transport.origin.appendingPathComponent("v1/functions/account-api")
+    private func call<Value: Decodable>(
+        _ path: String,
+        method: String,
+        query: [URLQueryItem] = [],
+        fields: [String: Any]? = nil,
+        identity: AuthorizedAccount
+    ) async throws -> Value {
+        var components = URLComponents(url: apiOrigin.appendingPathComponent(path), resolvingAgainstBaseURL: false)
+        if !query.isEmpty { components?.queryItems = query }
+        guard let endpoint = components?.url else { throw RoomInviteError.unavailable }
         var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData)
-        request.httpMethod = "POST"
+        request.httpMethod = method
         request.setValue("Bearer \(identity.accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try JSONSerialization.data(withJSONObject: fields)
-        let (data, response) = try await transport.session.data(for: request)
+        if let fields {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: fields)
+        }
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw RoomInviteError.unavailable }
         if http.statusCode == 401 { throw RoomInviteError.unauthorized }
         guard (200..<300).contains(http.statusCode), data.count <= 512 * 1024,
               let value = try? JSONDecoder().decode(Value.self, from: data) else { throw RoomInviteError.unavailable }
         return value
     }
+}
+
+private final class RoomInviteRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }

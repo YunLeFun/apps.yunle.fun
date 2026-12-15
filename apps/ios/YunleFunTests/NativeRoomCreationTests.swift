@@ -1,4 +1,3 @@
-import CryptoKit
 import SwiftUI
 import Vision
 import XCTest
@@ -10,64 +9,49 @@ final class NativeRoomCreationLiveTests: XCTestCase {
         guard env["YUNLEFUN_NATIVE_CREATION_LIVE"] == "production", let path = env["YUNLEFUN_NATIVE_CREATION_ACCOUNT_FILE"] else {
             throw XCTSkip("Explicit production opt-in and one privately handed-off managed account are required")
         }
-        struct Input: Decodable { let id: String; let environment: String; let username: String; let password: String }
+        struct Input: Decodable { let id: String; let environment: String; let userId: String; let accessToken: String }
         let attributes = try FileManager.default.attributesOfItem(atPath: path)
         guard attributes[.posixPermissions] as? Int == 0o600 else { return XCTFail("Account handoff must be private") }
         let input = try JSONDecoder().decode(Input.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
         guard input.environment == "production", input.id == "production-play-m4-20261029-a" else { return XCTFail("Unexpected managed identity") }
-        let auth = CloudbaseAuthService(), device = UUID().uuidString
-        let token = try await auth.passwordSignIn(identifier: input.username, password: input.password, deviceID: device, captcha: nil)
-        let identity = AuthorizedAccount(userID: token.subject, accessToken: token.accessToken)
-        do {
-            let key = UUID(), draft = NativeRoomCreationDraft(gameID: "gomoku", isPublic: true), service = NativeRoomCreationService()
-            let room = try await service.create(draft, key: key, identity: identity, consent: true)
-            let retried = try await service.create(draft, key: key, identity: identity, consent: true)
-            XCTAssertEqual(room, retried, "A real retry must return the same room")
-            // No WebSocket was opened: the test room must not appear as an online public room.
-            let visible = try await NativePublicRoomService().rooms()
-            XCTAssertFalse(visible.contains { $0.inviteCode == room.inviteCode })
-            let receipt: [String: Any] = ["accountID": input.id, "environment": input.environment,
-                "inviteCode": room.inviteCode, "sameRoomOnRetry": room == retried, "onlineConnectionOpened": false]
-            let attachment = XCTAttachment(data: try JSONSerialization.data(withJSONObject: receipt), uniformTypeIdentifier: "public.json")
-            attachment.name = "native-public-room-live-creation"; attachment.lifetime = .keepAlways; add(attachment)
-        } catch {
-            try? await auth.signOut(accessToken: token.accessToken, deviceID: device)
-            throw error
-        }
-        try await auth.signOut(accessToken: token.accessToken, deviceID: device)
+        let identity = AuthorizedAccount(userID: input.userId, accessToken: input.accessToken)
+        let key = UUID(), draft = NativeRoomCreationDraft(gameID: "gomoku", isPublic: true), service = NativeRoomCreationService()
+        let room = try await service.create(draft, key: key, identity: identity, consent: true)
+        let retried = try await service.create(draft, key: key, identity: identity, consent: true)
+        XCTAssertEqual(room, retried, "A real retry must return the same room")
+        // No WebSocket was opened: the test room must not appear as an online public room.
+        let visible = try await NativePublicRoomService().rooms()
+        XCTAssertFalse(visible.contains { $0.inviteCode == room.inviteCode })
+        let receipt: [String: Any] = ["accountID": input.id, "environment": input.environment,
+            "inviteCode": room.inviteCode, "sameRoomOnRetry": room == retried, "onlineConnectionOpened": false]
+        let attachment = XCTAttachment(data: try JSONSerialization.data(withJSONObject: receipt), uniformTypeIdentifier: "public.json")
+        attachment.name = "native-public-room-live-creation"; attachment.lifetime = .keepAlways; add(attachment)
     }
 }
 
 final class NativeRoomCreationServiceTests: XCTestCase {
     override func tearDown() { CreationHTTPProtocol.fixture = nil; super.tearDown() }
 
-    func testSSOAndCreationUseRegisteredAudienceScopedCookieAndPublicPayload() async throws {
-        let fixture = CreationHTTPFixture(), host = CreationHost()
-        let service = makeService(fixture, host: host), key = UUID()
+    func testOIDCExchangeAndCreationUseScopedCookieAndPublicPayload() async throws {
+        let fixture = CreationHTTPFixture()
+        let service = makeService(fixture), key = UUID()
         let room = try await service.create(.init(gameID: "gomoku", isPublic: true), key: key,
             identity: .init(userID: "create-user", accessToken: "synthetic-access"), consent: false)
         XCTAssertEqual(room.inviteCode, "ABC234")
         let requests = fixture.requests
-        XCTAssertEqual(requests.prefix(3).compactMap(\.url?.absoluteString), [
-            "https://api.yunle.fun/v1/auth/sso/tickets", "https://api.play.yunle.fun/v1/session/exchange", "https://api.play.yunle.fun/v1/rooms"])
-        let exchange = try body(requests[0]), hostRequest = await host.request
-        let resolved = try XCTUnwrap(hostRequest)
-        let verifier = try XCTUnwrap(exchange["codeVerifier"] as? String)
-        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        XCTAssertEqual(challenge, resolved.challenge)
-        XCTAssertEqual(resolved.clientID, "play-web"); XCTAssertEqual(resolved.redirectURI, "https://play.yunle.fun/")
+        XCTAssertEqual(requests.prefix(2).compactMap(\.url?.absoluteString), [
+            "https://api.play.yunle.fun/v1/session/exchange", "https://api.play.yunle.fun/v1/rooms"])
+        XCTAssertEqual(try body(requests[0])["accessToken"] as? String, "synthetic-access")
         XCTAssertNil(requests[0].value(forHTTPHeaderField: "Cookie"))
         XCTAssertNil(requests[0].value(forHTTPHeaderField: "Authorization"))
-        XCTAssertEqual(try body(requests[1])["accessToken"] as? String, "synthetic-access")
-        let created = try body(requests[2])
+        let created = try body(requests[1])
         XCTAssertEqual(created["visibility"] as? String, "public"); XCTAssertEqual(created["roomCapacity"] as? Int, 4)
         XCTAssertEqual((created["game"] as? [String: Any])?["rulesetId"] as? String, "freestyle-15")
-        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Idempotency-Key"), key.uuidString.lowercased())
-        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Cookie"), "__Host-ylf_play_session=synthetic-session")
-        XCTAssertNil(requests[2].value(forHTTPHeaderField: "Authorization"))
-        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Origin"), "https://play.yunle.fun")
-        XCTAssertFalse(String(data: requests[2].httpBody!, encoding: .utf8)!.contains("synthetic-access"))
+        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Idempotency-Key"), key.uuidString.lowercased())
+        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Cookie"), "__Host-ylf_play_session=synthetic-session")
+        XCTAssertNil(requests[1].value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Origin"), "https://play.yunle.fun")
+        XCTAssertFalse(String(data: requests[1].httpBody!, encoding: .utf8)!.contains("synthetic-access"))
     }
 
     func testPrivateDefaultAndChooseLaterPayloadAndUnsupportedGameRejection() throws {
@@ -77,14 +61,8 @@ final class NativeRoomCreationServiceTests: XCTestCase {
         XCTAssertThrowsError(try NativeRoomCreationDraft(gameID: "paper-star").payload())
     }
 
-    func testConsentAndIdentityChangeStopBeforeRoomWrite() async throws {
-        let fixture = CreationHTTPFixture(), host = CreationHost(consent: true)
-        do {
-            _ = try await makeService(fixture, host: host).create(.init(gameID: nil), key: UUID(),
-                identity: .init(userID: "create-user", accessToken: "synthetic-access"), consent: false)
-            XCTFail("Requires explicit consent")
-        } catch { XCTAssertEqual(error as? NativeRoomCreationError, .consentRequired) }
-        XCTAssertTrue(fixture.requests.isEmpty)
+    func testIdentityChangeStopsBeforeRoomWrite() async throws {
+        let fixture = CreationHTTPFixture()
         do {
             _ = try await makeService(fixture).create(.init(gameID: nil), key: UUID(),
                 identity: .init(userID: "create-user", accessToken: "synthetic-access"), consent: false, isCurrent: { false })
@@ -105,11 +83,11 @@ final class NativeRoomCreationServiceTests: XCTestCase {
         }
     }
 
-    private func makeService(_ fixture: CreationHTTPFixture, host: CreationHost = CreationHost()) -> NativeRoomCreationService {
+    private func makeService(_ fixture: CreationHTTPFixture) -> NativeRoomCreationService {
         CreationHTTPProtocol.fixture = fixture
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [CreationHTTPProtocol.self]; config.httpShouldSetCookies = false; config.httpCookieStorage = nil
-        return NativeRoomCreationService(session: URLSession(configuration: config), authorization: host)
+        return NativeRoomCreationService(session: URLSession(configuration: config))
     }
     private func body(_ request: URLRequest) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
@@ -183,23 +161,6 @@ final class NativeRoomCreationStoreTests: XCTestCase {
     }
 }
 
-private actor CreationHost: HostAuthorizationServing {
-    let consent: Bool
-    var request: HostSsoRequest?
-    init(consent: Bool = false) { self.consent = consent }
-    func resolve(_ request: HostSsoRequest) async throws -> HostSsoPolicy {
-        self.request = request
-        var presentation: [String: Any] = ["appId": "play", "applicationName": "云乐坊间", "applicationOrigin": request.sourceOrigin,
-            "permissionDescription": "账号标识、昵称和头像", "consent": consent ? "explicit" : "trusted"]
-        if consent { presentation["prompt"] = "consent" }
-        return try HostSsoPolicy(response: ["ok": true, "issuer": HostSsoPolicy.issuer, "policyVersion": "fixture",
-            "registrationFingerprint": String(repeating: "a", count: 64), "request": request.protocolFields, "presentation": presentation], request: request)
-    }
-    func issue(_ request: HostSsoRequest, identity: AuthorizedAccount) async throws -> HostSsoCode {
-        try HostSsoCode(response: ["ok": true, "code": String(repeating: "c", count: 43)])
-    }
-}
-
 private final class CreationHTTPFixture: @unchecked Sendable {
     let mode: String
     private let lock = NSLock()
@@ -210,7 +171,6 @@ private final class CreationHTTPFixture: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }; recorded.append(request)
         var headers = ["Content-Type": mode == "html" ? "text/html" : "application/json"]
         switch request.url!.path {
-        case "/sso-ticket": return (["ok": true, "identityAssertion": String(repeating: "a", count: 64)], headers)
         case "/v1/session/exchange":
             headers["Set-Cookie"] = "__Host-ylf_play_session=synthetic-session; Path=/; Secure; HttpOnly; SameSite=Lax"
             return (["ok": true, "user": ["userId": mode == "wrong-user" ? "other" : "create-user"]], headers)

@@ -295,6 +295,26 @@ final class PublishingStoreTests: XCTestCase {
 }
 @MainActor
 final class ApplicationDraftAndIconTests: XCTestCase {
+    func testTaglineRoundTripAndCatalogFallback() throws {
+        var draft = publishingDraft()
+        draft.description = "完整的菜谱说明"
+        draft.tagline = "  按食材找菜  "
+        let decoded = try JSONDecoder().decode(ApplicationDraft.self, from: JSONEncoder().encode(draft))
+        XCTAssertEqual(decoded.tagline, "按食材找菜")
+        XCTAssertEqual(decoded.preview.listSummary, "按食材找菜")
+        XCTAssertEqual(decoded.preview.summary, draft.description)
+        XCTAssertTrue(decoded.preview.matches("食材"))
+        XCTAssertTrue(decoded.preview.matches("菜谱"))
+        draft.tagline = "  "
+        XCTAssertEqual(draft.preview.listSummary, draft.description)
+        draft.tagline = String(repeating: "🍎", count: 15)
+        XCTAssertNil(draft.validationIssue)
+        draft.tagline += "多"
+        XCTAssertNotNil(draft.validationIssue)
+        draft.tagline = "一\n二"
+        XCTAssertNotNil(draft.validationIssue)
+    }
+
     func testDraftsStayPerAccountAndDoNotOverwriteCorruptFiles() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -409,7 +429,7 @@ private actor PublishingFixture: PublishingServing {
     func upload(png: Data, role: ApplicationIconRole, identity: AuthorizedAccount) async throws -> String { writes += 1; return publishingFileID }
 }
 private let publishingVersion = String(repeating: "a", count: 64)
-private let publishingFileID = "cloud://env.bucket/app-icons/aaaaaaaaaaaaaaaa/11111111-1111-1111-1111-111111111111.png"
+private let publishingFileID = "https://assets.yunle.fun/app-icons/aaaaaaaaaaaaaaaa/11111111-1111-1111-1111-111111111111.png"
 private func publishingDraft() -> ApplicationDraft {
     var draft = ApplicationDraft(); draft.name = "我的作品"; draft.slug = "my-app"; draft.websiteUrl = "https://sample.yunle.fun/"
     draft.privacyPolicyUrl = "https://sample.yunle.fun/privacy"; draft.supportUrl = "https://sample.yunle.fun/support"
@@ -455,7 +475,8 @@ final class PublishingVisualFixtureTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AuthHTTPProtocol.self]
         var state = AccountVaultState()
         state.activeID = "owner"; state.accounts = [SavedAccount(user: AccountUser(id: "owner"), credential: AccountCredential(accessToken: "visual-only", refreshToken: "not-used", expiresAt: Date().addingTimeInterval(3600)))]
-        let accounts = AccountStore(session: AccountSession(api: CloudbaseAuthService(session: URLSession(configuration: config), origin: URL(string: "https://\(host)")!), vault: PublishingVisualVault(data: try JSONEncoder().encode(state))))
+        let authURL = URL(string: "https://\(host)")!
+        let accounts = AccountStore(session: AccountSession(api: YunleAuthService(session: URLSession(configuration: config), authOrigin: authURL, apiOrigin: authURL), vault: PublishingVisualVault(data: try JSONEncoder().encode(state))))
         await accounts.restore()
         let service = PublishingFixture(), store = PublishingStore(accounts: accounts, service: service)
         await store.refresh()

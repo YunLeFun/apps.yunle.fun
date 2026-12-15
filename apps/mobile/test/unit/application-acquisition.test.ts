@@ -116,32 +116,21 @@ describe('native application acquisition', () => {
 })
 
 describe('historic purchase ownership lookup', () => {
-  const get = vi.fn()
-  const limit = vi.fn(() => ({ get }))
-  const where = vi.fn(() => ({ limit }))
-  const collection = vi.fn(() => ({ where }))
-  const db = { collection } as unknown as Parameters<typeof hasApplicationPurchase>[2]
+  const invoke = vi.fn()
   beforeEach(() => {
     vi.clearAllMocks()
   })
-  it('reads only the verified account and canonical legacy ref key', async () => {
-    get.mockResolvedValue({ data: [] })
-    expect(await hasApplicationPurchase('alice', 'record-one', db)).toBe(false)
-    expect(collection).toHaveBeenCalledWith('coin_transactions')
-    expect(where).toHaveBeenCalledWith({ userId: 'alice', refId: 'purchase:record-one', type: 'consume' })
-    expect(limit).toHaveBeenCalledWith(2)
+  it('queries the Guangzhou billing purchase entitlement endpoint for the appId', async () => {
+    invoke.mockResolvedValue({ purchased: false })
+    expect(await hasApplicationPurchase('record-one', invoke)).toBe(false)
+    expect(invoke).toHaveBeenCalledWith({ action: 'checkApplicationPurchase', appId: 'record-one' })
+    invoke.mockResolvedValue({ purchased: true })
+    expect(await hasApplicationPurchase('record-one', invoke)).toBe(true)
   })
-  it('rejects an owner mismatch or malformed balance entry', async () => {
-    for (const row of [
-      { userId: 'bob', appId: 'record-one', refId: 'purchase:record-one', type: 'consume', amount: -10 },
-      { userId: 'alice', appId: 'record-one', refId: 'purchase:record-one', type: 'consume', amount: 0 },
-    ]) {
-      get.mockResolvedValue({ data: [row] })
-      await expect(hasApplicationPurchase('alice', 'record-one', db)).rejects.toMatchObject({ statusCode: 503 })
+  it('rejects malformed purchase responses with 503 instead of assuming not purchased', async () => {
+    for (const bad of [null, {}, { purchased: 'yes' }]) {
+      invoke.mockResolvedValue(bad)
+      await expect(hasApplicationPurchase('record-one', invoke)).rejects.toMatchObject({ statusCode: 503 })
     }
-  })
-  it('rejects a failed query instead of assuming not purchased', async () => {
-    get.mockResolvedValue({ code: 'DB_UNAVAILABLE', data: [] })
-    await expect(hasApplicationPurchase('alice', 'record-one', db)).rejects.toMatchObject({ statusCode: 503 })
   })
 })

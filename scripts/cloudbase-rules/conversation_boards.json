@@ -1,6 +1,0 @@
-{
-  "action": "updateResourcePermission",
-  "resourceType": "noSqlDatabase",
-  "resourceId": "conversation_boards",
-  "permission": "ADMINONLY"
-}

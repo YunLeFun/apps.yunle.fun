@@ -92,7 +92,7 @@ struct PublishingService: PublishingServing {
         let receipt: IconReceipt = try await request(origin.appendingPathComponent("api/apps/icon-assets"), method: "POST", rawBody: body,
             contentType: "multipart/form-data; boundary=\(boundary)", identity: identity)
         guard receipt.role == role.rawValue, receipt.width == 1024, receipt.height == 1024,
-              receipt.fileID.hasPrefix("cloud://"), PublishingValue.iconSource(receipt.fileID) else { throw PublishingError.invalidResponse }
+              PublishingValue.uploadedIconURL(receipt.fileID) else { throw PublishingError.invalidResponse }
         return receipt.fileID
     }
     private func appURL(_ id: String) throws -> URL {

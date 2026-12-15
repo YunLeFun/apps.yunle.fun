@@ -23,10 +23,6 @@ import `fun`.yunle.apps.support.SupportTicketClient
 import `fun`.yunle.apps.support.SupportTicketError
 import `fun`.yunle.apps.support.SupportTicketException
 import `fun`.yunle.apps.support.SupportUrlRules
-import `fun`.yunle.apps.webruntime.HostAuthorizationServing
-import `fun`.yunle.apps.webruntime.HostSsoCode
-import `fun`.yunle.apps.webruntime.HostSsoPolicy
-import `fun`.yunle.apps.webruntime.HostSsoRequest
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -149,41 +145,15 @@ class M6SupportDiagnosticsTest {
 
     @Test
     fun supportCenterGuestSignedInBoardAndValidation() = runBlocking {
-        var promptMode: String? = "consent"
         val identity = AuthorizedAccount(
             userID = "user_m6",
             accessToken = "tok_m6_secret",
         )
-        val fakeAuth = object : HostAuthorizationServing {
-            override suspend fun resolve(request: HostSsoRequest): HostSsoPolicy {
-                assertEquals("support-web", request.clientID)
-                return HostSsoPolicy(
-                    applicationID = "support",
-                    applicationName = "云乐坊支持中心",
-                    applicationOrigin = request.sourceOrigin,
-                    applicationIconURL = null,
-                    permissionDescription = "账号标识、昵称和头像",
-                    prompt = promptMode,
-                    version = "1",
-                    registrationFingerprint = "a".repeat(64),
-                )
-            }
-
-            override suspend fun issue(request: HostSsoRequest, identity: AuthorizedAccount): HostSsoCode =
-                HostSsoCode(code = "s".repeat(43), expiresAt = null)
-        }
-
+        var exchangeUserId = "user_m6"
         val fakeJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0x01, 0x02)
 
         LocalStubHttp { req ->
             when {
-                req.method == "POST" && req.path == "/sso-ticket" -> HttpRes(
-                    bodyBytes = JSONObject()
-                        .put("ok", true)
-                        .put("identityAssertion", "z".repeat(80))
-                        .toString()
-                        .toByteArray(Charsets.UTF_8),
-                )
                 req.method == "POST" && req.path == "/api/v1/feedback/guest" -> HttpRes(
                     extraHeaders = listOf(
                         "Set-Cookie" to "__Host-ylf-support-guest=guest_cookie_1; Path=/; HttpOnly; SameSite=Lax",
@@ -194,17 +164,21 @@ class M6SupportDiagnosticsTest {
                         .toString()
                         .toByteArray(Charsets.UTF_8),
                 )
-                req.method == "POST" && req.path == "/api/v1/session/exchange" -> HttpRes(
-                    extraHeaders = listOf(
-                        "Set-Cookie" to "__Host-ylf-support-session=sess_cookie_9; Path=/; HttpOnly; SameSite=Lax",
-                    ),
-                    bodyBytes = JSONObject()
-                        .put("ok", true)
-                        .put("user", JSONObject().put("userId", "user_m6"))
-                        .put("csrfToken", "csrf_user_9")
-                        .toString()
-                        .toByteArray(Charsets.UTF_8),
-                )
+                req.method == "POST" && req.path == "/api/v1/session/exchange" -> {
+                    val sent = JSONObject(req.body)
+                    assertEquals("tok_m6_secret", sent.getString("accessToken"))
+                    HttpRes(
+                        extraHeaders = listOf(
+                            "Set-Cookie" to "__Host-ylf-support-session=sess_cookie_9; Path=/; HttpOnly; SameSite=Lax",
+                        ),
+                        bodyBytes = JSONObject()
+                            .put("ok", true)
+                            .put("user", JSONObject().put("userId", exchangeUserId))
+                            .put("csrfToken", "csrf_user_9")
+                            .toString()
+                            .toByteArray(Charsets.UTF_8),
+                    )
+                }
                 req.method == "POST" && req.path == "/api/v1/private-feedback" -> {
                     assertEquals("csrf_guest_1", req.headers["x-csrf-token"])
                     assertEquals("__Host-ylf-support-guest=guest_cookie_1", req.headers["cookie"])
@@ -288,9 +262,7 @@ class M6SupportDiagnosticsTest {
             }
         }.use { server ->
             val service = SupportCenterService(
-                authorization = fakeAuth,
                 origin = server.origin,
-                exchangeUrl = "${server.origin}/sso-ticket",
             )
 
             // 1. Guest session & submission with screenshot
@@ -315,14 +287,15 @@ class M6SupportDiagnosticsTest {
             assertEquals("已计划", boardPage.items.first().statusTitle)
             assertEquals("cur_2", boardPage.nextCursor)
 
-            // 3. Consent gate & signed-in session + dashboard + disconnect
+            // 3. Direct session exchange UID verification & dashboard + disconnect
+            exchangeUserId = "other_user"
             try {
-                service.connect(identity = identity, consent = false)
-                fail("Expected consent required")
+                service.connect(identity = identity, consent = true)
+                fail("Expected mismatched UID rejection")
             } catch (e: SupportCenterException) {
-                assertEquals(SupportCenterError.CONSENT_REQUIRED, e.error)
+                assertEquals(SupportCenterError.INVALID_RESPONSE, e.error)
             }
-            promptMode = null
+            exchangeUserId = "user_m6"
             val userAccess = service.connect(identity = identity, consent = true)
             assertEquals("user_m6", userAccess.userID)
             val dashboard = service.dashboard(product = "www", access = userAccess)

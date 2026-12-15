@@ -26,10 +26,6 @@ import `fun`.yunle.apps.games.NativeRoomCreationError
 import `fun`.yunle.apps.games.NativeRoomCreationException
 import `fun`.yunle.apps.games.NativeRoomCreationService
 import `fun`.yunle.apps.games.sha256Hex
-import `fun`.yunle.apps.webruntime.HostAuthorizationServing
-import `fun`.yunle.apps.webruntime.HostSsoCode
-import `fun`.yunle.apps.webruntime.HostSsoPolicy
-import `fun`.yunle.apps.webruntime.HostSsoRequest
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -232,45 +228,24 @@ class NativeGamesAndCacheTest {
     }
 
     @Test
-    fun nativeRoomCreationFourStepSsoAndIdempotency() = runBlocking {
+    fun nativeRoomCreationDirectExchangeAndIdempotency() = runBlocking {
         val identity = AuthorizedAccount("user_9", "access_tok_9")
-        val fakeAuth = object : HostAuthorizationServing {
-            var promptMode: String? = "consent"
-            override suspend fun resolve(request: HostSsoRequest): HostSsoPolicy {
-                assertEquals("play-web", request.clientID)
-                return HostSsoPolicy(
-                    applicationID = "play",
-                    applicationName = "云乐坊游戏大厅",
-                    applicationOrigin = request.sourceOrigin,
-                    applicationIconURL = null,
-                    permissionDescription = "账号标识、昵称和头像",
-                    prompt = promptMode,
-                    version = "1",
-                    registrationFingerprint = "a".repeat(64),
-                )
-            }
-
-            override suspend fun issue(request: HostSsoRequest, identity: AuthorizedAccount): HostSsoCode =
-                HostSsoCode(code = "c".repeat(43), expiresAt = null)
-        }
+        var exchangeUserId = "user_9"
 
         StubHttpServer { req ->
             when {
-                req.method == "POST" && req.path == "/sso-ticket" -> Res(
-                    bodyBytes = JSONObject()
-                        .put("ok", true)
-                        .put("identityAssertion", "a".repeat(80))
-                        .toString()
-                        .toByteArray(Charsets.UTF_8),
-                )
-                req.method == "POST" && req.path == "/v1/session/exchange" -> Res(
-                    extraHeaders = listOf("Set-Cookie" to "__Host-ylf_play_session=play_sess_abc; Path=/; HttpOnly; Secure; SameSite=Lax"),
-                    bodyBytes = JSONObject()
-                        .put("ok", true)
-                        .put("user", JSONObject().put("userId", "user_9"))
-                        .toString()
-                        .toByteArray(Charsets.UTF_8),
-                )
+                req.method == "POST" && req.path == "/v1/session/exchange" -> {
+                    val sent = JSONObject(req.body)
+                    assertEquals("access_tok_9", sent.getString("accessToken"))
+                    Res(
+                        extraHeaders = listOf("Set-Cookie" to "__Host-ylf_play_session=play_sess_abc; Path=/; HttpOnly; Secure; SameSite=Lax"),
+                        bodyBytes = JSONObject()
+                            .put("ok", true)
+                            .put("user", JSONObject().put("userId", exchangeUserId))
+                            .toString()
+                            .toByteArray(Charsets.UTF_8),
+                    )
+                }
                 req.method == "POST" && req.path == "/v1/rooms" -> {
                     assertEquals("__Host-ylf_play_session=play_sess_abc", req.headers["cookie"])
                     assertNotNull(req.headers["idempotency-key"])
@@ -289,21 +264,20 @@ class NativeGamesAndCacheTest {
             }
         }.use { server ->
             val service = NativeRoomCreationService(
-                authorization = fakeAuth,
-                origin = "https://play.yunle.fun",
                 apiOrigin = server.origin,
-                exchangeUrl = "${server.origin}/sso-ticket",
             )
             val draft = NativeRoomCreationDraft(gameId = "gomoku", isPublic = true)
             val key = UUID.randomUUID()
 
+            exchangeUserId = "wrong_user"
             try {
-                service.create(draft, key, identity, consent = false)
-                fail("Expected consent required")
+                service.create(draft, key, identity, consent = true)
+                fail("Expected mismatched UID rejection")
             } catch (e: NativeRoomCreationException) {
-                assertEquals(NativeRoomCreationError.CONSENT_REQUIRED, e.error)
+                assertEquals(NativeRoomCreationError.INVALID_RESPONSE, e.error)
             }
 
+            exchangeUserId = "user_9"
             val intent = service.create(draft, key, identity, consent = true)
             assertEquals("PLAY88", intent.inviteCode)
             assertEquals("https://play.yunle.fun/room/PLAY88", intent.url)

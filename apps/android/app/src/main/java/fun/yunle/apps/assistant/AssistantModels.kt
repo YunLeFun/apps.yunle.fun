@@ -200,7 +200,7 @@ internal data class AssistantRunInput(
     }
 
     companion object {
-        const val BOT_ID = "agent-yunlefun-1g1ef4a470aefe98"
+        const val BOT_ID = "app-discovery"
     }
 }
 

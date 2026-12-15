@@ -8,10 +8,6 @@ import `fun`.yunle.apps.account.AuthorizedAccount
 import `fun`.yunle.apps.games.sha256Hex
 import `fun`.yunle.apps.games.writeAtomicUtf8
 import `fun`.yunle.apps.readString
-import `fun`.yunle.apps.webruntime.HostAuthorizationError
-import `fun`.yunle.apps.webruntime.HostAuthorizationException
-import `fun`.yunle.apps.webruntime.HostAuthorizationServing
-import `fun`.yunle.apps.webruntime.HostSsoRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,9 +24,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.Base64
 import java.util.Locale
 import java.util.UUID
 
@@ -56,13 +49,10 @@ internal interface SupportCenterServing {
 }
 
 internal class SupportCenterService(
-    private val authorization: HostAuthorizationServing,
     private val origin: String = DEFAULT_ORIGIN,
-    private val exchangeUrl: String = DEFAULT_EXCHANGE_URL,
 ) : SupportCenterServing {
     private val baseUrl = origin.trimEnd('/')
     private val isLocalTestOrigin = SupportUrlRules.isLoopbackOrigin(baseUrl)
-    private val rng = SecureRandom()
 
     init {
         require(baseUrl.startsWith("https://") || isLocalTestOrigin) {
@@ -88,63 +78,8 @@ internal class SupportCenterService(
             return SupportAccess(userID = null, csrfToken = csrf, cookies = guestCookies)
         }
 
-        val verifier = randomBase64Url()
-        val nonce = randomBase64Url()
-        val challenge = sha256Base64Url(verifier.toByteArray(Charsets.UTF_8))
-
-        val ssoRequest = HostSsoRequest.parse(
-            sourceOrigin = DEFAULT_ORIGIN,
-            parameters = JSONObject()
-                .put("clientId", "support-web")
-                .put("redirectUri", "$DEFAULT_ORIGIN/")
-                .put("nonce", nonce)
-                .put("codeChallenge", challenge)
-                .put("codeChallengeMethod", "S256")
-                .put("scope", JSONArray().put("identity:bootstrap")),
-        )
-
-        val code = try {
-            val policy = authorization.resolve(ssoRequest)
-            if (policy.applicationID != "support") {
-                throw SupportCenterException(SupportCenterError.INVALID_RESPONSE)
-            }
-            if (policy.prompt != null && !consent) {
-                throw SupportCenterException(SupportCenterError.CONSENT_REQUIRED)
-            }
-            authorization.issue(ssoRequest, identity)
-        } catch (e: HostAuthorizationException) {
-            when (e.error) {
-                HostAuthorizationError.UNAUTHORIZED -> throw SupportCenterException(SupportCenterError.UNAUTHORIZED, e)
-                HostAuthorizationError.INVALID_RESPONSE -> throw SupportCenterException(SupportCenterError.INVALID_RESPONSE, e)
-                else -> throw SupportCenterException(SupportCenterError.UNAVAILABLE, e)
-            }
-        }
-
-        val exchangeBody = JSONObject()
-            .put("action", "exchangeSsoCode")
-            .put("clientId", "support-web")
-            .put("redirectUri", ssoRequest.redirectURI)
-            .put("scope", "identity:bootstrap")
-            .put("code", code.code)
-            .put("nonce", nonce)
-            .put("codeVerifier", verifier)
-            .toString()
-
-        val (exchangeJson, _) = sendAbsoluteJson(
-            urlString = exchangeUrl,
-            method = "POST",
-            body = exchangeBody,
-            expectedOrigin = DEFAULT_ORIGIN,
-        )
-        val assertion = exchangeJson.readString("identityAssertion").orEmpty()
-        if (exchangeJson.opt("ok") != true || assertion.length !in 64..8192) {
-            throw SupportCenterException(SupportCenterError.INVALID_RESPONSE)
-        }
-
         val sessionExchangeBody = JSONObject()
             .put("accessToken", identity.accessToken)
-            .put("identityAssertion", assertion)
-            .put("nonce", nonce)
             .toString()
         val (connectedJson, cookies) = requestJson(
             path = "api/v1/session/exchange",
@@ -363,20 +298,8 @@ internal class SupportCenterService(
         }
     }
 
-    private fun randomBase64Url(): String {
-        val bytes = ByteArray(32)
-        rng.nextBytes(bytes)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    }
-
-    private fun sha256Base64Url(input: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
-    }
-
     companion object {
         const val DEFAULT_ORIGIN = "https://support.yunle.fun"
-        const val DEFAULT_EXCHANGE_URL = "https://api.yunle.fun/v1/auth/sso/tickets"
         const val GUEST_COOKIE_NAME = "__Host-ylf-support-guest"
         const val SESSION_COOKIE_NAME = "__Host-ylf-support-session"
         const val MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024

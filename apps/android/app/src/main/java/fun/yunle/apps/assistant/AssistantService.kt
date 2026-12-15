@@ -1,7 +1,7 @@
 package `fun`.yunle.apps.assistant
 
 import `fun`.yunle.apps.account.AuthorizedAccount
-import `fun`.yunle.apps.account.CloudbaseAuthService
+import `fun`.yunle.apps.account.YunleAuthService
 import `fun`.yunle.apps.games.sha256Hex
 import `fun`.yunle.apps.games.writeAtomicUtf8
 import kotlinx.coroutines.CancellationException
@@ -30,15 +30,15 @@ internal interface AssistantServing {
 }
 
 internal class AssistantService(
-    private val gatewayOrigin: String = CloudbaseAuthService.GATEWAY_ORIGIN,
+    private val apiOrigin: String = YunleAuthService.PLATFORM_API_ORIGIN,
     private val appsOrigin: String = "https://apps.yunle.fun",
 ) : AssistantServing {
-    private val baseGateway = gatewayOrigin.trimEnd('/')
+    private val baseApi = apiOrigin.trimEnd('/')
     private val baseApps = appsOrigin.trimEnd('/')
 
     override fun streamEvents(input: AssistantRunInput, identity: AuthorizedAccount): Flow<AssistantEvent> = flow {
         val bodyBytes = input.toJsonBytes()
-        val url = "$baseGateway/v1/aibot/bots/${AssistantRunInput.BOT_ID}/send-message"
+        val url = "$baseApi/v1/apps/assistant/stream"
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             instanceFollowRedirects = false

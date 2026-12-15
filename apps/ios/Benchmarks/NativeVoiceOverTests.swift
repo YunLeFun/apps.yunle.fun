@@ -362,14 +362,12 @@ final class NativeVoiceOverTests: XCTestCase {
             try seek("登录云乐坊", service: voiceOver, speech: speech)
             app.buttons["me.login"].doubleTap()
             XCTAssertTrue(app.navigationBars["账号"].waitForExistence(timeout: 5))
-            let phoneField = app.textFields["login.phone"]
-            XCTAssertTrue(phoneField.exists)
-            try seek("手机号", service: voiceOver, speech: speech, labelBoundary: true)
-            let utterance = try voiceOver.currentSpeech().utterance
-            XCTAssertTrue(utterance.contains("文本栏"), "Read the phone text field, not the login-method picker: \(utterance)")
-            XCTAssertTrue(phoneField.isHittable, "VoiceOver must reveal the actual phone field")
+            let submit = app.buttons["login.submit"]
+            XCTAssertTrue(submit.waitForExistence(timeout: 5))
+            try seek("前往云乐坊认证中心登录", service: voiceOver, speech: speech, labelBoundary: true)
+            XCTAssertTrue(submit.isHittable, "VoiceOver must reveal the OIDC sign-in button")
             let screenshot = XCTAttachment(screenshot: app.screenshot())
-            screenshot.name = "voiceover-login-field-\(large ? "largest" : "standard")"
+            screenshot.name = "voiceover-login-submit-\(large ? "largest" : "standard")"
             screenshot.lifetime = .keepAlways; add(screenshot)
             try seek("取消", service: voiceOver, speech: speech, forward: false)
             app.buttons["取消"].doubleTap()

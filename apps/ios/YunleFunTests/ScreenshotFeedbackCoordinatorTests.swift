@@ -347,8 +347,9 @@ private final class ScreenshotFeedbackFixture {
         AuthHTTPProtocol.register(authHost, fixture: authHTTP)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [AuthHTTPProtocol.self]
-        let accounts = AccountStore(session: AccountSession(api: CloudbaseAuthService(
-            session: URLSession(configuration: configuration), origin: URL(string: "https://\(authHost)")!), vault: BillingMemoryVault()))
+        let authURL = URL(string: "https://\(authHost)")!
+        let accounts = AccountStore(session: AccountSession(api: YunleAuthService(
+            session: URLSession(configuration: configuration), authOrigin: authURL, apiOrigin: authURL), vault: BillingMemoryVault()))
         await accounts.restore()
         let logs = DiagnosticLogStore(directory: logDirectory)
         logs.record(.info, message: "host.screenshot-feedback.fixture.ready")

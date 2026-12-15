@@ -24,7 +24,12 @@ final class MacManagedSSOLiveTests: XCTestCase {
         let id: String
         let environment: String
         let username: String
-        let password: String
+        let code: String
+        let codeVerifier: String
+        let redirectURI: String
+        var oidcRequest: OidcSignInRequest {
+            OidcSignInRequest(code: code, codeVerifier: codeVerifier, redirectURI: redirectURI)
+        }
     }
     private struct Pool: Decodable { let accounts: [Credential] }
     private struct Checkpoint: Codable {
@@ -143,7 +148,7 @@ final class MacManagedSSOLiveTests: XCTestCase {
         completeStage()
 
         mark("account-a-auto-sso")
-        try await store.passwordSignIn(identifier: credentials[0].username, password: credentials[0].password, captcha: nil)
+        try await store.signInWithOidc(credentials[0].oidcRequest)
         guard let ownerA = store.user?.id, store.user?.isUsable == true else { throw Failure.observation }
         let profileA = try await open(app, owner: ownerA, profiles: profiles)
         try await verifySignedIn(ownerA)
@@ -152,7 +157,7 @@ final class MacManagedSSOLiveTests: XCTestCase {
 
         mark("account-b-isolation-auto-sso")
         let oldA = WeakWebView(createdRuntime.webView)
-        try await store.passwordSignIn(identifier: credentials[1].username, password: credentials[1].password, captcha: nil)
+        try await store.signInWithOidc(credentials[1].oidcRequest)
         guard let ownerB = store.user?.id, ownerB != ownerA, store.user?.isUsable == true,
               createdRuntime.webView == nil else { throw Failure.observation }
         window?.contentView = nil
@@ -190,7 +195,7 @@ final class MacManagedSSOLiveTests: XCTestCase {
         completeStage()
 
         mark("account-a-relogin-uses-new-profile")
-        try await store.passwordSignIn(identifier: credentials[0].username, password: credentials[0].password, captcha: nil)
+        try await store.signInWithOidc(credentials[0].oidcRequest)
         guard store.user?.id == ownerA else { throw Failure.observation }
         let newA = try await open(app, owner: ownerA, profiles: profiles)
         guard ![profileA, profileB, guest].contains(newA), try await draftMatches(nil) else { throw Failure.observation }
@@ -391,7 +396,7 @@ final class MacManagedSSOLiveTests: XCTestCase {
         let pool = try JSONDecoder().decode(Pool.self, from: data)
         let expected = ["production-zero-balance": "ylf_prod_zero", "production-standard": "ylf_prod_standard"]
         guard pool.accounts.count == 2, Set(pool.accounts.map(\.id)) == Set(expected.keys),
-              pool.accounts.allSatisfy({ $0.environment == "production" && $0.username == expected[$0.id] && !$0.password.isEmpty }),
+              pool.accounts.allSatisfy({ $0.environment == "production" && $0.username == expected[$0.id] && !$0.code.isEmpty && !$0.codeVerifier.isEmpty }),
               let first = pool.accounts.first(where: { $0.id == "production-zero-balance" }),
               let second = pool.accounts.first(where: { $0.id == "production-standard" }) else { throw Failure.setup }
         return [first, second]
@@ -442,7 +447,7 @@ final class CallbackResult<Value>: @unchecked Sendable {
 /// unique Keychain item makes a failed sign-out retryable after process exit.
 actor ManagedHostAuth: AccountAuthenticating {
     private struct Entry: Codable, Equatable { let token: String; let deviceID: String }
-    private let api = CloudbaseAuthService()
+    private let api = YunleAuthService()
     private let journal: KeychainAccountVault
     private var entries: [Entry]
     init(journal: KeychainAccountVault) throws {
@@ -474,8 +479,8 @@ actor ManagedHostAuth: AccountAuthenticating {
         }
         guard !failed, entries.isEmpty else { throw AccountError.unavailable }
     }
-    func passwordSignIn(identifier: String, password: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse {
-        let response = try await api.passwordSignIn(identifier: identifier, password: password, deviceID: deviceID, captcha: captcha)
+    func exchangeAuthorizationCode(_ request: OidcSignInRequest, deviceID: String) async throws -> AuthTokenResponse {
+        let response = try await api.exchangeAuthorizationCode(request, deviceID: deviceID)
         return try await remember(response, deviceID: deviceID)
     }
     func refresh(_ refreshToken: String, deviceID: String) async throws -> AuthTokenResponse {
@@ -488,19 +493,11 @@ actor ManagedHostAuth: AccountAuthenticating {
     func signOut(accessToken: String, deviceID: String) async throws {
         do { try await api.signOut(accessToken: accessToken, deviceID: deviceID) }
         catch AccountError.expiredSession {
-            // A previous successful revoke or rotation may already invalidate an
-            // older journal entry; confirm it cannot read the host profile.
             do { _ = try await api.user(accessToken: accessToken, deviceID: deviceID); throw AccountError.unavailable }
             catch AccountError.expiredSession { }
         }
         entries.removeAll { $0.token == accessToken && $0.deviceID == deviceID }
         try journal.write(JSONEncoder().encode(entries))
     }
-    // This fixture performs password login only; business/profile writes and
-    // verification sends are never delegated to the production API.
-    func sendVerification(address: VerificationAddress, deviceID: String, captcha: String?) async throws -> VerificationChallenge { throw AccountError.unavailable }
-    func verify(_ challenge: VerificationChallenge, code: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse { throw AccountError.unavailable }
     func updateProfile(userID: String, name: String, description: String, accessToken: String, deviceID: String) async throws { throw AccountError.unavailable }
-    func captcha(deviceID: String) async throws -> CaptchaImage { throw AccountError.unavailable }
-    func verifyCaptcha(token: String, text: String, deviceID: String) async throws -> String { throw AccountError.unavailable }
 }

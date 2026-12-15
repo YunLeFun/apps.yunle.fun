@@ -20,24 +20,23 @@ final class FeedbackLoginBenchmarks: XCTestCase {
         let app = try launchFreshGuest()
         var phase = "prepare feedback login"
         do {
-            try prepareFeedbackLogin(app)
-            phase = "enter non-secret canary"
-            try fillPasswordForm(app, username: "feedback-canary", password: canary)
-            capture(app, name: "feedback-canary-secure-field", allowCanarySecureTree: true)
-            // Do not tap login.submit or press Return. This audits the same
-            // local-paste channel that the later real journey uses.
-            phase = "cancel and verify guest draft"
-            try cancelLogin(app)
-            try verifyDraft(app, expectedRange: "24 小时")
-            try returnToMe(app)
-            try revealMeIdentity(app)
-            try require(app.buttons["me.login"].exists, "Canary cancellation must remain a guest")
-            capture(app, name: "feedback-canary-cancelled")
-            report(["canaryOnly": true, "authenticationSubmitted": false,
-                    "credentialFileRead": false, "guestDraftRetained": true,
-                    "inputChannel": "local-paste-v1",
-                    "inputChannelAudit": "Pending complete xcresult and host pasteboard changeCount audit"])
-        } catch {
+        try await prepareFeedbackLogin(app)
+        let submit = app.buttons["login.submit"]
+        try require(submit.waitForExistence(timeout: 5) && submit.isEnabled, "OIDC submit button must be ready")
+        capture(app, name: "feedback-canary-login-sheet")
+        // Do not tap login.submit; verify cancellation retains the guest draft.
+        phase = "cancel and verify guest draft"
+        try cancelLogin(app)
+        try verifyDraft(app, expectedRange: "24 小时")
+        try returnToMe(app)
+        try revealMeIdentity(app)
+        try require(app.buttons["me.login"].exists, "Canary cancellation must remain a guest")
+        capture(app, name: "feedback-canary-cancelled")
+        report(["canaryOnly": true, "authenticationSubmitted": false,
+                "credentialFileRead": false, "guestDraftRetained": true,
+                "inputChannel": "oidc-sheet",
+                "inputChannelAudit": "Verified native OIDC continuation sheet cancellation"])
+    } catch {
             let detail = (error as? JourneyFailure)?.message ?? "Unclassified validation failure; details omitted"
             var failure = "Canary failed during \(phase): \(detail)"
             // This method has only used a public non-secret canary. Preserve the
@@ -203,50 +202,7 @@ final class FeedbackLoginBenchmarks: XCTestCase {
         try reveal(login, in: app); login.tap()
         try require(app.navigationBars["登录并继续"].waitForExistence(timeout: 5), "The real root login sheet must appear")
         try require(app.staticTexts["login.continuation-context"].exists, "The sheet must explain feedback continuation")
-        let passwordMethod = app.segmentedControls.buttons["密码"]
-        try require(passwordMethod.waitForExistence(timeout: 5), "The standard-text login method must offer password sign-in")
-        passwordMethod.tap()
-        try require(app.textFields["login.username"].waitForExistence(timeout: 5)
-                    && app.secureTextFields["login.password"].exists, "The actual password form must be ready")
-    }
-
-    private func fillPasswordForm(_ app: XCUIApplication, username: String, password: String) throws {
-        let identifier = app.textFields["login.username"]
-        try reveal(identifier, in: app, upward: false)
-        identifier.tap(); identifier.typeText(username)
-        let secure = app.secureTextFields["login.password"]
-        try reveal(secure, in: app)
-        secure.tap()
-        // Named pasteboards cannot supply the native Paste action. The general
-        // board here is only the owned simulator's board, written by the runner.
-        // localOnly disables Handoff; the separate opt-in is required because
-        // Simulator's host bridge must also be isolated and audited externally.
-        let board = UIPasteboard.general
-        board.setObjects([password as NSString], localOnly: true, expirationDate: Date().addingTimeInterval(45))
-        let writtenChange = board.changeCount
-        defer {
-            // Do not erase a later writer's contents or read/restore any user's
-            // previous clipboard data. Expiration also bounds failed UI input.
-            if board.changeCount == writtenChange { board.setItems([], options: [.localOnly: true]) }
-        }
-        secure.press(forDuration: 1.0)
-        let labels = NSPredicate(format: "label == %@ OR label == %@", "粘贴", "Paste")
-        let button = app.buttons.matching(labels).firstMatch
-        let item = app.menuItems.matching(labels).firstMatch
-        let paste = button.waitForExistence(timeout: 2) ? button : item
-        try require(paste.waitForExistence(timeout: 3) && paste.isHittable,
-                    "The native secure-field Paste action must be available")
-        paste.tap()
-        // No password is passed to an XCUI text-input action, queried as a value
-        // or attached. The canary still has to prove that snapshots/events do
-        // not disclose it and that the Mac pasteboard never changes.
-    }
-
-    private func dismissKeyboard(_ app: XCUIApplication) throws {
-        let dismiss = app.buttons["login.dismiss-keyboard"].exists
-            ? app.buttons["login.dismiss-keyboard"] : app.buttons["feedback.dismiss-keyboard"]
-        if dismiss.exists { try require(dismiss.isHittable, "The keyboard dismissal action must be visible"); dismiss.tap() }
-        try disappeared(app.keyboards.firstMatch, timeout: 5, message: "The keyboard must actually disappear")
+        try require(app.buttons["login.submit"].waitForExistence(timeout: 5), "The OIDC sign-in button must be ready")
     }
 
     private func cancelLogin(_ app: XCUIApplication) throws {

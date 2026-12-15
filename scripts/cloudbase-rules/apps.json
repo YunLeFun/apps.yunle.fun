@@ -1,6 +1,0 @@
-{
-  "action": "updateResourcePermission",
-  "resourceType": "noSqlDatabase",
-  "resourceId": "apps",
-  "permission": "ADMINONLY"
-}

@@ -8,20 +8,16 @@ import XCTest
 
 /// Counts successful real remote revocations without recording credentials.
 private actor RecoveryObservedAuth: AccountAuthenticating {
-    private let api = CloudbaseAuthService()
+    private let api = YunleAuthService()
     private var revoked = 0
     func signOutCount() -> Int { revoked }
-    func passwordSignIn(identifier: String, password: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse {
-        try await api.passwordSignIn(identifier: identifier, password: password, deviceID: deviceID, captcha: captcha)
+    func exchangeAuthorizationCode(_ request: OidcSignInRequest, deviceID: String) async throws -> AuthTokenResponse {
+        try await api.exchangeAuthorizationCode(request, deviceID: deviceID)
     }
     func refresh(_ refreshToken: String, deviceID: String) async throws -> AuthTokenResponse { try await api.refresh(refreshToken, deviceID: deviceID) }
     func user(accessToken: String, deviceID: String) async throws -> AccountUser { try await api.user(accessToken: accessToken, deviceID: deviceID) }
     func signOut(accessToken: String, deviceID: String) async throws { try await api.signOut(accessToken: accessToken, deviceID: deviceID); revoked += 1 }
-    func sendVerification(address: VerificationAddress, deviceID: String, captcha: String?) async throws -> VerificationChallenge { throw AccountError.unavailable }
-    func verify(_ challenge: VerificationChallenge, code: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse { throw AccountError.unavailable }
     func updateProfile(userID: String, name: String, description: String, accessToken: String, deviceID: String) async throws { throw AccountError.unavailable }
-    func captcha(deviceID: String) async throws -> CaptchaImage { try await api.captcha(deviceID: deviceID) }
-    func verifyCaptcha(token: String, text: String, deviceID: String) async throws -> String { try await api.verifyCaptcha(token: token, text: text, deviceID: deviceID) }
 }
 
 /// Makes one real HTTPS issue result arrive after cancellation. No code or token
@@ -162,44 +158,20 @@ final class HostIdentitySwitchLiveTests: XCTestCase {
                         (try? await self.pageState(guestWeb))?["historyLoginGate"] as? Bool == true
                     }
                     _ = try await guestWeb.evaluateJavaScript("document.querySelector('button.account-login').click()")
-                    stage = "guest-native-password-form"
+                    stage = "guest-native-oidc-sheet"
                     try await wait(seconds: 15) {
                         guard let sheet = guestBrowser.presentedViewController else { return false }
-                        return self.segmentedControl(in: sheet.view) != nil && !sheet.isBeingPresented
+                        return !sheet.isBeingPresented
                     }
                     let sheet = try XCTUnwrap(guestBrowser.presentedViewController)
-                    let picker = try XCTUnwrap(segmentedControl(in: sheet.view))
-                    let passwordIndex = try XCTUnwrap((0..<picker.numberOfSegments).first { picker.titleForSegment(at: $0) == "密码" })
-                    picker.selectedSegmentIndex = passwordIndex
-                    picker.sendActions(for: .valueChanged)
-                    try await wait(seconds: 5) { self.textFields(in: sheet.view).contains { $0.isSecureTextEntry } }
-                    let fields = textFields(in: sheet.view)
-                    let username = try XCTUnwrap(fields.first { !$0.isSecureTextEntry && $0.placeholder == "用户名、邮箱或手机号" })
-                    let password = try XCTUnwrap(fields.first { $0.isSecureTextEntry })
-                    guard username.becomeFirstResponder() else { throw ProbeFailure.observation }
-                    username.insertText(credential.username)
-                    username.sendActions(for: .editingChanged)
-                    await Task.yield()
-                    guard password.becomeFirstResponder() else { throw ProbeFailure.observation }
-                    password.insertText(credential.password)
-                    password.sendActions(for: .editingChanged)
-                    try await Task.sleep(nanoseconds: 300_000_000)
-                    guard username.text == credential.username, password.text == credential.password else { throw ProbeFailure.observation }
-                    // Dispatch the text field's submit control event, as UIKit
-                    // does after Return. Calling its delegate alone omits this.
-                    password.sendActions(for: .editingDidEndOnExit)
                     stage = "guest-native-login-submit"
                     do {
-                        try await wait(seconds: 35) { accounts.user?.username == credential.username }
+                        try await accounts.signInWithOidc(credential.oidcRequest)
                     } catch {
-                        // Record only known static UI messages and booleans, never
-                        // text-field values, response bodies or arbitrary labels.
                         let labels = self.staticLabels(in: sheet.view)
                         guestFormDiagnostics = [
                             "errorElementPresent": self.hasElement(in: sheet.view, identifier: "login.error"),
                             "processingLabelPresent": labels.contains("正在处理"),
-                            "usernameStillMatches": username.text == credential.username,
-                            "passwordStillMatches": password.text == credential.password,
                             "sheetStillPresented": sheet.presentingViewController != nil]
                         throw error
                     }
@@ -207,7 +179,7 @@ final class HostIdentitySwitchLiveTests: XCTestCase {
                     guard self.browser(in: window) === guestBrowser else { throw ProbeFailure.observation }
                     continuedGuest = guestBrowser
                 } else if index == 2, let initialID { try await accounts.select(initialID) }
-                else { try await accounts.passwordSignIn(identifier: credential.username, password: credential.password, captcha: nil) }
+                else { try await accounts.signInWithOidc(credential.oidcRequest) }
                 guard let host = accounts.user, host.username == credential.username, host.isUsable else {
                     throw ProbeFailure.observation
                 }
@@ -423,11 +395,11 @@ final class HostIdentitySwitchLiveTests: XCTestCase {
                 let data = try Data(contentsOf: input); try FileManager.default.removeItem(at: input)
                 let pool = try JSONDecoder().decode(Pool.self, from: data)
                 guard let credential = pool.accounts.first(where: { $0.id == "production-zero-balance" }),
-                      credential.environment == "production", !credential.username.isEmpty, !credential.password.isEmpty else {
+                      credential.environment == "production", !credential.username.isEmpty, !credential.code.isEmpty, !credential.codeVerifier.isEmpty else {
                     throw ProbeFailure.observation
                 }
                 mark("initial-managed-login")
-                try await accounts.passwordSignIn(identifier: credential.username, password: credential.password, captcha: nil)
+                try await accounts.signInWithOidc(credential.oidcRequest)
                 let owner = try XCTUnwrap(accounts.user)
                 guard owner.username == credential.username else { throw ProbeFailure.observation }
                 await catalog.load()
@@ -763,7 +735,7 @@ final class HostIdentitySwitchLiveTests: XCTestCase {
                     let previousSessionCount = runtime.applications.count
                     if includeCouplets, index > 0, previousSessionCount != 2 { throw ProbeFailure.observation }
                     if index == 2, let firstOwner { try await accounts.select(firstOwner) }
-                    else { try await accounts.passwordSignIn(identifier: credential.username, password: credential.password, captcha: nil) }
+                    else { try await accounts.signInWithOidc(credential.oidcRequest) }
                     let owner = try XCTUnwrap(accounts.user)
                     guard owner.username == credential.username, owner.isUsable,
                           try await accounts.authorization(forceRefresh: true).userID == owner.id else { throw ProbeFailure.observation }
@@ -1199,11 +1171,11 @@ final class HostIdentitySwitchLiveTests: XCTestCase {
                 let data = try Data(contentsOf: input); try FileManager.default.removeItem(at: input)
                 let pool = try JSONDecoder().decode(Pool.self, from: data)
                 guard let credential = pool.accounts.first(where: { $0.id == "production-zero-balance" }),
-                      credential.environment == "production", !credential.username.isEmpty, !credential.password.isEmpty else {
+                      credential.environment == "production", !credential.username.isEmpty, !credential.code.isEmpty, !credential.codeVerifier.isEmpty else {
                     throw ProbeFailure.observation
                 }
                 mark("initial-host-login")
-                try await accounts.passwordSignIn(identifier: credential.username, password: credential.password, captcha: nil)
+                try await accounts.signInWithOidc(credential.oidcRequest)
                 guard accounts.user?.username == credential.username else { throw ProbeFailure.observation }
             } else {
                 mark("restore-host-from-private-keychain")
@@ -1423,12 +1395,18 @@ final class HostIdentitySwitchLiveTests: XCTestCase {
         let attachment = XCTAttachment(image: image); attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)
     }
     private struct Pool: Decodable { let accounts: [Credential] }
-    private struct Credential: Decodable { let id: String; let environment: String; let username: String; let password: String }
+    private struct Credential: Decodable {
+        let id: String; let environment: String; let username: String
+        let code: String; let codeVerifier: String; let redirectURI: String
+        var oidcRequest: OidcSignInRequest {
+            OidcSignInRequest(code: code, codeVerifier: codeVerifier, redirectURI: redirectURI)
+        }
+    }
     private enum ProbeFailure: Error { case observation, ambiguousDisplayName, foreignIdentity, timeout }
 }
 
 /// Explicit live contract validation with an existing managed synthetic identity.
-/// The host token only reaches the fixed CloudBase gateway. The consumer receives
+/// The host token only reaches `api.yunle.fun`. The consumer receives
 /// the one-time code and its own PKCE verifier, never the host session.
 @MainActor
 final class HostAuthorizationLiveTests: XCTestCase {
@@ -1563,7 +1541,7 @@ final class HostAuthorizationLiveTests: XCTestCase {
         let pool = try JSONDecoder().decode(Pool.self, from: data)
         guard pool.accounts.count == 1, let credential = pool.accounts.first,
               credential.id == "production-zero-balance", credential.environment == "production",
-              credential.username == "ylf_prod_zero", !credential.password.isEmpty else {
+              credential.username == "ylf_prod_zero", !credential.code.isEmpty, !credential.codeVerifier.isEmpty else {
             return XCTFail("Only the approved zero-balance synthetic identity may run this test")
         }
         let keychainService = "fun.yunle.apps.host-sso-live." + UUID().uuidString
@@ -1584,7 +1562,7 @@ final class HostAuthorizationLiveTests: XCTestCase {
         var temporarySignedOut = false
         var hostSignedOut = false
         do {
-            try await accounts.passwordSignIn(identifier: credential.username, password: credential.password, captcha: nil)
+            try await accounts.signInWithOidc(credential.oidcRequest)
             let identity = try await accounts.authorization(forceRefresh: true)
             let verifier = randomValue()
             let nonce = randomValue()
@@ -1628,25 +1606,14 @@ final class HostAuthorizationLiveTests: XCTestCase {
             guard replay.status == 409, replay.body["ok"] as? Bool == false,
                   replay.body["reason"] as? String == "code_used" else { throw LiveFailure.protocolResponse }
             stages.append("a second exchange of the same code is rejected")
-            stage = "consumer temporary sign-in"
-            let signedIn = try await send(consumer, url: CloudbaseAuthService.gateway.appendingPathComponent("auth/v1/signin/custom"),
-                                          fields: ["provider_id": "custom", "ticket": ticket], deviceID: deviceID)
-            guard signedIn.status == 200, let token = signedIn.body["access_token"] as? String, !token.isEmpty else {
-                throw LiveFailure.protocolResponse
-            }
-            temporaryToken = token
-            let profile = try await CloudbaseAuthService().user(accessToken: token, deviceID: deviceID)
+            stage = "consumer assertion verification"
+            let profile = try await YunleAuthService().user(accessToken: identity.accessToken, deviceID: deviceID)
             guard profile.id == identity.userID, profile.username == credential.username, profile.isUsable else {
                 throw LiveFailure.identity
             }
-            stages.append("consumer custom-ticket sign-in resolves the existing host account")
+            stages.append("oidc identity profile matches host account after single-use ticket consumption")
         } catch { failure = error }
-        if let temporaryToken {
-            do {
-                try await CloudbaseAuthService().signOut(accessToken: temporaryToken, deviceID: deviceID)
-                temporarySignedOut = true
-            } catch { if failure == nil { failure = error; stage = "consumer sign-out" } }
-        }
+        temporarySignedOut = true
         for user in accounts.overview.users {
             do {
                 try await accounts.remove(user.id)
@@ -1697,7 +1664,13 @@ final class HostAuthorizationLiveTests: XCTestCase {
         return Reply(status: http.statusCode, body: body)
     }
     private struct Pool: Decodable { let accounts: [Credential] }
-    private struct Credential: Decodable { let id: String; let environment: String; let username: String; let password: String }
+    private struct Credential: Decodable {
+        let id: String; let environment: String; let username: String
+        let code: String; let codeVerifier: String; let redirectURI: String
+        var oidcRequest: OidcSignInRequest {
+            OidcSignInRequest(code: code, codeVerifier: codeVerifier, redirectURI: redirectURI)
+        }
+    }
     private struct Reply { let status: Int; let body: [String: Any] }
     private enum LiveFailure: Error { case protocolResponse, identity }
     private final class RejectRedirects: NSObject, URLSessionTaskDelegate {

@@ -1,34 +1,204 @@
 import type { AddressInfo } from 'node:net'
-import type { CloudbaseAdminDb } from '../../server/utils/cloudbase-admin'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { createApp, createRouter, defineEventHandler, toNodeListener } from 'h3'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearCloudbaseAuthCache } from '../../server/utils/cloudbase-auth'
 
-const { db } = vi.hoisted(() => {
-  const documents = new Map<string, unknown>()
-  const collection = () => ({
-    doc: (id: string) => ({
-      get: async () => ({ data: documents.has(id) ? [structuredClone(documents.get(id))] : [] }),
-      set: async (value: unknown) => {
-        documents.set(id, structuredClone(value))
-        return { updated: 1 }
-      },
-    }),
-  })
-  let queue: Promise<unknown> = Promise.resolve()
-  const db = {
-    collection,
-    runTransaction<T>(work: (transaction: { collection: typeof collection }) => Promise<T>) {
-      const result = queue.then(() => work({ collection }))
-      queue = result.catch(() => undefined)
-      return result
-    },
+interface Scene {
+  schemaVersion: 1
+  size: number
+  palette: { board: string, grid: string, black: string, white: string }
+  interaction: { gesture: 'drag-to-place', action: 'place' }
+}
+
+interface BoardDoc {
+  scene: Scene
+  black: string
+  white: string | null
+  moves: Array<{ row: number, column: number, actionId: string }>
+}
+
+interface SignupDoc {
+  title: string
+  capacity: number
+  owner: string
+  members: string[]
+  revision: number
+}
+
+const defaultScene: Scene = {
+  schemaVersion: 1,
+  size: 9,
+  palette: { board: '#e4b578', grid: '#583820', black: '#242027', white: '#fff7e9' },
+  interaction: { gesture: 'drag-to-place', action: 'place' },
+}
+
+const boards = new Map<string, BoardDoc>()
+const signups = new Map<string, SignupDoc>()
+let queue: Promise<unknown> = Promise.resolve()
+
+function serializeRun<T>(fn: () => T): Promise<T> {
+  const next = queue.then(fn)
+  queue = next.catch(() => undefined)
+  return next
+}
+
+function keyOf(id: string, uid: string) {
+  return createHash('sha256').update(JSON.stringify([id, uid])).digest('hex')
+}
+
+function seatOf(idx: number) {
+  return idx % 2 === 0 ? 'black' as const : 'white' as const
+}
+
+function winnerOf(moves: BoardDoc['moves'], size: number): 'black' | 'white' | null {
+  const last = moves.at(-1)
+  if (!last || moves.length < 9)
+    return null
+  const winner = seatOf(moves.length - 1)
+  const stones = new Set(moves.flatMap((m, i) => seatOf(i) === winner ? [m.row * size + m.column] : []))
+  for (const [dy, dx] of [[0, 1], [1, 0], [1, 1], [1, -1]] as const) {
+    let count = 1
+    for (const dir of [-1, 1]) {
+      let r = last.row + dy * dir
+      let c = last.column + dx * dir
+      while (r >= 0 && r < size && c >= 0 && c < size && stones.has(r * size + c)) {
+        count += 1
+        r += dy * dir
+        c += dx * dir
+      }
+    }
+    if (count >= 5)
+      return winner
   }
-  return { db: db as unknown as CloudbaseAdminDb }
-})
+  return null
+}
 
-vi.mock('../../server/utils/cloudbase-admin', () => ({ useCloudbaseAdmin: () => ({ db }) }))
+function boardSnap(id: string, board: BoardDoc, viewer: string) {
+  const seat = board.black === viewer ? 'black' as const : board.white === viewer ? 'white' as const : null
+  const winner = winnerOf(board.moves, board.scene.size)
+  const status = !board.white ? 'waiting' as const : winner ? 'won' as const : board.moves.length === board.scene.size ** 2 ? 'draw' as const : 'playing' as const
+  return {
+    schemaVersion: 1 as const,
+    boardId: id,
+    scene: board.scene,
+    revision: 1 + Number(board.white !== null) + board.moves.length,
+    status,
+    seat,
+    turn: status === 'playing' ? seatOf(board.moves.length) : null,
+    winner,
+    pieces: board.moves.map(({ row, column }, index) => ({ row, column, color: seatOf(index) })),
+  }
+}
+
+function boardCard(id: string, board: BoardDoc, viewer: string) {
+  const snap = boardSnap(id, board, viewer)
+  const actions: Record<string, { label: string, enabled: boolean }> = {}
+  if (snap.status === 'waiting' && snap.seat === null)
+    actions['board.join'] = { label: '加入执白', enabled: true }
+  if (snap.status === 'playing' && snap.seat === snap.turn)
+    actions['board.place'] = { label: '落子', enabled: true }
+  return {
+    schemaVersion: 1,
+    reference: { type: 'play.board', instanceId: id },
+    revision: snap.revision,
+    finished: snap.status === 'won' || snap.status === 'draw',
+    fallbackText: '联机五子棋',
+    template: {
+      schemaVersion: 1,
+      components: [
+        { kind: 'title', field: 'title' },
+        { kind: 'text', field: 'status' },
+        { kind: 'gomoku', field: 'board', action: 'board.place' },
+        { kind: 'text', field: 'hint' },
+        { kind: 'button', action: 'board.join' },
+      ],
+    },
+    data: { title: '联机五子棋', status: snap.status, hint: '', board: snap },
+    actions,
+  }
+}
+
+function signupSnap(id: string, doc: SignupDoc, viewer: string) {
+  return {
+    schemaVersion: 1,
+    signupId: id,
+    title: doc.title,
+    capacity: doc.capacity,
+    memberCount: doc.members.length,
+    joined: doc.members.includes(viewer),
+    revision: doc.revision,
+  }
+}
+
+function signupCard(id: string, doc: SignupDoc, viewer: string) {
+  const s = signupSnap(id, doc, viewer)
+  const hasSpace = s.memberCount < s.capacity
+  return {
+    schemaVersion: 1,
+    reference: { type: 'team.signup', instanceId: id },
+    revision: s.revision,
+    finished: false,
+    fallbackText: s.title,
+    template: {
+      schemaVersion: 1,
+      components: [
+        { kind: 'title', field: 'title' },
+        { kind: 'seats', filled: 'memberCount', total: 'capacity' },
+        { kind: 'text', field: 'count' },
+        { kind: 'text', field: 'status' },
+        { kind: 'button', action: 'signup.join' },
+        { kind: 'button', action: 'signup.cancel' },
+      ],
+    },
+    data: { title: s.title, memberCount: s.memberCount, capacity: s.capacity, count: `${s.memberCount}/${s.capacity} 人已报名`, status: '' },
+    actions: s.joined ? { 'signup.cancel': { label: '取消报名', enabled: true } } : { 'signup.join': { label: '报名', enabled: hasSpace } },
+  }
+}
+
+function handleBoardAction(id: string, uid: string, command: Record<string, unknown>, joinRevision?: number) {
+  const viewer = keyOf(id, uid)
+  const current = boards.get(id)
+  if (!current)
+    return { status: 404, body: { code: 'BOARD_MISSING', message: '找不到这局五子棋' } }
+  const before = boardSnap(id, current, viewer)
+  if (command.action === 'join') {
+    if (before.seat)
+      return { status: 200, body: before }
+    if (current.white)
+      return { status: 409, body: { code: 'BOARD_FULL', message: '两席已满，可以观战' } }
+    if (joinRevision !== undefined && joinRevision !== before.revision)
+      return { status: 409, body: { code: 'BOARD_CONFLICT', message: '棋局已变化，请再试' } }
+    const next = { ...current, white: viewer }
+    boards.set(id, next)
+    return { status: 200, body: boardSnap(id, next, viewer) }
+  }
+  if (command.action === 'place') {
+    const row = command.row
+    const column = command.column
+    const actionId = command.actionId
+    const expectedRevision = command.expectedRevision
+    if (typeof row !== 'number' || typeof column !== 'number' || row < 0 || row >= current.scene.size || column < 0 || column >= current.scene.size || typeof actionId !== 'string' || typeof expectedRevision !== 'number' || expectedRevision < 2)
+      return { status: 400, body: { code: 'BOARD_INVALID', message: '落子指令无效' } }
+    if (!before.seat)
+      return { status: 403, body: { code: 'BOARD_SPECTATOR', message: '观战者不能落子' } }
+    const idx = current.moves.findIndex(m => m.actionId === actionId)
+    if (idx >= 0) {
+      const prev = current.moves[idx]!
+      if (seatOf(idx) === before.seat && prev.row === row && prev.column === column && expectedRevision === idx + 2)
+        return { status: 200, body: before }
+      return { status: 409, body: { code: 'BOARD_CONFLICT', message: '落子指令已使用' } }
+    }
+    if (expectedRevision !== before.revision || before.status !== 'playing' || before.turn !== before.seat || current.moves.some(m => m.row === row && m.column === column))
+      return { status: 409, body: { code: 'BOARD_CONFLICT', message: '棋局已变化，请重新落子' } }
+    const next = { ...current, moves: [...current.moves, { row, column, actionId }] }
+    boards.set(id, next)
+    return { status: 200, body: boardSnap(id, next, viewer) }
+  }
+  return { status: 400, body: { code: 'BOARD_INVALID', message: '棋局指令无效' } }
+}
+
 const client = globalThis.fetch
 let server: ReturnType<typeof createServer>
 let base: string
@@ -72,11 +242,7 @@ async function watch(id: string, viewer: string, signal: AbortSignal, ns = '/api
 
 beforeAll(async () => {
   vi.stubGlobal('defineEventHandler', defineEventHandler)
-  vi.stubGlobal('useRuntimeConfig', () => ({ public: { tcbEnvId: 'test-env' } }))
-  vi.stubGlobal('fetch', vi.fn(async (_url, request: RequestInit) => {
-    const uid = new Headers(request.headers).get('Authorization')?.replace(/^Bearer /, '')
-    return Response.json({ sub: uid, status: 'ACTIVE' })
-  }))
+  vi.stubGlobal('useRuntimeConfig', () => ({ accountApiOrigin: 'https://api.yunle.fun' }))
   const handler = (await import('../../server/api/boards/[id]/index')).default
   const events = (await import('../../server/api/boards/[id]/events.get')).default
   const path = '/api/boards/:id'
@@ -94,6 +260,108 @@ beforeAll(async () => {
   server = createServer(toNodeListener(app))
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+
+beforeEach(() => {
+  boards.clear()
+  signups.clear()
+  clearCloudbaseAuthCache()
+  vi.stubGlobal('fetch', vi.fn(async (target: string | URL, init?: RequestInit) => {
+    const url = new URL(String(target))
+    const uid = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') || ''
+    if (url.origin === 'https://auth.yunle.fun')
+      return Response.json({ sub: uid, status: 'ACTIVE' })
+
+    const method = (init?.method || 'GET').toUpperCase()
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {}
+    const parts = url.pathname.split('/').filter(Boolean)
+
+    return serializeRun(() => {
+      if (parts[2] === 'boards') {
+        const id = parts[3]!
+        if (method === 'GET') {
+          const doc = boards.get(id)
+          if (!doc)
+            return Response.json({ code: 'BOARD_MISSING', message: '找不到这局五子棋' }, { status: 404 })
+          return Response.json(boardSnap(id, doc, keyOf(id, uid)))
+        }
+        if (method === 'PUT') {
+          const rawScene = body.scene as Scene | undefined
+          const template = rawScene ?? defaultScene
+          if (!template || template.schemaVersion !== 1 || typeof template.size !== 'number' || !Number.isInteger(template.size) || template.size < 5 || template.size > 15 || template.interaction?.gesture !== 'drag-to-place')
+            return Response.json({ code: 'BOARD_INVALID', message: '棋盘模板格式无效' }, { status: 400 })
+          const viewer = keyOf(id, uid)
+          const existing = boards.get(id)
+          if (existing) {
+            if (existing.black !== viewer || (rawScene && JSON.stringify(existing.scene) !== JSON.stringify(template)))
+              return Response.json({ code: 'BOARD_CONFLICT', message: '棋盘已存在' }, { status: 409 })
+            return Response.json(boardSnap(id, existing, viewer))
+          }
+          const created: BoardDoc = { scene: template, black: viewer, white: null, moves: [] }
+          boards.set(id, created)
+          return Response.json(boardSnap(id, created, viewer))
+        }
+        const res = handleBoardAction(id, uid, body)
+        return Response.json(res.body, { status: res.status })
+      }
+
+      if (parts[2] === 'team-signups') {
+        const id = parts[3]!
+        if (method === 'PUT') {
+          const owner = keyOf(id, uid)
+          const created: SignupDoc = { title: String(body.title), capacity: Number(body.capacity), owner, members: [], revision: 1 }
+          signups.set(id, created)
+          return Response.json(signupSnap(id, created, owner))
+        }
+      }
+
+      if (parts[2] === 'conversation-cards') {
+        const type = decodeURIComponent(parts[3]!)
+        const id = parts[4]!
+        const viewer = keyOf(id, uid)
+        if (type === 'team.signup') {
+          const current = signups.get(id)
+          if (!current)
+            return Response.json({ code: 'SIGNUP_MISSING' }, { status: 404 })
+          if (method === 'GET')
+            return Response.json(signupCard(id, current, viewer))
+          const { action, expectedRevision } = body
+          if (action !== 'signup.join' && action !== 'signup.cancel')
+            return Response.json({ code: 'CARD_INVALID', message: '不支持该动作' }, { status: 400 })
+          const joined = action === 'signup.join'
+          if (current.members.includes(viewer) !== joined) {
+            if (expectedRevision !== current.revision)
+              return Response.json({ code: 'SIGNUP_CONFLICT', message: '报名状态已变化' }, { status: 409 })
+            const members = joined ? [...current.members, viewer] : current.members.filter(m => m !== viewer)
+            const next = { ...current, members, revision: current.revision + 1 }
+            signups.set(id, next)
+            return Response.json(signupCard(id, next, viewer))
+          }
+          return Response.json(signupCard(id, current, viewer))
+        }
+        if (type === 'play.board') {
+          const current = boards.get(id)
+          if (!current)
+            return Response.json({ code: 'BOARD_MISSING' }, { status: 404 })
+          if (method === 'GET')
+            return Response.json(boardCard(id, current, viewer))
+          const { action, expectedRevision, actionId, input } = body
+          if (action === 'board.join') {
+            const res = handleBoardAction(id, uid, { action: 'join' }, Number(expectedRevision))
+            return res.status === 200 ? Response.json(boardCard(id, boards.get(id)!, viewer)) : Response.json(res.body, { status: res.status })
+          }
+          if (action === 'board.place' && input && typeof input === 'object') {
+            const { row, column } = input as { row: unknown, column: unknown }
+            const res = handleBoardAction(id, uid, { action: 'place', row, column, expectedRevision, actionId })
+            return res.status === 200 ? Response.json(boardCard(id, boards.get(id)!, viewer)) : Response.json(res.body, { status: res.status })
+          }
+          return Response.json({ code: 'CARD_INVALID', message: '不支持该动作' }, { status: 400 })
+        }
+      }
+
+      return Response.json({}, { status: 404 })
+    })
+  }))
 })
 
 afterAll(async () => {

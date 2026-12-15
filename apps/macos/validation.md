@@ -42,7 +42,7 @@ macOS 已复用 iOS 的授权服务、状态机、bridge 和 PKCE 协议。完�
 
 ## 真实云应用 SSO 与隔离 · 2026-10-24
 
-独立 `YunleFunMacLiveValidation` 使用两个既有生产受管测试账号，真实 `AccountStore`、`CloudbaseAuthService`、`HostAuthorizationService`、`MacWebRuntime` 和线上公开目录中的 Play。宿主登录后只打开应用，不点击网页登录、授权确认，也不由测试直接调用 `authorize()`；由 Play 自身启动授权。每次成功都通过无缓存、携带网页 Cookie 的 `GET https://api.play.yunle.fun/v1/session` 检查返回身份与当前宿主账号一致。
+独立 `YunleFunMacLiveValidation` 使用两个既有生产受管测试账号，真实 `AccountStore`、`YunleAuthService`、`HostAuthorizationService`、`MacWebRuntime` 和线上公开目录中的 Play。宿主登录后只打开应用，不点击网页登录、授权确认，也不由测试直接调用 `authorize()`；由 Play 自身启动授权。每次成功都通过无缓存、携带网页 Cookie 的 `GET https://api.play.yunle.fun/v1/session` 检查返回身份与当前宿主账号一致。
 
 - A 自动登录，写入本轮唯一 localStorage 草稿键。
 - B 登录时销毁 A 网页；B 使用另一数据仓，读不到 A 草稿，服务端身份匹配 B。
@@ -56,7 +56,7 @@ macOS 已复用 iOS 的授权服务、状态机、bridge 和 PKCE 协议。完�
 
 ## 真实系统认证与旧文档释放诊断
 
-`verify_other_account_sso.sh` 使用 AI 春联真实登录入口、原生“使用其他账号”面板和 Chrome 155 的 `ASWebAuthenticationSession`。已完成的交互包括首次取消、系统浏览器登录 B、网站退出后再次取消，以及重新登录 B。夹具用网页自身会话向 CloudBase `/auth/v1/user/me` 发起无缓存请求，确认网页为 B，同时宿主仍为 A、身份 generation 和数据仓 UUID 未变。浏览器新窗口的空白登录表单只作为临时会话隔离的可见证据。
+`verify_other_account_sso.sh` 使用 AI 春联真实登录入口、原生“使用其他账号”面板和 Chrome 155 的 `ASWebAuthenticationSession`。已完成的交互包括首次取消、系统浏览器登录 B、网站退出后再次取消，以及重新登录 B。夹具用网页自身会话向 `auth.yunle.fun` `/api/auth/oauth2/userinfo` 发起无缓存请求，确认网页为 B，同时宿主仍为 A、身份 generation 和数据仓 UUID 未变。浏览器新窗口的空白登录表单只作为临时会话隔离的可见证据。
 
 此前三轮均未通过完整旅程，原始失败结论保留：
 

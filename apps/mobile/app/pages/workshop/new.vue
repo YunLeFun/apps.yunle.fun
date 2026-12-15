@@ -101,11 +101,22 @@ const {
           </IonItem>
 
           <IonItem>
+            <IonInput
+              v-model="form.tagline"
+              label="一句话简介（选填）"
+              label-placement="stacked"
+              placeholder="概括核心用途，留空时列表显示详细介绍"
+              :maxlength="30"
+              :counter="true"
+            />
+          </IonItem>
+
+          <IonItem>
             <IonTextarea
               v-model="form.description"
-              label="简介"
+              label="详细介绍"
               label-placement="stacked"
-              placeholder="简短描述你的应用..."
+              placeholder="介绍应用的功能和使用场景"
               :rows="3"
               :maxlength="300"
               :auto-grow="true"

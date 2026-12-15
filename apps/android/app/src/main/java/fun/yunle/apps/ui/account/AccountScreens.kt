@@ -3,7 +3,9 @@ package `fun`.yunle.apps.ui.account
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.provider.Settings
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,9 +49,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -67,13 +68,13 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import `fun`.yunle.apps.AndroidPrivacyConsent
 import `fun`.yunle.apps.AppAppearance
 import `fun`.yunle.apps.BoundedHttpsImageLoader
@@ -82,15 +83,14 @@ import `fun`.yunle.apps.account.AccountException
 import `fun`.yunle.apps.account.AccountOverview
 import `fun`.yunle.apps.account.AccountStore
 import `fun`.yunle.apps.account.AccountUser
-import `fun`.yunle.apps.account.CaptchaImage
-import `fun`.yunle.apps.account.VerificationAddress
-import `fun`.yunle.apps.account.VerificationChallenge
+import `fun`.yunle.apps.account.YunleAuthService
+import `fun`.yunle.apps.account.YunleOidcAuthBroker
 import `fun`.yunle.apps.home.HomeLibrarySnapshot
 import `fun`.yunle.apps.home.HomeSyncPhase
 import `fun`.yunle.apps.home.HomeSyncResolution
 import java.text.SimpleDateFormat
-import java.util.Base64
 import java.util.Date
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -571,17 +571,6 @@ private fun MeMenuRow(
     }
 }
 
-private enum class LoginMethod(val label: String) {
-    PHONE("手机号"),
-    EMAIL("邮箱"),
-    PASSWORD("密码"),
-}
-
-private enum class PendingCaptchaAction {
-    SEND_CODE,
-    SIGN_IN,
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LoginModalSheet(
@@ -589,71 +578,83 @@ internal fun LoginModalSheet(
     onDismiss: () -> Unit,
     onOpenUrl: (String) -> Unit,
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    var method by rememberSaveable { mutableStateOf(LoginMethod.PHONE) }
-    var identifier by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    var code by rememberSaveable { mutableStateOf("") }
-    var challenge by remember { mutableStateOf<VerificationChallenge?>(null) }
-    var resendAtMillis by rememberSaveable { mutableLongStateOf(0L) }
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val authService = remember { YunleAuthService() }
     var isBusy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
-    var pendingCaptcha by remember { mutableStateOf<PendingCaptchaAction?>(null) }
+    var awaitingCallback by remember { mutableStateOf<CompletableDeferred<String>?>(null) }
+    var pausedDuringSignIn by remember { mutableStateOf(false) }
 
-    LaunchedEffect(resendAtMillis) {
-        while (resendAtMillis > System.currentTimeMillis()) {
-            nowMillis = System.currentTimeMillis()
-            delay(500)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> {
+                    if (awaitingCallback != null) {
+                        pausedDuringSignIn = true
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
+                    val pending = awaitingCallback
+                    if (pending != null && pausedDuringSignIn) {
+                        scope.launch {
+                            delay(350)
+                            if (awaitingCallback === pending && !pending.isCompleted) {
+                                YunleOidcAuthBroker.cancel(pending)
+                            }
+                        }
+                    }
+                }
+                else -> Unit
+            }
         }
-        nowMillis = System.currentTimeMillis()
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            awaitingCallback?.let { YunleOidcAuthBroker.cancel(it) }
+        }
     }
 
-    val remainingSeconds = ((resendAtMillis - nowMillis + 999) / 1000).coerceAtLeast(0)
-
-    fun performAction(action: PendingCaptchaAction, captchaToken: String? = null) {
+    fun startOidcSignIn() {
         if (isBusy) return
         isBusy = true
         errorText = null
         scope.launch {
             try {
-                when (action) {
-                    PendingCaptchaAction.SEND_CODE -> {
-                        val address = when (method) {
-                            LoginMethod.PHONE -> VerificationAddress.phoneInput(identifier)
-                            LoginMethod.EMAIL -> VerificationAddress.emailInput(identifier)
-                            LoginMethod.PASSWORD -> return@launch
+                val prompt = if (accounts.user != null) "login" else null
+                accounts.signInWithOidc {
+                    val pkce = YunleAuthService.makePkceChallenge()
+                    val authUrl = authService.buildAuthorizationUrl(
+                        state = pkce.state,
+                        codeChallenge = pkce.codeChallenge,
+                        prompt = prompt,
+                    )
+                    val deferred = YunleOidcAuthBroker.begin(pkce.state)
+                    awaitingCallback = deferred
+                    pausedDuringSignIn = false
+                    try {
+                        CustomTabsIntent.Builder()
+                            .setShowTitle(true)
+                            .build()
+                            .launchUrl(context, Uri.parse(authUrl))
+                        val callbackUrl = deferred.await()
+                        authService.parseCallback(
+                            callbackUrl = callbackUrl,
+                            expectedState = pkce.state,
+                            codeVerifier = pkce.codeVerifier,
+                        )
+                    } finally {
+                        if (awaitingCallback === deferred) {
+                            awaitingCallback = null
                         }
-                        val sent = accounts.sendVerification(address, captchaToken)
-                        challenge = sent
-                        resendAtMillis = System.currentTimeMillis() + 60_000L
-                    }
-
-                    PendingCaptchaAction.SIGN_IN -> {
-                        if (method == LoginMethod.PASSWORD) {
-                            accounts.passwordSignIn(
-                                identifier = identifier,
-                                password = password,
-                                captcha = captchaToken,
-                            )
-                            onDismiss()
-                        } else {
-                            val currentChallenge = challenge
-                                ?: throw AccountException(AccountError.INVALID_VERIFICATION)
-                            accounts.verify(
-                                challenge = currentChallenge,
-                                code = code.trim(),
-                                captcha = captchaToken,
-                            )
-                            onDismiss()
-                        }
+                        pausedDuringSignIn = false
+                        YunleOidcAuthBroker.cancel(deferred)
                     }
                 }
+                onDismiss()
             } catch (e: AccountException) {
-                if (e.error == AccountError.CAPTCHA_REQUIRED) {
-                    pendingCaptcha = action
-                } else {
+                if (e.error != AccountError.CANCELLED) {
                     errorText = e.error.message
                 }
             } catch (t: Throwable) {
@@ -680,121 +681,10 @@ internal fun LoginModalSheet(
                 modifier = Modifier.semantics { heading() },
             )
             Text(
-                text = "让有趣的应用，成为日常。",
+                text = "将通过云乐坊统一账号中心完成登录或注册，支持手机号、邮箱与密码。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LoginMethod.entries.forEach { item ->
-                    FilterChip(
-                        selected = method == item,
-                        onClick = {
-                            if (!isBusy && method != item) {
-                                method = item
-                                identifier = ""
-                                password = ""
-                                code = ""
-                                challenge = null
-                                errorText = null
-                            }
-                        },
-                        label = { Text(item.label) },
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = identifier,
-                onValueChange = { value ->
-                    identifier = if (method == LoginMethod.PHONE) {
-                        VerificationAddress.normalizedPhoneInput(value)
-                    } else {
-                        value
-                    }
-                    challenge = null
-                    errorText = null
-                },
-                label = {
-                    Text(
-                        when (method) {
-                            LoginMethod.PHONE -> "中国大陆手机号 (+86)"
-                            LoginMethod.EMAIL -> "邮箱地址"
-                            LoginMethod.PASSWORD -> "用户名、邮箱或手机号"
-                        },
-                    )
-                },
-                singleLine = true,
-                enabled = !isBusy,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = when (method) {
-                        LoginMethod.PHONE -> KeyboardType.Phone
-                        LoginMethod.EMAIL -> KeyboardType.Email
-                        LoginMethod.PASSWORD -> KeyboardType.Text
-                    },
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            if (method == LoginMethod.PASSWORD) {
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = {
-                        password = it
-                        errorText = null
-                    },
-                    label = { Text("密码") },
-                    singleLine = true,
-                    enabled = !isBusy,
-                    visualTransformation = if (passwordVisible) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        TextButton(onClick = { passwordVisible = !passwordVisible }) {
-                            Text(if (passwordVisible) "隐藏" else "显示")
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = {
-                            code = it.filter(Char::isDigit).take(6)
-                            errorText = null
-                        },
-                        label = { Text("6 位验证码") },
-                        singleLine = true,
-                        enabled = !isBusy,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilledTonalButton(
-                        onClick = { performAction(PendingCaptchaAction.SEND_CODE) },
-                        enabled = !isBusy && remainingSeconds == 0L && identifier.isNotBlank(),
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                        Text(if (remainingSeconds > 0) "${remainingSeconds}s" else "获取验证码")
-                    }
-                }
-                Text(
-                    text = if (challenge != null) {
-                        "验证码已发送，输入后即可登录或完成注册。"
-                    } else {
-                        "未注册的手机号或邮箱验证后将自动创建云乐坊账号。"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
 
             if (!errorText.isNullOrBlank()) {
                 Surface(
@@ -812,9 +702,8 @@ internal fun LoginModalSheet(
             }
 
             Button(
-                onClick = { performAction(PendingCaptchaAction.SIGN_IN) },
-                enabled = !isBusy && identifier.isNotBlank() &&
-                    (if (method == LoginMethod.PASSWORD) password.isNotEmpty() else code.length == 6),
+                onClick = { startOidcSignIn() },
+                enabled = !isBusy,
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp),
@@ -827,7 +716,7 @@ internal fun LoginModalSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                 }
-                Text(if (method == LoginMethod.PASSWORD) "登录" else "登录或注册")
+                Text("通过云乐坊统一登录")
             }
 
             Row(
@@ -847,125 +736,6 @@ internal fun LoginModalSheet(
             }
         }
     }
-
-    val captchaTarget = pendingCaptcha
-    if (captchaTarget != null) {
-        CaptchaDialog(
-            accounts = accounts,
-            onVerified = { token ->
-                pendingCaptcha = null
-                performAction(captchaTarget, captchaToken = token)
-            },
-            onDismiss = { pendingCaptcha = null },
-        )
-    }
-}
-
-@Composable
-private fun CaptchaDialog(
-    accounts: AccountStore,
-    onVerified: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var challenge by remember { mutableStateOf<CaptchaImage?>(null) }
-    var text by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    fun loadCaptcha() {
-        busy = true
-        error = null
-        challenge = null
-        text = ""
-        scope.launch {
-            try {
-                challenge = accounts.captcha()
-            } catch (t: Throwable) {
-                error = AccountError.messageFor(t)
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        loadCaptcha()
-    }
-
-    val decodedBitmap = remember(challenge?.data) {
-        val raw = challenge?.data ?: return@remember null
-        val comma = raw.indexOf(',')
-        if (comma <= 0) return@remember null
-        runCatching {
-            val bytes = Base64.getDecoder().decode(raw.substring(comma + 1))
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-        }.getOrNull()
-    }
-
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("安全验证") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("请输入图片中的字符以继续。")
-                if (decodedBitmap != null) {
-                    Image(
-                        bitmap = decodedBitmap,
-                        contentDescription = "图片验证码",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(80.dp),
-                    )
-                }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    label = { Text("图片中的字符") },
-                    singleLine = true,
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                TextButton(onClick = { loadCaptcha() }, enabled = !busy) {
-                    Text("更换图片")
-                }
-                if (!error.isNullOrBlank()) {
-                    Text(
-                        text = error!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val current = challenge ?: return@Button
-                    busy = true
-                    error = null
-                    scope.launch {
-                        try {
-                            val token = accounts.verifyCaptcha(current.token, text.trim())
-                            onVerified(token)
-                        } catch (t: Throwable) {
-                            error = AccountError.messageFor(t)
-                        } finally {
-                            busy = false
-                        }
-                    }
-                },
-                enabled = !busy && challenge != null && text.isNotBlank(),
-            ) {
-                Text("验证")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy) {
-                Text("取消")
-            }
-        },
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

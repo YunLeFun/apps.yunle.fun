@@ -13,8 +13,9 @@ final class ApplicationAcquisitionVisualTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AuthHTTPProtocol.self]
         var state = AccountVaultState(); state.activeID = "alice"
         state.accounts = [SavedAccount(user: AccountUser(id: "alice"), credential: AccountCredential(accessToken: "visual-only", refreshToken: "not-used", expiresAt: Date().addingTimeInterval(3600)))]
-        let accounts = AccountStore(session: AccountSession(api: CloudbaseAuthService(session: URLSession(configuration: config),
-            origin: URL(string: "https://\(host)")!), vault: BillingMemoryVault(data: try JSONEncoder().encode(state))))
+        let authURL = URL(string: "https://\(host)")!
+        let accounts = AccountStore(session: AccountSession(api: YunleAuthService(session: URLSession(configuration: config),
+            authOrigin: authURL, apiOrigin: authURL), vault: BillingMemoryVault(data: try JSONEncoder().encode(state))))
         await accounts.restore()
         XCTAssertEqual(accounts.user?.id, "alice")
         let log = BillingLog(), service = BillingServiceFixture(log: log, verifyFailure: false, accountGate: nil, verifyGate: nil)

@@ -24,6 +24,7 @@ export function recordToAppInfo(record: AppRecord): CatalogAppInfo {
     id: record._id,
     slug: record.marketShortName || record.slug,
     name: record.name,
+    tagline: record.tagline?.trim() || undefined,
     description: record.description,
     emoji: record.emoji || '📱',
     themeColor: record.themeColor || '#007AFF',

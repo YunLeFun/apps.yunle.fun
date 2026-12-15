@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 
-import { access, readdir, readFile, realpath, stat } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { access, readdir, readFile, stat } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const deploymentEnvFiles = ['.env', '.env.production', '.env.local', '.env.production.local']
+const forbiddenCloudbasePackages = ['@cloudbase/node-sdk', '@cloudbase/js-sdk']
 
 export async function assertNoDeploymentEnvFiles(appRoot) {
   const entries = await readdir(appRoot)
@@ -40,13 +41,13 @@ export async function verifyEdgeOneOutput(outputDir, { adapted = false } = {}) {
       throw new Error('The Nitro application chunk is missing.')
 
     const packageJson = JSON.parse(await readFile(join(server, 'package.json'), 'utf8'))
-    if (!packageJson.dependencies?.['@cloudbase/node-sdk'])
-      throw new Error('@cloudbase/node-sdk is missing from the server runtime dependencies.')
-    const sdk = await realpath(join(server, 'node_modules/@cloudbase/node-sdk/package.json'))
-    const sdkRelative = relative(await realpath(server), sdk)
-    if (sdkRelative.startsWith('..') || isAbsolute(sdkRelative))
-      throw new Error('The CloudBase server SDK must be included in the deployment output.')
-    await requireFile(sdk)
+    const deps = { ...(packageJson.dependencies || {}), ...(packageJson.devDependencies || {}) }
+    for (const pkg of forbiddenCloudbasePackages) {
+      if (deps[pkg])
+        throw new Error(`Forbidden CloudBase SDK ${pkg} must not appear in EdgeOne server dependencies.`)
+      if (await access(join(server, 'node_modules', pkg)).then(() => true, () => false))
+        throw new Error(`Forbidden CloudBase SDK ${pkg} directory must not appear in EdgeOne server node_modules.`)
+    }
     await assertNoDeploymentEnvFiles(server)
 
     if (adapted) {
@@ -70,5 +71,5 @@ export async function verifyEdgeOneOutput(outputDir, { adapted = false } = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
   await verifyEdgeOneOutput(join(appRoot, '.edgeone'), { adapted: process.argv.includes('--adapted') })
-  console.log('✓ EdgeOne assets, Nitro server and traced runtime dependencies verified')
+  console.log('✓ EdgeOne assets, Nitro server and CloudBase-free dependencies verified')
 }

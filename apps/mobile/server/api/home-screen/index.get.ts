@@ -1,11 +1,14 @@
 import { getQuery, setResponseHeader } from 'h3'
 import { requestedHomeSchema } from '../../domain/home-screen'
-import { requireRegisteredCloudbaseUser } from '../../utils/cloudbase-auth'
-import { getHomeScreen } from '../../utils/home-screen'
+import { proxyAppMarket } from '../../utils/app-market-api'
 
-export default defineEventHandler(async (event) => {
+export default defineEventHandler((event) => {
   setResponseHeader(event, 'Cache-Control', 'private, no-store')
-  const user = await requireRegisteredCloudbaseUser(event)
-  // Clients that understand folders ask for `?schema=2`; older ones keep schema 1.
-  return getHomeScreen(user.uid, undefined, requestedHomeSchema(getQuery(event).schema))
+  // Clients that understand folders ask for `?schema=2` or `?schema=3`; older ones keep schema 1.
+  return proxyAppMarket(event, '/v1/apps/home-screen', {
+    method: 'GET',
+    query: { schema: String(requestedHomeSchema(getQuery(event).schema)) },
+    forwardAuth: 'required',
+    privateCache: true,
+  })
 })

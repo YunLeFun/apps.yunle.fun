@@ -34,7 +34,7 @@ enum DiagnosticError: Error, Equatable, AccountRequestFailure {
         if let error = error as? AccountError {
             switch error {
             case .sessionChanged: return .identityChanged
-            case .signedOut, .expiredSession, .invalidCredentials: return .unauthorized
+            case .signedOut, .expiredSession: return .unauthorized
             case .blockedAccount: return .forbidden
             default: return .unavailable
             }

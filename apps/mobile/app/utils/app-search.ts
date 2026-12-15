@@ -5,6 +5,7 @@ import Fuse from 'fuse.js/basic'
 export interface SearchableApp {
   name: string
   slug?: string
+  tagline?: string
   description?: string
   category?: string
   tags?: string[]
@@ -164,7 +165,7 @@ function fuzzySearchApps<T>(
       developer: [app.developerName, app.developer, app.ownerLogin]
         .map(normalizeAppSearchText)
         .filter(Boolean),
-      description: normalizeAppSearchText(app.description),
+      description: normalizeAppSearchText([app.tagline, app.description].filter(Boolean).join(' ')),
     }
   })
   const fuse = new Fuse(documents, {
@@ -206,7 +207,7 @@ function scoreAppSearch(app: SearchableApp, query: string): number {
       prefix: 240,
       contains: 200,
     },
-    { values: [app.description ?? ''], exact: 160, prefix: 140, contains: 120 },
+    { values: [app.tagline ?? '', app.description ?? ''], exact: 160, prefix: 140, contains: 120 },
   ]
 
   let bestScore = 0

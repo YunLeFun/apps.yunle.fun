@@ -9,10 +9,14 @@ import XCTest
 
 private let interactiveSignInNow = Date(timeIntervalSince1970: 1_800_000_000)
 
+private func oidcRequest(_ id: String) -> OidcSignInRequest {
+    OidcSignInRequest(code: id, codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI)
+}
+
 final class AccountInteractiveSignInTests: XCTestCase {
     func testAcceptedCommitIsRejectedAfterExternalAccountSelection() async throws {
         let session = try makeSession(ids: ["b"])
-        let commit = try await session.passwordSignIn(identifier: "a", password: "fixture", captcha: nil)
+        let commit = try await session.signInWithOidc(oidcRequest("a"))
         XCTAssertEqual(commit.userID, "a")
         try await session.select("b")
         await assertStale(commit, in: session)
@@ -20,7 +24,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
 
     func testReturningToTheSameUIDDoesNotReviveAnAcceptedCommit() async throws {
         let session = try makeSession(ids: ["b"])
-        let commit = try await session.passwordSignIn(identifier: "a", password: "fixture", captcha: nil)
+        let commit = try await session.signInWithOidc(oidcRequest("a"))
         try await session.select("b")
         try await session.select("a")
         await assertStale(commit, in: session)
@@ -28,8 +32,8 @@ final class AccountInteractiveSignInTests: XCTestCase {
 
     func testNewLoginForTheSameUIDInvalidatesOnlyTheOldCommit() async throws {
         let session = try makeSession()
-        let first = try await session.passwordSignIn(identifier: "a", password: "fixture", captcha: nil)
-        let second = try await session.passwordSignIn(identifier: "a", password: "fixture", captcha: nil)
+        let first = try await session.signInWithOidc(oidcRequest("a"))
+        let second = try await session.signInWithOidc(oidcRequest("a"))
         XCTAssertNotEqual(first.attemptID, second.attemptID)
         XCTAssertGreaterThan(second.selectionGeneration, first.selectionGeneration)
         await assertStale(first, in: session)
@@ -39,7 +43,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
 
     func testProfileRefreshAndRestoreForTheSameUIDPreserveTheCommit() async throws {
         let session = try makeSession()
-        let commit = try await session.passwordSignIn(identifier: "a", password: "fixture", captcha: nil)
+        let commit = try await session.signInWithOidc(oidcRequest("a"))
         let accepted = try await session.overview(matching: commit)
         try await session.refreshProfile()
         try await session.restore()
@@ -50,11 +54,11 @@ final class AccountInteractiveSignInTests: XCTestCase {
     }
 
     @MainActor
-    func testGuestPasswordContinuationReceivesThePublishedTargetSynchronously() async throws {
+    func testGuestOidcContinuationReceivesThePublishedTargetSynchronously() async throws {
         let store = AccountStore(session: try makeSession())
         let continuation = guestContinuation(for: store)
         var successes: [AccountSignInSuccess] = []
-        try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+        try await store.signInWithOidc(oidcRequest("a"),
                                        continuation: continuation, onCommitted: { success in
             XCTAssertEqual(store.user?.id, "a")
             XCTAssertEqual(success.requestID, continuation.requestID)
@@ -69,13 +73,13 @@ final class AccountInteractiveSignInTests: XCTestCase {
     }
 
     @MainActor
-    func testGuestVerificationUsesTheSameContinuationContract() async throws {
+    func testGuestClosureOidcUsesTheSameContinuationContract() async throws {
         let store = AccountStore(session: try makeSession())
         let continuation = guestContinuation(for: store)
-        let challenge = VerificationChallenge(address: .email("fixture@example.invalid"), id: "verified",
-            isExistingUser: true, expiresAt: interactiveSignInNow.addingTimeInterval(60))
         var success: AccountSignInSuccess?
-        try await store.verify(challenge, code: "123456", captcha: nil, continuation: continuation, onCommitted: { success = $0 })
+        try await store.signInWithOidc(continuation: continuation, onCommitted: { success = $0 }) {
+            oidcRequest("verified")
+        }
         XCTAssertEqual(success?.requestID, continuation.requestID)
         XCTAssertEqual(success?.target.uid, "verified")
         XCTAssertEqual(store.user?.id, "verified")
@@ -89,11 +93,11 @@ final class AccountInteractiveSignInTests: XCTestCase {
             origin: AccountRequestBoundary(uid: nil, generation: UUID()))
         var completed = false
         do {
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            continuation: expired, onCommitted: { _ in completed = true })
             XCTFail("An obsolete guest generation cannot start a continuation")
         } catch { XCTAssertEqual(error as? AccountError, .sessionChanged) }
-        let count = await api.passwordSignInCount
+        let count = await api.oidcSignInCount
         XCTAssertEqual(count, 0)
         XCTAssertFalse(completed)
         XCTAssertNil(store.user)
@@ -107,11 +111,10 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let continuation = AccountSignInContinuation(requestID: UUID(),
             origin: AccountRequestBoundary(uid: "a", generation: store.identityGeneration))
         do {
-            try await store.passwordSignIn(identifier: "b", password: "fixture", captcha: nil,
-                                           continuation: continuation)
+            try await store.signInWithOidc(oidcRequest("b"), continuation: continuation)
             XCTFail("An account draft must not travel through the guest continuation")
         } catch { XCTAssertEqual(error as? AccountError, .sessionChanged) }
-        let count = await api.passwordSignInCount
+        let count = await api.oidcSignInCount
         XCTAssertEqual(count, 0)
         XCTAssertEqual(store.user?.id, "a")
     }
@@ -124,7 +127,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let continuation = guestContinuation(for: store)
         var successes: [AccountSignInSuccess] = []
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            continuation: continuation, onCommitted: { successes.append($0) })
         }
         await gate.waitUntilEntered()
@@ -146,7 +149,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let continuation = guestContinuation(for: store)
         var completed = false
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            continuation: continuation, onCommitted: { _ in completed = true })
         }
         await gate.waitUntilEntered()
@@ -167,11 +170,11 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let continuation = guestContinuation(for: store)
         var completed = false
         let oldLogin = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            continuation: continuation, onCommitted: { _ in completed = true })
         }
         await gate.waitUntilEntered()
-        try await store.passwordSignIn(identifier: "b", password: "fixture", captcha: nil)
+        try await store.signInWithOidc(oidcRequest("b"))
         await gate.open()
         do { try await oldLogin.value; XCTFail("An older login response cannot complete a newer identity") }
         catch { XCTAssertEqual(error as? AccountError, .sessionChanged) }
@@ -183,8 +186,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
     func testOrdinaryLoginDoesNotMintAContinuationReceipt() async throws {
         let store = AccountStore(session: try makeSession())
         var completed = false
-        try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
-                                       onCommitted: { _ in completed = true })
+        try await store.signInWithOidc(oidcRequest("a"), onCommitted: { _ in completed = true })
         XCTAssertEqual(store.user?.id, "a")
         XCTAssertFalse(completed)
     }
@@ -200,12 +202,12 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let continuation = guestContinuation(for: store)
         var completed = false
         let first = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            continuation: continuation, onCommitted: { _ in completed = true })
         }
         await snapshots.gate.waitUntilEntered()
         let second = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "b", password: "fixture", captcha: nil)
+            try await store.signInWithOidc(oidcRequest("b"))
         }
         await secondUser.waitUntilEntered()
         XCTAssertNil(store.user, "Neither operation has published; the guest boundary still matches")
@@ -228,7 +230,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let continuation = guestContinuation(for: store)
         var completed = false
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            continuation: continuation, onCommitted: { _ in completed = true })
         }
         await snapshots.gate.waitUntilEntered()
@@ -251,7 +253,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let continuation = guestContinuation(for: store)
         var completed = false
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            continuation: continuation, onCommitted: { _ in completed = true })
         }
         await snapshots.gate.waitUntilEntered()
@@ -272,7 +274,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let continuation = guestContinuation(for: store)
         var completed = false
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            continuation: continuation, onCommitted: { _ in completed = true })
         }
         await snapshots.gate.waitUntilEntered()
@@ -293,7 +295,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         await store.restore()
         let generation = store.identityGeneration
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil)
+            try await store.signInWithOidc(oidcRequest("a"))
         }
         await snapshots.gate.waitUntilEntered()
         await store.restore()
@@ -310,7 +312,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
             try await snapshots.read(session, commit)
         })
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil)
+            try await store.signInWithOidc(oidcRequest("a"))
         }
         await snapshots.gate.waitUntilEntered()
         XCTAssertNil(store.user, "The first accepted login has not yet been published")
@@ -333,7 +335,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let continuation = guestContinuation(for: store)
         var completed = false
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            continuation: continuation, onCommitted: { _ in completed = true })
         }
         await snapshots.gate.waitUntilEntered()
@@ -352,7 +354,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let api = InteractiveSignInAPI()
         let store = AccountStore(session: try makeSession(api: api))
         var proven: AccountSignInSuccess?
-        try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+        try await store.signInWithOidc(oidcRequest("a"),
                                        continuation: guestContinuation(for: store), onCommitted: { proven = $0 })
         let success = try XCTUnwrap(proven)
         XCTAssertTrue(store.isCurrent(success))
@@ -360,7 +362,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let operationGeneration = store.selectionOperationGeneration
         await api.setUserGate(gate, token: "login-a")
         let second = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil)
+            try await store.signInWithOidc(oidcRequest("a"))
         }
         await gate.waitUntilEntered()
         XCTAssertEqual(store.identityGeneration, identityGeneration, "The UID has not changed")
@@ -375,7 +377,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
     func testSameUIDProfileRestorePreservesTheSuccessProofAndOperationGeneration() async throws {
         let store = AccountStore(session: try makeSession())
         var proven: AccountSignInSuccess?
-        try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+        try await store.signInWithOidc(oidcRequest("a"),
                                        continuation: guestContinuation(for: store), onCommitted: { proven = $0 })
         let success = try XCTUnwrap(proven)
         let generation = store.selectionOperationGeneration
@@ -397,7 +399,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let intent = try XCTUnwrap(flow.login)
         flow.didPresent(intent.id)
         var committed = false
-        try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+        try await store.signInWithOidc(oidcRequest("a"),
                                        continuation: intent.continuation, onCommitted: { success in
             let current = AccountRequestBoundary(uid: store.user?.id, generation: store.identityGeneration)
             committed = flow.committed(success, current: current, isUsable: store.user?.isUsable == true,
@@ -430,7 +432,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         XCTAssertTrue(flow.begin(text: "本次访客描述", origin: origin, isRestoring: false))
         let intent = try XCTUnwrap(flow.login)
         flow.didPresent(intent.id)
-        try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+        try await store.signInWithOidc(oidcRequest("a"),
                                        continuation: intent.continuation, onCommitted: { success in
             let current = AccountRequestBoundary(uid: store.user?.id, generation: store.identityGeneration)
             XCTAssertTrue(flow.committed(success, current: current, isUsable: true,
@@ -443,7 +445,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
                                            proofIsCurrent: store.isCurrent(success)).first)
         await api.setUserGate(gate, token: "login-a")
         let next = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil)
+            try await store.signInWithOidc(oidcRequest("a"))
         }
         await gate.waitUntilEntered()
         XCTAssertEqual(store.identityGeneration, target.generation)
@@ -469,12 +471,11 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let store = AccountStore(session: try makeSession(api: api))
         let oldAttempt = UUID(), newAttempt = UUID()
         let oldLogin = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
-                                           attemptID: oldAttempt)
+            try await store.signInWithOidc(oidcRequest("a"), attemptID: oldAttempt)
         }
         await oldUser.waitUntilEntered()
         var proven: AccountSignInSuccess?
-        try await store.passwordSignIn(identifier: "b", password: "fixture", captcha: nil,
+        try await store.signInWithOidc(oidcRequest("b"),
                                        continuation: guestContinuation(for: store), onCommitted: { proven = $0 },
                                        attemptID: newAttempt)
         let success = try XCTUnwrap(proven)
@@ -497,14 +498,12 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let session = try makeSession(api: api)
         let oldAttempt = UUID(), newAttempt = UUID()
         let oldLogin = Task {
-            try await session.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
-                                             attemptID: oldAttempt)
+            try await session.signInWithOidc(oidcRequest("a"), attemptID: oldAttempt)
         }
         await oldUser.waitUntilEntered()
         await api.setUserGate(newUser, token: "login-b")
         let newLogin = Task {
-            try await session.passwordSignIn(identifier: "b", password: "fixture", captcha: nil,
-                                             attemptID: newAttempt)
+            try await session.signInWithOidc(oidcRequest("b"), attemptID: newAttempt)
         }
         await newUser.waitUntilEntered()
         // Model the Store check succeeding earlier, followed by a newer login
@@ -529,7 +528,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         let attempt = UUID()
         var authenticated = false
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            attemptID: attempt, onAuthenticated: { authenticated = true })
         }
         await user.waitUntilEntered()
@@ -554,7 +553,7 @@ final class AccountInteractiveSignInTests: XCTestCase {
         var callerResumed = false, continuationMinted = false
         var authenticatedCount = 0
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(oidcRequest("a"),
                                            onCommitted: { _ in continuationMinted = true }, attemptID: attempt,
                                            onAuthenticated: {
                 XCTAssertFalse(callerResumed)
@@ -580,50 +579,49 @@ final class AccountInteractiveSignInTests: XCTestCase {
     }
 
     @MainActor
-    func testVerificationNotifiesAuthenticationBeforeTypedCommitUsingTheCallerAttempt() async throws {
+    func testClosureOidcNotifiesAuthenticationBeforeTypedCommitUsingTheCallerAttempt() async throws {
         let store = AccountStore(session: try makeSession())
         let attempt = UUID()
         let continuation = guestContinuation(for: store)
-        let challenge = VerificationChallenge(address: .email("fixture@example.invalid"), id: "verified",
-            isExistingUser: true, expiresAt: interactiveSignInNow.addingTimeInterval(60))
         var events: [String] = []
-        try await store.verify(challenge, code: "123456", captcha: nil, continuation: continuation,
-                               onCommitted: { success in
+        try await store.signInWithOidc(continuation: continuation,
+                                       attemptID: attempt,
+                                       onCommitted: { success in
             XCTAssertEqual(events, ["authenticated"])
             XCTAssertEqual(success.attemptID, attempt)
             XCTAssertTrue(store.isCurrent(success))
             events.append("committed")
-        }, attemptID: attempt, onAuthenticated: {
+        }, onAuthenticated: {
             XCTAssertEqual(store.user?.id, "verified")
             events.append("authenticated")
-        })
+        }) {
+            oidcRequest("verified")
+        }
         XCTAssertEqual(events, ["authenticated", "committed"])
     }
 
-    func testCancelledPasswordTaskEnteringTheActorLateCannotSupersedeANewerAttempt() async throws {
+    func testCancelledOidcTaskEnteringTheActorLateCannotSupersedeANewerAttempt() async throws {
         let newUser = InteractiveSignInGate(), oldStart = InteractiveSignInGate()
         let api = InteractiveSignInAPI(userGate: newUser, gatedToken: "login-b")
         let session = try makeSession(api: api)
         let newAttempt = UUID()
         let newLogin = Task {
-            try await session.passwordSignIn(identifier: "b", password: "fixture", captcha: nil,
-                                             attemptID: newAttempt)
+            try await session.signInWithOidc(oidcRequest("b"), attemptID: newAttempt)
         }
         await newUser.waitUntilEntered()
         let oldLogin = Task {
             // This nonthrowing gate deliberately lets an already cancelled task
             // continue to the actor entry, rather than cancelling its wait.
             await oldStart.wait()
-            return try await session.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
-                                                    attemptID: UUID())
+            return try await session.signInWithOidc(oidcRequest("a"), attemptID: UUID())
         }
         await oldStart.waitUntilEntered()
         oldLogin.cancel()
         await oldStart.open()
         do { _ = try await oldLogin.value; XCTFail("Cancellation must be checked before registering the old attempt") }
         catch { XCTAssertTrue(error is CancellationError) }
-        let passwordCalls = await api.passwordSignInCount
-        XCTAssertEqual(passwordCalls, 1, "The cancelled password request must not reach the authentication API")
+        let oidcCalls = await api.oidcSignInCount
+        XCTAssertEqual(oidcCalls, 1, "The cancelled OIDC request must not reach the authentication API")
         await newUser.open()
         let commit = try await newLogin.value
         XCTAssertEqual(commit.attemptID, newAttempt)
@@ -631,29 +629,26 @@ final class AccountInteractiveSignInTests: XCTestCase {
         XCTAssertEqual(current.activeID, "b")
     }
 
-    func testCancelledVerificationTaskEnteringTheActorLateCannotSupersedeANewerAttempt() async throws {
+    func testCancelledClosureOidcTaskEnteringTheActorLateCannotSupersedeANewerAttempt() async throws {
         let newUser = InteractiveSignInGate(), oldStart = InteractiveSignInGate()
         let api = InteractiveSignInAPI(userGate: newUser, gatedToken: "login-b")
         let session = try makeSession(api: api)
         let newAttempt = UUID()
         let newLogin = Task {
-            try await session.passwordSignIn(identifier: "b", password: "fixture", captcha: nil,
-                                             attemptID: newAttempt)
+            try await session.signInWithOidc(oidcRequest("b"), attemptID: newAttempt)
         }
         await newUser.waitUntilEntered()
-        let challenge = VerificationChallenge(address: .email("fixture@example.invalid"), id: "a",
-            isExistingUser: true, expiresAt: interactiveSignInNow.addingTimeInterval(60))
         let oldLogin = Task {
             await oldStart.wait()
-            return try await session.verify(challenge, code: "123456", captcha: nil, attemptID: UUID())
+            return try await session.signInWithOidc(attemptID: UUID()) { oidcRequest("a") }
         }
         await oldStart.waitUntilEntered()
         oldLogin.cancel()
         await oldStart.open()
-        do { _ = try await oldLogin.value; XCTFail("Cancellation must be checked before registering the old verification attempt") }
+        do { _ = try await oldLogin.value; XCTFail("Cancellation must be checked before registering the old closure attempt") }
         catch { XCTAssertTrue(error is CancellationError) }
-        let verificationCalls = await api.verificationCount
-        XCTAssertEqual(verificationCalls, 0, "The cancelled verification must not reach the authentication API")
+        let oidcCalls = await api.oidcSignInCount
+        XCTAssertEqual(oidcCalls, 1, "The cancelled OIDC closure must not reach the authentication API")
         await newUser.open()
         let commit = try await newLogin.value
         XCTAssertEqual(commit.attemptID, newAttempt)
@@ -725,21 +720,16 @@ private actor InteractiveSignInSnapshotReader {
 }
 
 private actor InteractiveSignInAPI: AccountAuthenticating {
-    private(set) var passwordSignInCount = 0
-    private(set) var verificationCount = 0
+    private(set) var oidcSignInCount = 0
     private var userGate: InteractiveSignInGate?
     private var gatedToken: String?
     init(userGate: InteractiveSignInGate? = nil, gatedToken: String? = nil) {
         self.userGate = userGate; self.gatedToken = gatedToken
     }
     func setUserGate(_ gate: InteractiveSignInGate, token: String) { userGate = gate; gatedToken = token }
-    func passwordSignIn(identifier: String, password: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse {
-        passwordSignInCount += 1
-        return tokens(for: identifier)
-    }
-    func verify(_ challenge: VerificationChallenge, code: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse {
-        verificationCount += 1
-        return tokens(for: challenge.id)
+    func exchangeAuthorizationCode(_ request: OidcSignInRequest, deviceID: String) async throws -> AuthTokenResponse {
+        oidcSignInCount += 1
+        return tokens(for: request.code)
     }
     func user(accessToken: String, deviceID: String) async throws -> AccountUser {
         if accessToken == gatedToken { await userGate?.wait() }
@@ -750,33 +740,7 @@ private actor InteractiveSignInAPI: AccountAuthenticating {
     }
     func signOut(accessToken: String, deviceID: String) async throws { }
     func updateProfile(userID: String, name: String, description: String, accessToken: String, deviceID: String) async throws { }
-    func sendVerification(address: VerificationAddress, deviceID: String, captcha: String?) async throws -> VerificationChallenge { throw AccountError.unavailable }
-    func captcha(deviceID: String) async throws -> CaptchaImage { throw AccountError.unavailable }
-    func verifyCaptcha(token: String, text: String, deviceID: String) async throws -> String { throw AccountError.unavailable }
     private func tokens(for id: String) -> AuthTokenResponse {
         AuthTokenResponse(accessToken: "login-\(id)", refreshToken: "refresh-\(id)", expiresIn: 3600, subject: id)
     }
 }
-
-#if os(iOS)
-// This schedule is declared by the iOS LoginView, not the shared account layer.
-final class VerificationResendTimelineTests: XCTestCase {
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
-    func testIdleLoginDoesNotScheduleRecurringRefreshes() {
-        let schedule = VerificationResendTimeline(deadline: .distantPast)
-        XCTAssertEqual(Array(schedule.entries(from: now, mode: .normal).prefix(10)), [now])
-    }
-    func testActiveCooldownIncludesItsExactExpiryAndThenStops() {
-        let deadline = now.addingTimeInterval(2.5)
-        let schedule = VerificationResendTimeline(deadline: deadline)
-        let entries = Array(schedule.entries(from: now, mode: .normal).prefix(10))
-        XCTAssertEqual(entries, [now, now.addingTimeInterval(1), now.addingTimeInterval(2), deadline])
-        XCTAssertEqual(entries.map { max(0, Int(ceil(deadline.timeIntervalSince($0)))) }, [3, 2, 1, 0])
-    }
-    func testResumingAfterExpiryDoesNotRestartTheCountdown() {
-        let deadline = now.addingTimeInterval(60), resumed = now.addingTimeInterval(65)
-        let schedule = VerificationResendTimeline(deadline: deadline)
-        XCTAssertEqual(Array(schedule.entries(from: resumed, mode: .lowFrequency).prefix(10)), [resumed])
-    }
-}
-#endif

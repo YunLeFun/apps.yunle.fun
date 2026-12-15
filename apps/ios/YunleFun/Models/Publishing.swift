@@ -52,7 +52,7 @@ enum ApplicationPublicationStatus: String, Codable {
     var label: String { switch self { case .unpublished: return "尚未发布"; case .published: return "当前版本已发布"; case .suspended: return "作品已暂停"; case .delisted: return "作品已下架" } }
 }
 struct ApplicationDraft: Codable, Equatable {
-    var name = "", slug = "", description = "", githubRepo = "", websiteUrl = "", privacyPolicyUrl = "", supportUrl = ""
+    var name = "", slug = "", tagline = "", description = "", githubRepo = "", websiteUrl = "", privacyPolicyUrl = "", supportUrl = ""
     var trustedHosts: [String] = []
     var backupUrl = "", logo = "", emoji = "📱", themeColor = "#007AFF", category = "其他"
     var iconAssets: CloudApplication.IconAssets?
@@ -62,12 +62,13 @@ struct ApplicationDraft: Codable, Equatable {
     var releaseStage = ApplicationReleaseStage.stable
     init() {}
     enum CodingKeys: String, CodingKey {
-        case name, slug, description, githubRepo, websiteUrl, privacyPolicyUrl, supportUrl, trustedHosts, backupUrl, logo, emoji
+        case name, slug, tagline, description, githubRepo, websiteUrl, privacyPolicyUrl, supportUrl, trustedHosts, backupUrl, logo, emoji
         case themeColor, category, iconAssets, tags, audience, accessMode, releaseStage, isPublic
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = try c.decode(String.self, forKey: .name); slug = try c.decode(String.self, forKey: .slug)
+        tagline = try c.decodeIfPresent(String.self, forKey: .tagline) ?? ""
         description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
         githubRepo = try c.decodeIfPresent(String.self, forKey: .githubRepo) ?? ""
         websiteUrl = try c.decodeIfPresent(String.self, forKey: .websiteUrl) ?? ""
@@ -87,7 +88,8 @@ struct ApplicationDraft: Codable, Equatable {
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(name, forKey: .name); try c.encode(slug, forKey: .slug); try c.encode(description, forKey: .description)
+        try c.encode(name, forKey: .name); try c.encode(slug, forKey: .slug); try c.encode(tagline.trimmed, forKey: .tagline)
+        try c.encode(description, forKey: .description)
         try c.encode(githubRepo, forKey: .githubRepo); try c.encode(websiteUrl, forKey: .websiteUrl)
         try c.encode(privacyPolicyUrl, forKey: .privacyPolicyUrl); try c.encode(supportUrl, forKey: .supportUrl)
         try c.encode(trustedHosts, forKey: .trustedHosts); try c.encode(backupUrl, forKey: .backupUrl)
@@ -99,6 +101,8 @@ struct ApplicationDraft: Codable, Equatable {
     var validationIssue: String? {
         if name.trimmed.isEmpty || name.trimmed.utf16.count > 50 { return "应用名称必填，最多 50 字。" }
         if !PublishingValue.slug(slug.trimmed) { return "应用标识须为 2–50 个小写字母、数字或连字符，并以字母开头。" }
+        if tagline.trimmed.utf16.count > 30 { return "一句话简介最多 30 个字符。" }
+        if tagline.trimmed.contains(where: { $0.isNewline }) { return "一句话简介不能换行。" }
         if description.trimmed.utf16.count > 300 { return "简介最多 300 字。" }
         for (label, value) in [("应用网址", websiteUrl), ("隐私政策", privacyPolicyUrl), ("支持链接", supportUrl)] {
             if !PublishingValue.https(value) { return "\(label)须为不含账号密码的 HTTPS 网址。" }
@@ -121,7 +125,7 @@ struct ApplicationDraft: Codable, Equatable {
     }
     var isValid: Bool { validationIssue == nil }
     var preview: CloudApplication {
-        CloudApplication(id: "draft", name: name.nilIfEmpty ?? "应用预览", slug: slug, description: description, websiteUrl: websiteUrl,
+        CloudApplication(id: "draft", name: name.nilIfEmpty ?? "应用预览", slug: slug, tagline: tagline, description: description, websiteUrl: websiteUrl,
                          logo: logo, emoji: emoji, themeColor: themeColor, category: category, tags: tags, iconAssets: iconAssets,
                          accessMode: accessMode.rawValue, trustedHosts: trustedHosts, audience: audience.rawValue, isPublic: audience == .public)
     }
@@ -246,10 +250,12 @@ enum PublishingValue {
             && !value.unicodeScalars.contains(where: { CharacterSet.whitespacesAndNewlines.contains($0) })
     }
     static func iconSource(_ value: String) -> Bool {
-        if https(value) { return true }
-        guard value.utf16.count <= 2048, let parts = URLComponents(string: value.trimmed), parts.scheme == "cloud", parts.host?.isEmpty == false,
-              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else { return false }
-        return parts.path.range(of: "^/app-icons/[a-fA-F0-9]{16}/[a-fA-F0-9-]{36}\\.png$", options: .regularExpression) != nil
+        https(value)
+    }
+
+    static func uploadedIconURL(_ value: String) -> Bool {
+        guard https(value), let parts = URLComponents(string: value.trimmed),
+              parts.query == nil, parts.fragment == nil else { return false }
+        return parts.path.range(of: "/app-icons/[a-fA-F0-9]{16}/[a-fA-F0-9-]{36}\\.png$", options: .regularExpression) != nil
     }
 }
-extension String { var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) } }

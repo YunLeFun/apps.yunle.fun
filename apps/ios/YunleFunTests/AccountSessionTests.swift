@@ -81,7 +81,7 @@ final class AccountSessionTests: XCTestCase {
         let api = AccountTestAPI(userGate: gate)
         let vault = try vaultWithAccounts(["a"])
         let session = AccountSession(api: api, vault: vault, now: { self.fixedNow })
-        let login = Task { try await session.passwordSignIn(identifier: "c", password: "test-password", captcha: nil) }
+        let login = Task { try await session.signInWithOidc(OidcSignInRequest(code: "c", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI)) }
         await gate.waitUntilEntered()
         await session.cancelSignIn()
         await gate.open()
@@ -100,7 +100,7 @@ final class AccountSessionTests: XCTestCase {
         let profile = Task { try await session.refreshProfile() }
         await gate.waitUntilEntered()
         await api.disableUserGate()
-        try await session.passwordSignIn(identifier: "a", password: "test-password", captcha: nil)
+        try await session.signInWithOidc(OidcSignInRequest(code: "a", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
         await gate.open()
         do { try await profile.value; XCTFail("Stale profile must be ignored") }
         catch { XCTAssertEqual(error as? AccountError, .sessionChanged) }
@@ -152,7 +152,7 @@ final class AccountSessionTests: XCTestCase {
         let session = AccountSession(api: api, vault: try vaultWithAccounts(["a"]), now: { self.fixedNow })
         let pending = Task { try await session.updateProfile(name: "旧编辑", description: "来自上一登录") }
         await gate.waitUntilEntered()
-        try await session.passwordSignIn(identifier: "a", password: "test-password", captcha: nil)
+        try await session.signInWithOidc(OidcSignInRequest(code: "a", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
         let before = try await session.overview()
         await gate.open()
         do { try await pending.value; XCTFail("A late edit must not complete in the replacement login") }
@@ -195,7 +195,7 @@ final class AccountSessionTests: XCTestCase {
         let original = Data("not-a-valid-account-envelope".utf8)
         let vault = MemoryAccountVault(data: original)
         let session = AccountSession(api: AccountTestAPI(), vault: vault)
-        do { try await session.passwordSignIn(identifier: "a", password: "test-password", captcha: nil); XCTFail() }
+        do { try await session.signInWithOidc(OidcSignInRequest(code: "a", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI)); XCTFail() }
         catch { XCTAssertEqual(error as? AccountError, .unsupportedVault) }
         XCTAssertEqual(try vault.read(), original)
     }
@@ -519,8 +519,8 @@ private actor AccountTestAPI: AccountAuthenticating {
     }
     func disableUserGate() { userGate = nil }
     func setRefreshFailure(_ value: RefreshFailure) { refreshFailure = value }
-    func passwordSignIn(identifier: String, password: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse {
-        AuthTokenResponse(accessToken: "login-\(identifier)", refreshToken: "login-refresh-\(identifier)", expiresIn: 3600, subject: identifier)
+    func exchangeAuthorizationCode(_ request: OidcSignInRequest, deviceID: String) async throws -> AuthTokenResponse {
+        AuthTokenResponse(accessToken: "login-\(request.code)", refreshToken: "login-refresh-\(request.code)", expiresIn: 3600, subject: request.code)
     }
     func refresh(_ refreshToken: String, deviceID: String) async throws -> AuthTokenResponse {
         refreshCount += 1
@@ -541,12 +541,8 @@ private actor AccountTestAPI: AccountAuthenticating {
         signOutCount += 1
         await signOutGate?.wait()
     }
-    func sendVerification(address: VerificationAddress, deviceID: String, captcha: String?) async throws -> VerificationChallenge { throw AccountError.unavailable }
-    func verify(_ challenge: VerificationChallenge, code: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse { throw AccountError.unavailable }
     func updateProfile(userID: String, name: String, description: String, accessToken: String, deviceID: String) async throws {
         await profileWriteGate?.wait()
         profiles[userID] = (name, description)
     }
-    func captcha(deviceID: String) async throws -> CaptchaImage { throw AccountError.unavailable }
-    func verifyCaptcha(token: String, text: String, deviceID: String) async throws -> String { throw AccountError.unavailable }
 }

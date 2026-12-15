@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { createError, getRouterParam, readRawBody, setResponseHeader } from 'h3'
-import { requireRegisteredCloudbaseUser } from '../../../utils/cloudbase-auth'
-import { actOnBoard, boardId, createBoard, getBoard } from '../../../utils/conversation-boards'
+import { proxyAppMarket } from '../../../utils/app-market-api'
+import { boardId } from '../../../utils/conversation-boards'
 
 export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'Cache-Control', 'private, no-store')
@@ -10,10 +10,15 @@ export default defineEventHandler(async (event) => {
     setResponseHeader(event, 'Allow', 'GET, PUT, PATCH')
     throw createError({ statusCode: 405, message: '请求方法不可用' })
   }
-  const { uid } = await requireRegisteredCloudbaseUser(event)
+
   const id = boardId(getRouterParam(event, 'id'))
-  if (method === 'GET')
-    return getBoard(id, uid)
+  if (method === 'GET') {
+    return proxyAppMarket(event, `/v1/apps/boards/${id}`, {
+      method: 'GET',
+      forwardAuth: 'required',
+      privateCache: true,
+    })
+  }
 
   const body = await readRawBody(event)
   if (!body || Buffer.byteLength(body) > 1024)
@@ -25,5 +30,11 @@ export default defineEventHandler(async (event) => {
   catch {
     throw createError({ statusCode: 400, message: '棋局请求格式错误' })
   }
-  return method === 'PUT' ? createBoard(id, uid, input) : actOnBoard(id, uid, input)
+
+  return proxyAppMarket(event, `/v1/apps/boards/${id}`, {
+    method,
+    body: input,
+    forwardAuth: 'required',
+    privateCache: true,
+  })
 })

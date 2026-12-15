@@ -1,23 +1,18 @@
-import CryptoKit
 import Foundation
-import Security
 
 protocol NativeRoomCreating: Sendable {
     func create(_ draft: NativeRoomCreationDraft, key: UUID, identity: AuthorizedAccount, consent: Bool,
                 isCurrent: @escaping @Sendable () async -> Bool) async throws -> NativeGameRoomIntent
 }
 
-/// Reuses the registered Play SSO contract. App credentials never enter a URL,
-/// browser cookie store, or the room creation journal.
+/// Exchanges the active native OIDC token for a scoped Play session. App
+/// credentials never enter a URL, browser cookie store, or the room journal.
 struct NativeRoomCreationService: NativeRoomCreating {
     static let origin = URL(string: "https://play.yunle.fun")!
     static let api = URL(string: "https://api.play.yunle.fun")!
-    static let exchange = URL(string: "https://api.yunle.fun/v1/auth/sso/tickets")!
     private let session: URLSession
-    private let authorization: HostAuthorizationServing
 
-    init(session: URLSession? = nil, authorization: HostAuthorizationServing = HostAuthorizationService()) {
-        self.authorization = authorization
+    init(session: URLSession? = nil) {
         if let session { self.session = session }
         else {
             let config = URLSessionConfiguration.ephemeral
@@ -31,30 +26,11 @@ struct NativeRoomCreationService: NativeRoomCreating {
     func create(_ draft: NativeRoomCreationDraft, key: UUID, identity: AuthorizedAccount, consent: Bool,
                 isCurrent: @escaping @Sendable () async -> Bool = { true }) async throws -> NativeGameRoomIntent {
         let payload = try draft.payload()
-        let verifier = try random(), nonce = try random()
-        let challenge = encode(Data(SHA256.hash(data: Data(verifier.utf8))))
-        let request = try HostSsoRequest(sourceOrigin: Self.origin.absoluteString, parameters: [
-            "clientId": "play-web", "redirectUri": Self.origin.absoluteString + "/", "nonce": nonce,
-            "codeChallenge": challenge, "codeChallengeMethod": "S256", "scope": ["identity:bootstrap"],
-        ])
-        let code: HostSsoCode
-        do {
-            let policy = try await authorization.resolve(request)
-            guard policy.applicationID == "play" else { throw NativeRoomCreationError.invalidResponse }
-            if policy.prompt != nil && !consent { throw NativeRoomCreationError.consentRequired }
-            try Task.checkCancellation()
-            code = try await authorization.issue(request, identity: identity)
-        } catch HostAuthorizationError.unauthorized { throw NativeRoomCreationError.unauthorized }
-        struct Exchange: Decodable { let ok: Bool; let identityAssertion: String }
-        let exchange: (Exchange, HTTPURLResponse) = try await send(Self.exchange, fields: [
-            "action": "exchangeSsoCode", "clientId": "play-web", "redirectUri": request.redirectURI,
-            "scope": "identity:bootstrap", "code": code.code, "nonce": nonce, "codeVerifier": verifier,
-        ])
-        guard exchange.0.ok, (64...8192).contains(exchange.0.identityAssertion.count) else { throw NativeRoomCreationError.invalidResponse }
         struct Connected: Decodable { struct User: Decodable { let userId: String }; let ok: Bool; let user: User }
-        let connected: (Connected, HTTPURLResponse) = try await send(Self.api.appendingPathComponent("v1/session/exchange"), fields: [
-            "accessToken": identity.accessToken, "identityAssertion": exchange.0.identityAssertion, "nonce": nonce,
-        ])
+        let connected: (Connected, HTTPURLResponse) = try await send(
+            Self.api.appendingPathComponent("v1/session/exchange"),
+            fields: ["accessToken": identity.accessToken]
+        )
         let headers = connected.1.allHeaderFields.reduce(into: [String: String]()) { if let k = $1.key as? String, let v = $1.value as? String { $0[k] = v } }
         let cookies = HTTPCookie.cookies(withResponseHeaderFields: headers, for: Self.api).filter {
             $0.name == "__Host-ylf_play_session" && $0.domain == Self.api.host && $0.path == "/" && $0.isSecure && $0.isHTTPOnly
@@ -100,12 +76,6 @@ struct NativeRoomCreationService: NativeRoomCreating {
         }
         return (try JSONDecoder().decode(T.self, from: data), http)
     }
-    private func random() throws -> String {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw NativeRoomCreationError.unavailable }
-        return encode(Data(bytes))
-    }
-    private func encode(_ data: Data) -> String { data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
 }
 
 private final class RoomCreationNoRedirects: NSObject, URLSessionTaskDelegate {

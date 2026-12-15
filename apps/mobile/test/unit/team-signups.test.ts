@@ -1,38 +1,46 @@
 import type { AddressInfo } from 'node:net'
-import type { CloudbaseAdminDb } from '../../server/utils/cloudbase-admin'
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { createApp, createRouter, defineEventHandler, toNodeListener } from 'h3'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const storage = vi.hoisted(() => {
-  const documents = new Map<string, unknown>()
-  const write = vi.fn(async (id: string, value: unknown): Promise<{ updated: number, upserted?: unknown[] }> => {
-    documents.set(id, structuredClone(value))
-    return { updated: 1 }
-  })
-  const collection = () => ({
-    doc: (id: string) => ({
-      get: async () => ({ data: documents.has(id) ? [structuredClone(documents.get(id))] : [] }),
-      set: (value: unknown) => write(id, value),
-    }),
-  })
-  let queue: Promise<unknown> = Promise.resolve()
-  const db = {
-    collection,
-    runTransaction<T>(run: (transaction: { collection: typeof collection }) => Promise<T>) {
-      const result = queue.then(() => run({ collection }))
-      queue = result.catch(() => undefined)
-      return result
-    },
-  }
-  return { documents, write, db: db as unknown as CloudbaseAdminDb }
-})
-vi.mock('../../server/utils/cloudbase-admin', () => ({ useCloudbaseAdmin: () => ({ db: storage.db }) }))
+interface Signup {
+  title: string
+  capacity: number
+  owner: string
+  members: string[]
+  revision: number
+}
 
 const id = '0ebd1cfc-e4cf-4a50-bf48-55c77709c04a'
 const nativeFetch = globalThis.fetch
 let server: ReturnType<typeof createServer>
 let url: string
+let failNextWrite = false
+const signups = new Map<string, Signup>()
+let queue: Promise<unknown> = Promise.resolve()
+
+function identityKey(uid: string, docId: string) {
+  return createHash('sha256').update(JSON.stringify([uid, docId])).digest('hex')
+}
+
+function snapshot(docId: string, signup: Signup, viewer: string) {
+  return {
+    schemaVersion: 1,
+    signupId: docId,
+    title: signup.title,
+    capacity: signup.capacity,
+    memberCount: signup.members.length,
+    joined: signup.members.includes(viewer),
+    revision: signup.revision,
+  }
+}
+
+function runSerialized<T>(fn: () => T): Promise<T> {
+  const next = queue.then(fn)
+  queue = next.catch(() => undefined)
+  return next
+}
 
 function request(method: string, uid?: string, body?: unknown, path = url) {
   return nativeFetch(path, {
@@ -44,7 +52,7 @@ function request(method: string, uid?: string, body?: unknown, path = url) {
 
 beforeAll(async () => {
   vi.stubGlobal('defineEventHandler', defineEventHandler)
-  vi.stubGlobal('useRuntimeConfig', () => ({ public: { tcbEnvId: 'test-env' } }))
+  vi.stubGlobal('useRuntimeConfig', () => ({ accountApiOrigin: 'https://api.yunle.fun' }))
   const route = (await import('../../server/api/team-signups/[id]')).default
   const path = '/api/team-signups/:id'
   const app = createApp()
@@ -55,10 +63,62 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
-  storage.documents.clear()
-  vi.stubGlobal('fetch', vi.fn(async (_url, request: RequestInit) => {
-    const uid = new Headers(request.headers).get('Authorization')?.replace(/^Bearer /, '')
-    return Response.json({ sub: uid, status: 'ACTIVE' })
+  signups.clear()
+  failNextWrite = false
+  vi.stubGlobal('fetch', vi.fn(async (target: string | URL, init?: RequestInit) => {
+    const uid = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') || ''
+    const method = (init?.method || 'GET').toUpperCase()
+    const pathname = new URL(String(target)).pathname
+    const docId = pathname.split('/').pop()!
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {}
+
+    return runSerialized(() => {
+      if (failNextWrite && method !== 'GET') {
+        failNextWrite = false
+        return Response.json({ ok: false, code: 'SERVICE_UNAVAILABLE', message: '暂时无法保存组队报名' }, { status: 503 })
+      }
+      const viewer = identityKey(uid, docId)
+      const current = signups.get(docId)
+
+      if (method === 'GET') {
+        if (!current)
+          return Response.json({ ok: false, code: 'SIGNUP_MISSING', message: '找不到这张组队报名卡' }, { status: 404 })
+        return Response.json(snapshot(docId, current, viewer))
+      }
+
+      if (method === 'PUT') {
+        const title = body.title
+        const capacity = body.capacity
+        if (typeof title !== 'string' || !title || typeof capacity !== 'number' || !Number.isInteger(capacity) || capacity < 2 || capacity > 16)
+          return Response.json({ ok: false, code: 'SIGNUP_INVALID', message: '请填写标题和 2–16 人的队伍容量' }, { status: 400 })
+        if (current) {
+          if (current.owner !== viewer || current.title !== title || current.capacity !== capacity)
+            return Response.json({ ok: false, code: 'SIGNUP_EXISTS', message: '这张报名卡的创建内容已变化' }, { status: 409 })
+          return Response.json(snapshot(docId, current, viewer))
+        }
+        const created: Signup = { title, capacity, owner: viewer, members: [], revision: 1 }
+        signups.set(docId, created)
+        return Response.json(snapshot(docId, created, viewer))
+      }
+
+      if (method === 'PATCH') {
+        if (!current)
+          return Response.json({ ok: false, code: 'SIGNUP_MISSING', message: '找不到这张组队报名卡' }, { status: 404 })
+        const joined = body.joined
+        if (typeof joined !== 'boolean')
+          return Response.json({ ok: false, code: 'SIGNUP_INVALID', message: '无效的报名状态' }, { status: 400 })
+        if (current.members.includes(viewer) === joined)
+          return Response.json(snapshot(docId, current, viewer))
+        if (joined && current.members.length >= current.capacity)
+          return Response.json({ ok: false, code: 'SIGNUP_FULL', message: '报名已满' }, { status: 409 })
+        const members = joined ? [...current.members, viewer] : current.members.filter(m => m !== viewer)
+        const next = { ...current, members, revision: current.revision + 1 }
+        signups.set(docId, next)
+        return Response.json(snapshot(docId, next, viewer))
+      }
+
+      return Response.json({}, { status: 405 })
+    })
   }))
 })
 
@@ -68,13 +128,13 @@ afterAll(async () => {
 })
 
 describe('team signup HTTP contract', () => {
-  it('requires identity and only creates valid signup documents', async () => {
+  it('requires identity and only queries valid signup documents', async () => {
     const anonymous = await request('GET')
     expect(anonymous.status).toBe(401)
     expect(anonymous.headers.get('cache-control')).toBe('private, no-store')
     expect((await request('PUT', 'owner', { title: '周末联机', capacity: 17 })).status).toBe(400)
     expect((await request('GET', 'owner')).status).toBe(404)
-    expect(storage.documents.size).toBe(0)
+    expect(signups.size).toBe(0)
   })
 
   it('retries a creation by the same owner and preserves its existing seats', async () => {
@@ -108,9 +168,9 @@ describe('team signup HTTP contract', () => {
     expect(await (await request('PATCH', 'first', { joined: false })).json()).toMatchObject({ memberCount: 1, revision: 4 })
   })
 
-  it('requires CloudBase to acknowledge the stored document before reporting success', async () => {
-    storage.write.mockResolvedValueOnce({ updated: 0, upserted: [{}] })
+  it('propagates 503 when the upstream storage service fails to write', async () => {
+    failNextWrite = true
     expect((await request('PUT', 'owner', { title: '周末联机', capacity: 4 })).status).toBe(503)
-    expect(storage.documents.size).toBe(0)
+    expect(signups.size).toBe(0)
   })
 })

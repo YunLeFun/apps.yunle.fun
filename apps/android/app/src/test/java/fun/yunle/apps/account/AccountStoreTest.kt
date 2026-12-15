@@ -12,51 +12,22 @@ private class FakeAccountApi : AccountAuthenticating {
     val usersByToken = mutableMapOf<String, AccountUser>()
     var refreshCounter = 0
 
-    override suspend fun passwordSignIn(
-        identifier: String,
-        password: String,
+    override suspend fun exchangeAuthorizationCode(
+        request: OidcSignInRequest,
         deviceID: String,
-        captcha: String?,
     ): AuthTokenResponse {
         val id = when {
-            identifier.contains("alice") -> "user_alice"
-            identifier.contains("bob") -> "user_bob"
-            else -> throw AccountException(AccountError.INVALID_CREDENTIALS)
+            request.code.contains("alice") -> "user_alice"
+            request.code.contains("bob") -> "user_bob"
+            else -> throw AccountException(AccountError.EXPIRED_SESSION)
         }
         val token = "acc_${id}_${++refreshCounter}"
-        usersByToken[token] = AccountUser(id = id, name = identifier, username = identifier)
+        usersByToken[token] = AccountUser(id = id, name = request.code, username = request.code)
         return AuthTokenResponse(
             accessToken = token,
-            refreshToken = "ref_${id}_$refreshCounter",
+            refreshToken = "ref_${id.removePrefix("user_")}_$refreshCounter",
             expiresIn = 3600,
             subject = id,
-        )
-    }
-
-    override suspend fun sendVerification(
-        address: VerificationAddress,
-        deviceID: String,
-        captcha: String?,
-    ): VerificationChallenge = VerificationChallenge(
-        address = address,
-        id = "ver_1",
-        isExistingUser = true,
-        expiresAtMillis = System.currentTimeMillis() + 60_000L,
-    )
-
-    override suspend fun verify(
-        challenge: VerificationChallenge,
-        code: String,
-        deviceID: String,
-        captcha: String?,
-    ): AuthTokenResponse {
-        val token = "acc_otp_${++refreshCounter}"
-        usersByToken[token] = AccountUser(id = "user_otp", name = "OTP User")
-        return AuthTokenResponse(
-            accessToken = token,
-            refreshToken = "ref_otp_$refreshCounter",
-            expiresIn = 3600,
-            subject = "user_otp",
         )
     }
 
@@ -87,12 +58,6 @@ private class FakeAccountApi : AccountAuthenticating {
         val current = usersByToken[accessToken] ?: throw AccountException(AccountError.EXPIRED_SESSION)
         usersByToken[accessToken] = current.copy(name = name, description = description)
     }
-
-    override suspend fun captcha(deviceID: String): CaptchaImage =
-        CaptchaImage(data = "data:image/png;base64,", type = "image", token = "tok", expiresIn = 120)
-
-    override suspend fun verifyCaptcha(token: String, text: String, deviceID: String): String =
-        "verified_captcha"
 }
 
 class AccountStoreTest {
@@ -109,11 +74,11 @@ class AccountStoreTest {
             identityDidChange = { identityHistory += it },
         )
 
-        store.passwordSignIn(identifier = "alice", password = "secret")
+        store.signInWithOidc(OidcSignInRequest(code = "alice", codeVerifier = "v1", redirectUri = YunleAuthService.REDIRECT_URI))
         assertEquals("user_alice", store.user?.id)
         val genAlice1 = store.identityGeneration.value
 
-        store.passwordSignIn(identifier = "bob", password = "secret")
+        store.signInWithOidc(OidcSignInRequest(code = "bob", codeVerifier = "v2", redirectUri = YunleAuthService.REDIRECT_URI))
         assertEquals("user_bob", store.user?.id)
         val genBob = store.identityGeneration.value
         assertNotEquals(genAlice1, genBob)
@@ -141,10 +106,15 @@ class AccountStoreTest {
     }
 
     @Test
-    fun `phone normalization drops mainland prefix and formats cleanly`() {
-        val addr = VerificationAddress.phoneInput("+86 138-0013-8000")
-        assertTrue(addr is VerificationAddress.Phone)
-        assertEquals("+86 13800138000", (addr as VerificationAddress.Phone).number)
+    fun `oidc broker delivers matching callback and fails cleanly on cancel`() = runBlocking {
+        val deferred = YunleOidcAuthBroker.begin("state-1")
+        assertTrue(YunleOidcAuthBroker.deliver("yunlefun://auth/callback?code=c1&state=state-1"))
+        assertEquals("yunlefun://auth/callback?code=c1&state=state-1", deferred.await())
+
+        val cancelled = YunleOidcAuthBroker.begin("state-2")
+        YunleOidcAuthBroker.cancel(cancelled)
+        val thrown = runCatching { cancelled.await() }.exceptionOrNull() as? AccountException
+        assertEquals(AccountError.CANCELLED, thrown?.error)
     }
 
     @Test

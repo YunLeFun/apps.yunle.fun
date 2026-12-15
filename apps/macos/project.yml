@@ -40,7 +40,8 @@ targets:
       - path: ../ios/YunleFun/Models/ScanResult.swift
       - path: ../ios/YunleFun/Services/AccountSession.swift
       - path: ../ios/YunleFun/Services/AccountStore.swift
-      - path: ../ios/YunleFun/Services/CloudbaseAuthService.swift
+      - path: ../ios/YunleFun/Services/OidcBrowserSession.swift
+      - path: ../ios/YunleFun/Services/YunleAuthService.swift
       - path: ../ios/YunleFun/Services/KeychainAccountVault.swift
       - path: ../ios/YunleFun/Services/CatalogService.swift
       - path: ../ios/YunleFun/Services/CatalogStore.swift
@@ -67,6 +68,10 @@ targets:
         LSApplicationCategoryType: public.app-category.lifestyle
         NSPrincipalClass: NSApplication
         NSHumanReadableCopyright: © 云乐坊
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: yunlefun
+            CFBundleURLSchemes: [yunlefun]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fun.yunle.macos
@@ -90,7 +95,7 @@ targets:
       - path: ../ios/YunleFunTests/CatalogIconStoreTests.swift
       - path: ../ios/YunleFunTests/AccountSessionTests.swift
       - path: ../ios/YunleFunTests/AccountInteractiveSignInTests.swift
-      - path: ../ios/YunleFunTests/CloudbaseAuthServiceTests.swift
+      - path: ../ios/YunleFunTests/YunleAuthServiceTests.swift
       - path: ../ios/YunleFunTests/HostAuthorizationServiceTests.swift
       - path: ../ios/YunleFunTests/NativeAuthorizationBrokerTests.swift
       - path: ../ios/YunleFunTests/HostAuthorizationProtocolTests.swift

@@ -1,5 +1,4 @@
 export * from './useAppsAcquisition'
-export * from './useCloudbase'
 export * from './useCloudbaseAuth'
 export * from './useCloudbaseAuthCore'
 export * from './useLogout'

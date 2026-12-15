@@ -5,7 +5,6 @@ import { createError, readRawBody, setResponseHeaders, setResponseStatus } from 
 import { sanitizeAcquisitionContext } from '../../app/utils/acquisition'
 import { isTransientAppsAcquisitionError, readAppsAcquisitionResult } from '../../app/utils/apps-acquisition-recorder'
 import { resolveAccountApiTarget } from './account-api'
-import { useCloudbaseAdmin } from './cloudbase-admin'
 import { requireRegisteredCloudbaseUser } from './cloudbase-auth'
 
 export const APPS_ACQUISITION_SERVER_TIMEOUT_MS = 1500
@@ -73,33 +72,25 @@ async function recordForAuthenticatedUser(event: H3Event, signal: AbortSignal): 
   if (!serviceToken)
     return { ok: false, code: 'acquisition_service_unconfigured', statusCode: 503, retryable: false }
   const target = resolveAccountApiTarget(runtime as Record<string, unknown>)
-  const payload = { action: 'recordAppsUserAcquisition', serviceToken, userId: user.uid, context, authMethod }
   if (signal.aborted)
     return { ok: false, code: 'acquisition_unavailable', statusCode: 503, retryable: true }
+  if (!target)
+    return { ok: false, code: 'acquisition_service_unconfigured', statusCode: 503, retryable: false }
 
-  if (target?.mode === 'guangzhou') {
-    const response = await fetch(`${target.origin}/v1/service/acquisitions/apps`, {
-      method: 'POST',
-      redirect: 'error',
-      cache: 'no-store',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-        'Authorization': `Bearer ${serviceToken}`,
-      },
-      body: JSON.stringify({ userId: user.uid, context, authMethod }),
-    })
-    const parsed = await response.json().catch(() => null)
-    return readAppsAcquisitionResult(parsed) || { ok: false, code: 'acquisition_invalid_response', statusCode: 503, retryable: false }
-  }
-
-  const { app } = useCloudbaseAdmin()
-  const response = await app.callFunction({
-    name: 'account-api',
-    data: payload,
-  }, { timeout: 1000, retryOptions: { retries: 0 } })
-  return readAppsAcquisitionResult(response.result) || { ok: false, code: 'acquisition_invalid_response', statusCode: 503, retryable: false }
+  const response = await fetch(`${target.origin}/v1/service/acquisitions/apps`, {
+    method: 'POST',
+    redirect: 'error',
+    cache: 'no-store',
+    signal,
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': `Bearer ${serviceToken}`,
+    },
+    body: JSON.stringify({ userId: user.uid, context, authMethod }),
+  })
+  const parsed = await response.json().catch(() => null)
+  return readAppsAcquisitionResult(parsed) || { ok: false, code: 'acquisition_invalid_response', statusCode: 503, retryable: false }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

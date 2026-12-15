@@ -115,8 +115,9 @@ private final class SupportViewFixture {
             state.accounts = [SavedAccount(user: AccountUser(id: "support-view-user"), credential: AccountCredential(
                 accessToken: "support-render-fixture-only", refreshToken: "unused-fixture", expiresAt: Date().addingTimeInterval(3600)))]
         }
-        let accounts = AccountStore(session: AccountSession(api: CloudbaseAuthService(session: URLSession(configuration: configuration),
-            origin: URL(string: "https://\(authHost)")!), vault: BillingMemoryVault(data: try JSONEncoder().encode(state))))
+        let authURL = URL(string: "https://\(authHost)")!
+        let accounts = AccountStore(session: AccountSession(api: YunleAuthService(session: URLSession(configuration: configuration),
+            authOrigin: authURL, apiOrigin: authURL), vault: BillingMemoryVault(data: try JSONEncoder().encode(state))))
         await accounts.restore()
         let receiptFile: URL?
         if corruptReceipt {

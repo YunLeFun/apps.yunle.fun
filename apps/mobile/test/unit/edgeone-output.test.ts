@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -17,8 +17,7 @@ async function fixture({ adapted = false } = {}) {
     'assets/_nuxt/app.js': 'export {}',
     [`cloud-functions/ssr-node/${adapted ? 'handler.js' : 'index.mjs'}`]: 'export {}',
     'cloud-functions/ssr-node/chunks/nitro/nitro.mjs': 'export {}',
-    'cloud-functions/ssr-node/package.json': JSON.stringify({ dependencies: { '@cloudbase/node-sdk': '3.18.3' } }),
-    'cloud-functions/ssr-node/node_modules/@cloudbase/node-sdk/package.json': '{}',
+    'cloud-functions/ssr-node/package.json': JSON.stringify({ dependencies: {} }),
     ...(adapted
       ? {
           'cloud-functions/ssr-node/config.json': JSON.stringify({
@@ -64,14 +63,16 @@ describe('edgeOne full-stack deployment output', () => {
     await expect(verifyEdgeOneOutput(output)).rejects.toThrow('full-stack output is incomplete')
   })
 
-  it('requires runtime dependencies within the deployable server directory', async () => {
-    const { output, root, server } = await fixture()
-    const sdk = join(server, 'node_modules/@cloudbase/node-sdk')
-    await rm(sdk, { recursive: true })
-    await mkdir(join(root, 'external-sdk'))
-    await writeFile(join(root, 'external-sdk/package.json'), '{}')
-    await symlink(join(root, 'external-sdk'), sdk, process.platform === 'win32' ? 'junction' : 'dir')
+  it('rejects any CloudBase SDK dependency or module in the deployable server directory', async () => {
+    const { output, server } = await fixture()
+    await writeFile(join(server, 'package.json'), JSON.stringify({ dependencies: { '@cloudbase/node-sdk': '3.18.7' } }))
     await expect(verifyEdgeOneOutput(output)).rejects.toThrow('full-stack output is incomplete')
+
+    const { output: output2, server: server2 } = await fixture()
+    const sdk = join(server2, 'node_modules/@cloudbase/js-sdk/package.json')
+    await mkdir(dirname(sdk), { recursive: true })
+    await writeFile(sdk, '{}')
+    await expect(verifyEdgeOneOutput(output2)).rejects.toThrow('full-stack output is incomplete')
   })
 
   it('rejects final routing that covers pages but leaves APIs unmatched', async () => {

@@ -58,17 +58,21 @@ data class AccountUser(
 
     companion object {
         fun fromJson(json: JSONObject): AccountUser {
+            fun nonEmpty(key: String): String? =
+                if (!json.has(key) || json.isNull(key)) null
+                else json.optString(key).trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+
             val id = json.optString("sub").trim()
             if (id.isEmpty()) throw AccountException(AccountError.INVALID_RESPONSE)
             return AccountUser(
                 id = id,
-                name = json.optString("name").takeIf { it.isNotEmpty() && !json.isNull("name") },
-                username = json.optString("username").takeIf { it.isNotEmpty() && !json.isNull("username") },
-                email = json.optString("email").takeIf { it.isNotEmpty() && !json.isNull("email") },
-                phoneNumber = json.optString("phone_number").takeIf { it.isNotEmpty() && !json.isNull("phone_number") },
+                name = nonEmpty("name") ?: nonEmpty("nickname"),
+                username = nonEmpty("username") ?: nonEmpty("preferred_username"),
+                email = nonEmpty("email"),
+                phoneNumber = nonEmpty("phone_number"),
                 picture = resolvePicture(json),
-                description = json.optString("user_desc").takeIf { it.isNotEmpty() && !json.isNull("user_desc") },
-                status = json.optString("status").takeIf { it.isNotEmpty() && !json.isNull("status") },
+                description = nonEmpty("user_desc") ?: nonEmpty("description"),
+                status = nonEmpty("status"),
                 isAnonymous = if (json.has("is_anonymous") && !json.isNull("is_anonymous")) {
                     json.optBoolean("is_anonymous")
                 } else {
@@ -203,96 +207,10 @@ data class AuthorizedAccount(
     val accessToken: String,
 )
 
-sealed class VerificationAddress {
-    data class Phone(val number: String) : VerificationAddress()
-    data class Email(val email: String) : VerificationAddress()
-
-    val requestFields: Map<String, String>
-        get() = when (this) {
-            is Phone -> mapOf("phone_number" to number)
-            is Email -> mapOf("email" to email)
-        }
-
-    companion object {
-        fun normalizedPhoneInput(input: String): String {
-            val digitsBuilder = StringBuilder()
-            for (ch in input) {
-                if (Character.getType(ch) == Character.DECIMAL_DIGIT_NUMBER.toInt()) {
-                    val numeric = Character.getNumericValue(ch)
-                    if (numeric in 0..9) digitsBuilder.append(numeric)
-                }
-            }
-            var digits = digitsBuilder.toString()
-            val firstRelevant = input.firstOrNull { it.isDigit() || it == '+' }
-            val international = firstRelevant == '+'
-            if (international) {
-                if (!digits.startsWith("86")) return "+$digits"
-                digits = digits.removePrefix("86")
-            } else if (digits.startsWith("0086")) {
-                digits = digits.removePrefix("0086")
-            } else if (digits.startsWith("86") && digits.length > 11) {
-                digits = digits.removePrefix("86")
-            }
-            return digits.take(11)
-        }
-
-        fun isMainlandMobile(number: String): Boolean =
-            number.length == 11 && number.startsWith("1")
-
-        private fun isFormatting(ch: Char): Boolean =
-            Character.getType(ch) == Character.FORMAT.toInt()
-
-        fun phoneInput(input: String): VerificationAddress {
-            val trimmed = input.trim()
-            if (!trimmed.all { it.isDigit() || it.isWhitespace() || "+-()".contains(it) || isFormatting(it) }) {
-                throw AccountException(AccountError.INVALID_PHONE)
-            }
-            val number = normalizedPhoneInput(trimmed)
-            if (number.startsWith("+") && number.length > 2) {
-                throw AccountException(AccountError.UNSUPPORTED_PHONE_REGION)
-            }
-            if (!isMainlandMobile(number)) {
-                throw AccountException(AccountError.INVALID_PHONE)
-            }
-            return Phone("+86 $number")
-        }
-
-        fun emailInput(input: String): VerificationAddress {
-            val value = input.trim()
-            val parts = value.split("@")
-            if (parts.size != 2 || parts[0].isEmpty() || !parts[1].contains(".") || value.any { it.isWhitespace() }) {
-                throw AccountException(AccountError.INVALID_EMAIL)
-            }
-            return Email(value)
-        }
-
-        fun passwordIdentifier(input: String): String {
-            val value = input.trim()
-            if (value.isEmpty()) throw AccountException(AccountError.MISSING_IDENTIFIER)
-            if (value.contains("@")) {
-                return (emailInput(value) as Email).email
-            }
-            val phoneLike = value.all { it.isDigit() || it.isWhitespace() || "+-()".contains(it) || isFormatting(it) }
-            if (value.startsWith("+86") || (phoneLike && isMainlandMobile(normalizedPhoneInput(value)))) {
-                return (phoneInput(value) as Phone).number
-            }
-            return value
-        }
-    }
-}
-
-data class VerificationChallenge(
-    val address: VerificationAddress,
-    val id: String,
-    val isExistingUser: Boolean,
-    val expiresAtMillis: Long,
-)
-
-data class CaptchaImage(
-    val data: String,
-    val type: String,
-    val token: String,
-    val expiresIn: Int,
+data class OidcSignInRequest(
+    val code: String,
+    val codeVerifier: String,
+    val redirectUri: String,
 )
 
 enum class AccountError(val message: String) {
@@ -301,18 +219,9 @@ enum class AccountError(val message: String) {
     SIGNED_OUT("请先登录云乐坊账号。"),
     EXPIRED_SESSION("登录已过期，请重新登录。"),
     BLOCKED_ACCOUNT("当前账号暂时无法登录，请联系支持。"),
-    INVALID_CREDENTIALS("账号或密码不正确，请检查后重试。"),
-    INVALID_VERIFICATION("验证码不正确或已过期，请重新获取。"),
-    CAPTCHA_REQUIRED("请先完成图片验证。"),
-    INVALID_CAPTCHA("图片验证码不正确，请重试。"),
     RATE_LIMITED("操作有些频繁，请稍后再试。"),
     UNAVAILABLE("暂时无法连接账号服务，请稍后重试。"),
-    INVALID_PHONE("请输入正确的中国大陆手机号。"),
-    UNSUPPORTED_PHONE_REGION("暂时只支持中国大陆（+86）手机号，其他地区请使用邮箱登录。"),
-    INVALID_EMAIL("请输入正确的邮箱地址。"),
-    MISSING_IDENTIFIER("请输入用户名、邮箱或手机号。"),
-    MISSING_PASSWORD("请输入密码。"),
-    VERIFICATION_EXPIRED("验证码已过期，请重新获取。"),
+    CANCELLED("已取消登录。"),
     STORAGE("无法安全保存账号，请解锁设备后重试。"),
     UNSUPPORTED_VAULT("本机账号数据暂时无法读取，原有数据已保留。");
 

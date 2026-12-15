@@ -250,12 +250,8 @@ private final class WalletPresentationVault: AccountVault, @unchecked Sendable {
 
 private struct WalletPresentationAuth: AccountAuthenticating {
     func user(accessToken: String, deviceID: String) async throws -> AccountUser { AccountUser(id: "wallet-presentation-fixture", name: "本机钱包样例") }
-    func passwordSignIn(identifier: String, password: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse { throw PresentationFailure.forbiddenOperation }
-    func sendVerification(address: VerificationAddress, deviceID: String, captcha: String?) async throws -> VerificationChallenge { throw PresentationFailure.forbiddenOperation }
-    func verify(_ challenge: VerificationChallenge, code: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse { throw PresentationFailure.forbiddenOperation }
+    func exchangeAuthorizationCode(_ request: OidcSignInRequest, deviceID: String) async throws -> AuthTokenResponse { throw PresentationFailure.forbiddenOperation }
     func refresh(_ refreshToken: String, deviceID: String) async throws -> AuthTokenResponse { throw PresentationFailure.forbiddenOperation }
     func signOut(accessToken: String, deviceID: String) async throws { throw PresentationFailure.forbiddenOperation }
     func updateProfile(userID: String, name: String, description: String, accessToken: String, deviceID: String) async throws { throw PresentationFailure.forbiddenOperation }
-    func captcha(deviceID: String) async throws -> CaptchaImage { throw PresentationFailure.forbiddenOperation }
-    func verifyCaptcha(token: String, text: String, deviceID: String) async throws -> String { throw PresentationFailure.forbiddenOperation }
 }

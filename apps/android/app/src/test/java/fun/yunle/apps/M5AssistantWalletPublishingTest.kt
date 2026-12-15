@@ -20,6 +20,7 @@ import `fun`.yunle.apps.publishing.ApplicationReviewStatus
 import `fun`.yunle.apps.publishing.PublishingError
 import `fun`.yunle.apps.publishing.PublishingException
 import `fun`.yunle.apps.publishing.PublishingService
+import `fun`.yunle.apps.publishing.PublishingValue
 import `fun`.yunle.apps.publishing.SavedApplicationDraft
 import `fun`.yunle.apps.wallet.PurchaseAccountToken
 import `fun`.yunle.apps.wallet.PurchaseOwnershipJournal
@@ -186,11 +187,11 @@ class M5AssistantWalletPublishingTest {
         var blockMembership = false
         LocalStubServer { req ->
             when {
-                req.path.endsWith("/send-message") && blockMembership -> StubHttp(
+                req.method == "POST" && req.path == "/v1/apps/assistant/stream" && blockMembership -> StubHttp(
                     status = 403,
                     bodyBytes = """{"code":"MEMBERSHIP_REQUIRED"}""".toByteArray(Charsets.UTF_8),
                 )
-                req.path.endsWith("/send-message") -> StubHttp(
+                req.method == "POST" && req.path == "/v1/apps/assistant/stream" -> StubHttp(
                     contentType = "text/event-stream; charset=utf-8",
                     bodyBytes = ("data: {\"type\":\"RUN_STARTED\",\"threadId\":\"t2\",\"runId\":\"r2\"}\n\n" +
                         "data: {\"type\":\"RUN_FINISHED\",\"threadId\":\"t2\",\"runId\":\"r2\"}\n\n")
@@ -199,7 +200,7 @@ class M5AssistantWalletPublishingTest {
                 else -> StubHttp(status = 404)
             }
         }.use { server ->
-            val service = AssistantService(gatewayOrigin = server.origin, appsOrigin = server.origin)
+            val service = AssistantService(apiOrigin = server.origin, appsOrigin = server.origin)
             val input = AssistantRunInput(
                 threadId = "t2",
                 runId = "r2",
@@ -238,42 +239,42 @@ class M5AssistantWalletPublishingTest {
         assertEquals(PurchaseAccountToken.forUser("uid_wallet"), PurchaseAccountToken.forUser("uid_wallet"))
 
         LocalStubServer { req ->
-            val body = JSONObject(req.body)
-            when (req.path) {
-                "/v1/functions/account-api" -> when (body.optString("action")) {
-                    "getAccount" -> StubHttp(
-                        bodyBytes = JSONObject()
-                            .put("coin", 520L)
-                            .put("membership", JSONObject().put("isActive", true).put("level", "basic").put("expireAt", 1_900_000_000_000L))
-                            .toString()
-                            .toByteArray(Charsets.UTF_8),
-                    )
-                    "listTransactions" -> StubHttp(
-                        bodyBytes = JSONObject()
-                            .put(
-                                "items",
-                                JSONArray().put(
-                                    JSONObject()
-                                        .put("_id", "tx_1")
-                                        .put("userId", "uid_wallet")
-                                        .put("type", "recharge")
-                                        .put("amount", 100L)
-                                        .put("balanceAfter", 520L)
-                                        .put("createdAt", 1_700_000_000_000L),
-                                ),
-                            )
-                            .put("nextSkip", JSONObject.NULL)
-                            .toString()
-                            .toByteArray(Charsets.UTF_8),
-                    )
-                    else -> StubHttp(status = 400)
-                }
-                "/v1/functions/wxpay-order" -> StubHttp(
+            when {
+                req.method == "GET" && req.path == "/v1/account/me" -> StubHttp(
+                    bodyBytes = JSONObject()
+                        .put("coin", 520L)
+                        .put("membership", JSONObject().put("isActive", true).put("level", "basic").put("expireAt", 1_900_000_000_000L))
+                        .toString()
+                        .toByteArray(Charsets.UTF_8),
+                )
+                req.method == "GET" && req.path == "/v1/billing/transactions?skip=0&limit=20" -> StubHttp(
+                    bodyBytes = JSONObject()
+                        .put(
+                            "items",
+                            JSONArray().put(
+                                JSONObject()
+                                    .put("_id", "tx_1")
+                                    .put("userId", "uid_wallet")
+                                    .put("type", "recharge")
+                                    .put("amount", 100L)
+                                    .put("balanceAfter", 520L)
+                                    .put("createdAt", 1_700_000_000_000L),
+                            ),
+                        )
+                        .put("nextSkip", JSONObject.NULL)
+                        .toString()
+                        .toByteArray(Charsets.UTF_8),
+                )
+                req.method == "POST" && req.path == "/v1/payments/wechat/orders/reconcile" -> StubHttp(
                     bodyBytes = JSONObject().put("reconciled", 2).put("paid", 1).put("regranted", 1).toString().toByteArray(Charsets.UTF_8),
                 )
-                "/v1/functions/iap-order" -> StubHttp(
-                    bodyBytes = JSONObject().put("granted", true).put("alreadyProcessed", false).put("outTradeNo", "iap_123456").toString().toByteArray(Charsets.UTF_8),
-                )
+                req.method == "POST" && req.path == "/v1/payments/apple/purchases/verify" -> {
+                    val body = JSONObject(req.body)
+                    assertEquals("123456", body.optString("transactionId"))
+                    StubHttp(
+                        bodyBytes = JSONObject().put("granted", true).put("alreadyProcessed", false).put("outTradeNo", "iap_123456").toString().toByteArray(Charsets.UTF_8),
+                    )
+                }
                 else -> StubHttp(status = 404)
             }
         }.use { server ->
@@ -409,7 +410,7 @@ class M5AssistantWalletPublishingTest {
                 )
                 req.method == "POST" && req.path == "/api/apps/icon-assets" -> StubHttp(
                     bodyBytes = JSONObject()
-                        .put("fileID", "cloud://env-1/app-icons/0123456789abcdef/11111111-2222-3333-4444-555555555555.png")
+                        .put("fileID", "https://cdn.yunle.fun/app-icons/0123456789abcdef/11111111-2222-3333-4444-555555555555.png")
                         .put("role", "app-icon")
                         .put("width", 1024)
                         .put("height", 1024)
@@ -429,7 +430,10 @@ class M5AssistantWalletPublishingTest {
             assertEquals(ApplicationReviewStatus.PENDING, sub.reviewStatus)
 
             val uploaded = service.upload(validPng, ApplicationIconRole.APP_ICON, identity)
-            assertTrue(uploaded.startsWith("cloud://"))
+            assertEquals("https://cdn.yunle.fun/app-icons/0123456789abcdef/11111111-2222-3333-4444-555555555555.png", uploaded)
+            assertTrue(PublishingValue.uploadedIconUrl(uploaded))
+            assertFalse(PublishingValue.uploadedIconUrl("cloud://env-1/app-icons/0123456789abcdef/11111111-2222-3333-4444-555555555555.png"))
+            assertFalse(PublishingValue.iconSource("cloud://env-1/app-icons/0123456789abcdef/11111111-2222-3333-4444-555555555555.png"))
 
             conflictSave = true
             try {

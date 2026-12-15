@@ -33,8 +33,8 @@
 - **样式**: Tailwind CSS 4 + UnoCSS（仅用 `presetIcons` 做图标方案）+ SCSS 自定义变量
 - **状态**: Pinia
 - **移动端**: Capacitor 8 (iOS)，集成微信 SDK（`cordova-plugin-wechat`）
-- **后端**: Nitro Server API + 腾讯 CloudBase (`@cloudbase/js-sdk`)
-- **认证**: CloudBase Auth + 微信登录 + `nuxt-auth-utils`
+- **后端**: Nitro Server API + 自建平台 API（`api.yunle.fun` / PostgreSQL + COS）
+- **认证**: 自建 OIDC 统一账号中心（`auth.yunle.fun`） + 微信登录 + `nuxt-auth-utils`
 - **部署**: EdgeOne Pages（Git 集成），合并到 `main` 后自动构建生产版本
 
 ### 目录结构要点
@@ -48,7 +48,7 @@ app/                    # Nuxt 4 应用层（所有前端代码）
 │   ├── wx/             # 微信相关组件
 │   └── ui/             # 基础 UI 组件
 ├── composables/        # 组合式函数（自动导入）
-│   ├── auth/           # 认证逻辑（CloudBase Auth、手机登录、微信登录）
+│   ├── auth/           # 认证逻辑（OIDC / 会话管理 / 微信登录）
 │   └── wx/             # 微信 JSSDK、扫码
 ├── pages/              # 文件路由
 │   ├── tabs/           # Tab 页（home, apps, settings）
@@ -56,8 +56,7 @@ app/                    # Nuxt 4 应用层（所有前端代码）
 │   ├── app/[code].vue  # 应用详情动态路由
 │   └── mobile/         # 移动端专属页面
 ├── plugins/            # Nuxt 插件
-│   ├── api.ts          # $api：带 JWT 自动注入和 401 刷新重试的 fetch 客户端
-│   └── temp/cloudbase.client.ts  # CloudBase SDK 初始化
+│   └── api.ts          # $api：带 JWT 自动注入和 401 刷新重试的 fetch 客户端
 ├── stores/             # Pinia 状态仓库
 │   ├── user.ts         # 用户认证状态（JWT 存 Cookie，31 天有效）
 │   └── app.ts          # 应用状态（最近使用列表，localStorage 持久化）
@@ -85,7 +84,7 @@ packages/               # Monorepo 子包
 
 **双 UI 框架方案**: Ionic Vue 负责页面级路由（`IonPage`, `IonRouterOutlet`, Tab 导航）和原生级交互，Konsta UI 用于表单、列表等 iOS 风格组件。两者通过 `app.vue` 中的 `KonstaApp` 包裹 `IonApp` 协同工作。暗黑模式通过 `@nuxtjs/color-mode` 管理，同时驱动 Ionic 的 `ion-palette-dark` 和 Konsta 的 `dark` class。
 
-**认证体系**: 以腾讯 CloudBase Auth 为核心，支持多种登录方式。`useCloudbaseAuth()` 是认证统一入口 composable，组合了 Core（基础认证）+ OTP（短信/邮件验证码）+ OAuth（第三方登录）三个模块。JWT token 存储在 Cookie 中（31 天有效期），`api.ts` 插件拦截 401 响应自动刷新 token 并重试请求。
+**认证体系**: 以自建 OIDC（`https://auth.yunle.fun`）为核心，统一承载手机号、邮箱与密码登录/注册。Token 由前端安全存储并与平台 REST API（`https://api.yunle.fun`）协作；`api.ts` 插件拦截 401 响应自动刷新 token 并重试请求。
 
 **Monorepo 结构**: 使用 pnpm workspace，但 `@yunlefun/auth` 包通过 `nuxt.config.ts` 的 `alias` 直接映射到源码路径，开发时无需构建子包。`@yunlefun/toolkit` 为外部 npm 包。
 
@@ -110,4 +109,4 @@ packages/               # Monorepo 子包
 
 ### 运行时配置
 
-通过 `nuxt.config.ts` 的 `runtimeConfig.public` 管理：`tcbEnvId`（CloudBase 环境 ID）、`cloudbaseRegion`、`cloudbaseAccessKey`、`wxOpenAppId`（微信开放平台）、`wxOpenRedirectUri`。
+通过 `nuxt.config.ts` 的 `runtimeConfig.public` 管理：自建 OIDC 账号中心（`auth.yunle.fun`）、平台 API 地址（`api.yunle.fun`）、`wxOpenAppId`（微信开放平台）、`wxOpenRedirectUri`。

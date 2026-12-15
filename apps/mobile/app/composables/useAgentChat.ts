@@ -2,22 +2,11 @@ import type {
   AgentAppCard,
   AgentChatMessage,
   AgentProtocolMessage,
-  AgentRunInput,
   AgentStreamEvent,
 } from '~/types/agent'
 import { computed, readonly, ref, shallowRef } from 'vue'
-import { AGENT_SEARCH_APPS_TOOL_NAME, AGENT_TOOL_DEFINITIONS } from '~/utils/agentTools'
-
-const DEFAULT_AGENT_BOT_ID = 'agent-yunlefun-1g1ef4a470aefe98'
-
-type AgentSendMessage = (
-  payload: AgentRunInput,
-  options?: { timeout?: number },
-) => Promise<{ dataStream: AsyncIterable<AgentStreamEvent> }>
-
-interface AgentBot {
-  sendMessage: AgentSendMessage
-}
+import { useYunleAuthClient } from '~/composables/auth/useYunleAuthClient'
+import { AGENT_SEARCH_APPS_TOOL_NAME } from '~/utils/agentTools'
 
 export const AGENT_EXAMPLE_PROMPTS = [
   '找一个适合写代码的开发工具',
@@ -174,23 +163,81 @@ function normalizeErrorMessage(error: unknown) {
   return 'AI 助手暂时不可用'
 }
 
+function createUnauthorizedError(message = '请先登录'): Error & { status: number } {
+  return Object.assign(new Error(message), { status: 401 })
+}
+
+async function* readSseEvents(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): AsyncGenerator<AgentStreamEvent> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+
+  try {
+    while (!signal.aborted) {
+      const { done, value } = await reader.read()
+      if (value)
+        buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, '\n')
+      else if (done)
+        buffer += decoder.decode(undefined, { stream: false }).replace(/\r\n/g, '\n')
+
+      let separatorIndex = buffer.indexOf('\n\n')
+      while (separatorIndex >= 0) {
+        const block = buffer.slice(0, separatorIndex)
+        buffer = buffer.slice(separatorIndex + 2)
+        const dataLines = block
+          .split('\n')
+          .filter(line => line.startsWith('data:'))
+          .map(line => line.slice(5).trimStart())
+        if (dataLines.length > 0) {
+          const payload = dataLines.join('\n').trim()
+          if (payload && payload !== '[DONE]')
+            yield JSON.parse(payload) as AgentStreamEvent
+        }
+        separatorIndex = buffer.indexOf('\n\n')
+      }
+
+      if (done) {
+        const trailing = buffer.trim()
+        if (trailing) {
+          const dataLines = trailing
+            .split('\n')
+            .filter(line => line.startsWith('data:'))
+            .map(line => line.slice(5).trimStart())
+          if (dataLines.length > 0) {
+            const payload = dataLines.join('\n').trim()
+            if (payload && payload !== '[DONE]')
+              yield JSON.parse(payload) as AgentStreamEvent
+          }
+        }
+        break
+      }
+    }
+  }
+  finally {
+    try {
+      await reader.cancel()
+    }
+    catch {
+      // Ignore stream cancellation error on close.
+    }
+  }
+}
+
 export function useAgentChat() {
   const router = useRouter()
   const config = useRuntimeConfig()
-  const { app } = useCloudbase()
+  const auth = useYunleAuthClient()
   const userStore = useUserStore()
   const { ensureValidToken } = useCloudbaseAuth()
   const { account, isMember, refresh } = useCoin()
   const { searchApps } = useAgentSearchApps()
 
-  const botId = computed(() => String(config.public.agentBotId || DEFAULT_AGENT_BOT_ID))
+  const financeOrigin = computed(() => String(config.public.financeOrigin || '').trim().replace(/\/+$/, ''))
   const requestTimeoutMs = computed(() => Number(config.public.agentRequestTimeoutMs || 60000))
-  const configurationReady = computed(() => Boolean(
-    config.public.tcbEnvId
-    && config.public.cloudbaseRegion
-    && config.public.cloudbaseAccessKey
-    && botId.value,
-  ))
+  const configurationReady = computed(() => Boolean(financeOrigin.value))
 
   const threadId = useState<string>('agent:thread-id', () => createAgentId('thread'))
   const messages = useState<AgentChatMessage[]>('agent:messages', () => [])
@@ -201,6 +248,7 @@ export function useAgentChat() {
   const activeRunId = shallowRef<string | null>(null)
 
   let runSeq = 0
+  let activeAbortController: AbortController | null = null
 
   const hasMessages = computed(() => messages.value.length > 0)
   const canSend = computed(() => configurationReady.value && input.value.trim().length > 0 && !running.value)
@@ -216,6 +264,8 @@ export function useAgentChat() {
 
   function stop() {
     runSeq += 1
+    activeAbortController?.abort()
+    activeAbortController = null
     running.value = false
     reasoning.value = false
     activeRunId.value = null
@@ -250,7 +300,8 @@ export function useAgentChat() {
 
   function toProtocolMessages(): AgentProtocolMessage[] {
     return messages.value
-      .filter(message => message.role === 'user' || message.content.trim().length > 0)
+      .filter(message => message.role === 'user' || (message.role === 'assistant' && message.content.trim().length > 0))
+      .slice(-32)
       .map(message => ({
         id: message.id,
         role: message.role,
@@ -376,10 +427,22 @@ export function useAgentChat() {
     }
   }
 
+  async function resolveBearerToken(): Promise<string> {
+    const valid = await ensureValidToken()
+    if (!valid)
+      throw createUnauthorizedError()
+    const { data, error: sessionError } = await auth.getSession()
+    const token = !sessionError ? data?.session?.access_token : ''
+    const resolved = token || userStore.accessToken
+    if (!resolved)
+      throw createUnauthorizedError()
+    return resolved
+  }
+
   async function runAgent(content: string, options: {
     appendUser: boolean
     retryingAuth: boolean
-  }) {
+  }): Promise<boolean> {
     const trimmed = content.trim()
     if (!trimmed || running.value)
       return false
@@ -416,27 +479,49 @@ export function useAgentChat() {
       assistantMessage,
     ]
 
-    const payload: AgentRunInput = {
-      botId: botId.value,
-      threadId: threadId.value,
-      runId,
-      messages: toProtocolMessages(),
-      tools: AGENT_TOOL_DEFINITIONS,
-      context: [],
-      state: {},
-      forwardedProps: {
-        source: 'apps.yunle.fun',
-      },
-    }
+    const controller = new AbortController()
+    activeAbortController = controller
+    const timeoutId = setTimeout(() => {
+      controller.abort()
+    }, requestTimeoutMs.value)
 
     try {
-      const bot = app.ai().bot as unknown as AgentBot
-      const result = await bot.sendMessage(payload, { timeout: requestTimeoutMs.value })
-      for await (const event of result.dataStream) {
+      const token = await resolveBearerToken()
+      const response = await fetch(`${financeOrigin.value}/v1/apps/assistant/stream`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'text/event-stream',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          threadId: threadId.value,
+          runId,
+          messages: toProtocolMessages(),
+        }),
+        redirect: 'error',
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+
+      if (response.status === 401)
+        throw createUnauthorizedError()
+
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null) as Record<string, unknown> | null
+        const message = stringValue(failure?.message) || 'AI 助手暂时不可用'
+        throw Object.assign(new Error(message), { status: response.status, code: failure?.code })
+      }
+
+      if (!response.body)
+        throw new Error('AI 助手返回内容为空')
+
+      for await (const event of readSseEvents(response.body, controller.signal)) {
         if (currentSeq !== runSeq)
           break
         applyStreamEvent(assistantId, event)
       }
+
       if (currentSeq === runSeq) {
         await appendFallbackAppCards(assistantId, trimmed, () => currentSeq === runSeq)
         finishAssistant(assistantId)
@@ -444,7 +529,13 @@ export function useAgentChat() {
       return true
     }
     catch (err) {
+      if (currentSeq !== runSeq)
+        return false
+
       if (!options.retryingAuth && isUnauthorizedError(err) && await ensureValidToken({ force: true })) {
+        running.value = false
+        reasoning.value = false
+        activeRunId.value = null
         messages.value = messages.value.filter(message => message.id !== assistantId)
         return runAgent(trimmed, { appendUser: false, retryingAuth: true })
       }
@@ -460,6 +551,9 @@ export function useAgentChat() {
       return false
     }
     finally {
+      clearTimeout(timeoutId)
+      if (activeAbortController === controller)
+        activeAbortController = null
       if (currentSeq === runSeq) {
         running.value = false
         reasoning.value = false
@@ -496,7 +590,6 @@ export function useAgentChat() {
     error: readonly(error),
     activeRunId: readonly(activeRunId),
     configurationReady,
-    botId,
     canSend,
     sendMessage,
     retryLast,

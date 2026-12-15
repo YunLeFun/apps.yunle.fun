@@ -2,10 +2,6 @@ package `fun`.yunle.apps.games
 
 import `fun`.yunle.apps.account.AuthorizedAccount
 import `fun`.yunle.apps.readString
-import `fun`.yunle.apps.webruntime.HostAuthorizationError
-import `fun`.yunle.apps.webruntime.HostAuthorizationException
-import `fun`.yunle.apps.webruntime.HostAuthorizationServing
-import `fun`.yunle.apps.webruntime.HostSsoRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -23,8 +19,6 @@ import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.Base64
 import java.util.Locale
 import java.util.UUID
 
@@ -311,13 +305,9 @@ internal interface NativeRoomCreating {
 }
 
 internal class NativeRoomCreationService(
-    private val authorization: HostAuthorizationServing,
     private val origin: String = "https://play.yunle.fun",
     private val apiOrigin: String = "https://api.play.yunle.fun",
-    private val exchangeUrl: String = "https://api.yunle.fun/v1/auth/sso/tickets",
 ) : NativeRoomCreating {
-    private val rng = SecureRandom()
-
     override suspend fun create(
         draft: NativeRoomCreationDraft,
         idempotencyKey: UUID,
@@ -326,57 +316,8 @@ internal class NativeRoomCreationService(
         isCurrent: suspend () -> Boolean,
     ): NativeGameRoomIntent {
         val payload = draft.payloadJson()
-        val verifier = randomBase64Url()
-        val nonce = randomBase64Url()
-        val challenge = sha256Base64Url(verifier.toByteArray(Charsets.UTF_8))
-
-        val ssoRequest = HostSsoRequest.parse(
-            sourceOrigin = origin,
-            parameters = JSONObject()
-                .put("clientId", "play-web")
-                .put("redirectUri", "$origin/")
-                .put("nonce", nonce)
-                .put("codeChallenge", challenge)
-                .put("codeChallengeMethod", "S256")
-                .put("scope", JSONArray().put("identity:bootstrap")),
-        )
-
-        val code = try {
-            val policy = authorization.resolve(ssoRequest)
-            if (policy.applicationID != "play") {
-                throw NativeRoomCreationException(NativeRoomCreationError.INVALID_RESPONSE)
-            }
-            if (policy.prompt != null && !consent) {
-                throw NativeRoomCreationException(NativeRoomCreationError.CONSENT_REQUIRED)
-            }
-            authorization.issue(ssoRequest, identity)
-        } catch (e: HostAuthorizationException) {
-            when (e.error) {
-                HostAuthorizationError.UNAUTHORIZED -> throw NativeRoomCreationException(NativeRoomCreationError.UNAUTHORIZED, e)
-                HostAuthorizationError.INVALID_RESPONSE -> throw NativeRoomCreationException(NativeRoomCreationError.INVALID_RESPONSE, e)
-                else -> throw NativeRoomCreationException(NativeRoomCreationError.UNAVAILABLE, e)
-            }
-        }
-
-        val exchangeBody = JSONObject()
-            .put("action", "exchangeSsoCode")
-            .put("clientId", "play-web")
-            .put("redirectUri", ssoRequest.redirectURI)
-            .put("scope", "identity:bootstrap")
-            .put("code", code.code)
-            .put("nonce", nonce)
-            .put("codeVerifier", verifier)
-            .toString()
-        val (exchangeJson, _) = sendJson(exchangeUrl, "POST", exchangeBody)
-        val assertion = exchangeJson.readString("identityAssertion").orEmpty()
-        if (exchangeJson.opt("ok") != true || assertion.length !in 64..8192) {
-            throw NativeRoomCreationException(NativeRoomCreationError.INVALID_RESPONSE)
-        }
-
         val sessionExchangeBody = JSONObject()
             .put("accessToken", identity.accessToken)
-            .put("identityAssertion", assertion)
-            .put("nonce", nonce)
             .toString()
         val (connectedJson, sessionHeaders) = sendJson(
             urlString = "${apiOrigin.trimEnd('/')}/v1/session/exchange",
@@ -497,16 +438,6 @@ internal class NativeRoomCreationService(
         return matches.singleOrNull()
     }
 
-    private fun randomBase64Url(): String {
-        val bytes = ByteArray(32)
-        rng.nextBytes(bytes)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    }
-
-    private fun sha256Base64Url(input: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
-    }
 }
 
 private fun readLimited(conn: HttpURLConnection, limit: Int): ByteArray? {

@@ -11,7 +11,7 @@ final class AccountRestoreTests: XCTestCase {
         let api = RestoreAPI()
         let now = instant
         let original = AccountStore(session: AccountSession(api: api, vault: vault, now: { now }))
-        try await original.passwordSignIn(identifier: "restore-user", password: "synthetic-password", captcha: nil)
+        try await original.signInWithOidc(OidcSignInRequest(code: "restore-user", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
 
         var publishedIdentities: [String?] = []
         let restored = AccountStore(session: AccountSession(api: api, vault: vault, now: { now }),
@@ -32,7 +32,7 @@ final class AccountRestoreTests: XCTestCase {
         let api = RestoreAPI()
         let now = instant
         let first = AccountSession(api: api, vault: vault, now: { now })
-        try await first.passwordSignIn(identifier: "restore-user", password: "synthetic-password", captcha: nil)
+        try await first.signInWithOidc(OidcSignInRequest(code: "restore-user", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
         let before = try savedState(in: vault)
 
         let restored = AccountSession(api: api, vault: vault, now: { now })
@@ -44,7 +44,7 @@ final class AccountRestoreTests: XCTestCase {
         XCTAssertEqual(overview.activeID, "restore-user")
         XCTAssertEqual(overview.activeUser?.name, "Restored profile")
         XCTAssertEqual(authorization.accessToken, "original-access")
-        XCTAssertEqual(calls.passwordSignIns, 1)
+        XCTAssertEqual(calls.oidcSignIns, 1)
         XCTAssertEqual(calls.profileTokens, ["original-access", "original-access"])
         XCTAssertTrue(calls.refreshTokens.isEmpty)
         XCTAssertEqual(Set(calls.deviceIDs), Set([before.deviceID]))
@@ -56,7 +56,7 @@ final class AccountRestoreTests: XCTestCase {
         let api = RestoreAPI()
         let signedInAt = instant
         let first = AccountSession(api: api, vault: vault, now: { signedInAt })
-        try await first.passwordSignIn(identifier: "restore-user", password: "synthetic-password", captcha: nil)
+        try await first.signInWithOidc(OidcSignInRequest(code: "restore-user", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
 
         let restoredAt = instant.addingTimeInterval(3_601)
         let restored = AccountSession(api: api, vault: vault, now: { restoredAt })
@@ -74,7 +74,7 @@ final class AccountRestoreTests: XCTestCase {
         let calls = await api.calls()
         XCTAssertEqual(authorization.userID, "restore-user")
         XCTAssertEqual(authorization.accessToken, "rotated-access")
-        XCTAssertEqual(calls.passwordSignIns, 1)
+        XCTAssertEqual(calls.oidcSignIns, 1)
         XCTAssertEqual(calls.refreshTokens, ["original-refresh"])
         XCTAssertEqual(calls.profileTokens, ["original-access", "rotated-access", "rotated-access"])
     }
@@ -84,7 +84,7 @@ final class AccountRestoreTests: XCTestCase {
         let api = RestoreAPI(failSignOut: true)
         let now = instant
         let first = AccountSession(api: api, vault: vault, now: { now })
-        try await first.passwordSignIn(identifier: "restore-user", password: "synthetic-password", captcha: nil)
+        try await first.signInWithOidc(OidcSignInRequest(code: "restore-user", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
 
         let revocation = try await first.remove("restore-user")
         let revoked = await revocation.value
@@ -134,7 +134,7 @@ private final class RestoreMemoryVault: AccountVault, @unchecked Sendable {
 
 actor RestoreAPI: AccountAuthenticating {
     struct Calls: Sendable {
-        var passwordSignIns = 0
+        var oidcSignIns = 0
         var profileTokens: [String] = []
         var refreshTokens: [String] = []
         var signOutTokens: [String] = []
@@ -146,8 +146,8 @@ actor RestoreAPI: AccountAuthenticating {
     init(failSignOut: Bool = false) { self.failSignOut = failSignOut }
     func calls() -> Calls { recorded }
 
-    func passwordSignIn(identifier: String, password: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse {
-        recorded.passwordSignIns += 1
+    func exchangeAuthorizationCode(_ request: OidcSignInRequest, deviceID: String) async throws -> AuthTokenResponse {
+        recorded.oidcSignIns += 1
         recorded.deviceIDs.append(deviceID)
         return AuthTokenResponse(accessToken: "original-access", refreshToken: "original-refresh", expiresIn: 3_600, subject: "restore-user")
     }
@@ -172,9 +172,5 @@ actor RestoreAPI: AccountAuthenticating {
         if failSignOut { throw URLError(.notConnectedToInternet) }
     }
 
-    func sendVerification(address: VerificationAddress, deviceID: String, captcha: String?) async throws -> VerificationChallenge { throw AccountError.unavailable }
-    func verify(_ challenge: VerificationChallenge, code: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse { throw AccountError.unavailable }
     func updateProfile(userID: String, name: String, description: String, accessToken: String, deviceID: String) async throws { throw AccountError.unavailable }
-    func captcha(deviceID: String) async throws -> CaptchaImage { throw AccountError.unavailable }
-    func verifyCaptcha(token: String, text: String, deviceID: String) async throws -> String { throw AccountError.unavailable }
 }

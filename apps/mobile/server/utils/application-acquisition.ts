@@ -1,11 +1,9 @@
 import type { H3Event } from 'h3'
-import type { CloudbaseAdminDb } from './cloudbase-admin'
 import type { AppRecord } from '~/types/app'
 import { Buffer } from 'node:buffer'
 import { createError, readRawBody, setResponseHeader } from 'h3'
 import { invokeAccountApi, resolveMainApiOrigin } from './account-api'
 import { fetchMainApiPublicAppByKey } from './app-market-api'
-import { useCloudbaseAdmin } from './cloudbase-admin'
 import { requireRegisteredCloudbaseUser } from './cloudbase-auth'
 
 interface AccountSnapshot {
@@ -99,24 +97,15 @@ export async function resolveApplicationAcquisition(uid: string, input: Applicat
   return result('allowed', 'purchased', receipt.balance)
 }
 
-/** Read the same owner/ref/type ledger key used by the legacy Web purchase, without trusting local storage. */
-export async function hasApplicationPurchase(uid: string, appId: string, db: CloudbaseAdminDb = useCloudbaseAdmin().db): Promise<boolean> {
-  const refId = `purchase:${appId}`
-  const response: { data?: unknown, code?: unknown } = await db.collection('coin_transactions')
-    .where({ userId: uid, refId, type: 'consume' })
-    .limit(2)
-    .get()
-  if (response.code || !Array.isArray(response.data))
+/** Read the owner's purchase entitlement from the Guangzhou billing ledger without trusting local storage. */
+export async function hasApplicationPurchase(
+  appId: string,
+  checkPurchase: (fields: Record<string, unknown>) => Promise<unknown>,
+): Promise<boolean> {
+  const result = await checkPurchase({ action: 'checkApplicationPurchase', appId })
+  if (!isRecord(result) || typeof result.purchased !== 'boolean')
     unavailable()
-  if (response.data.length === 0)
-    return false
-  for (const row of response.data) {
-    if (!isRecord(row) || row.userId !== uid || row.appId !== appId || row.refId !== refId || row.type !== 'consume'
-      || !Number.isSafeInteger(row.amount) || Number(row.amount) >= 0) {
-      unavailable()
-    }
-  }
-  return true
+  return result.purchased
 }
 
 export async function handleApplicationAcquisition(event: H3Event) {
@@ -136,7 +125,7 @@ export async function handleApplicationAcquisition(event: H3Event) {
   return resolveApplicationAcquisition(user.uid, input, {
     application: key => fetchMainApiPublicAppByKey(key, mainApiOrigin),
     account: () => invoke({ action: 'getAccount' }),
-    purchased: hasApplicationPurchase,
+    purchased: (_uid, appId) => hasApplicationPurchase(appId, invoke),
     deduct: (appId, amount, bizId) => invoke({ action: 'deductCoin', appId, amount, bizId, meta: { scene: 'purchase-app' } }),
     now: Date.now,
   })

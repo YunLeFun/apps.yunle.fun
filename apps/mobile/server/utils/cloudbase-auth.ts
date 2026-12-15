@@ -3,7 +3,6 @@ import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import process from 'node:process'
 import { createError, getRequestHeader } from 'h3'
-import { resolveCloudbaseEnvId } from './cloudbase-config'
 
 const DEFAULT_AUTH_USERINFO_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
 
@@ -128,27 +127,6 @@ function resolveAuthUserinfoUrl(config: Record<string, unknown>): string {
   return DEFAULT_AUTH_USERINFO_URL
 }
 
-function resolveLegacyFallbackEnabled(config: Record<string, unknown>): boolean {
-  if (typeof config.authLegacyCloudbaseFallback === 'boolean')
-    return config.authLegacyCloudbaseFallback
-  const raw = process.env.NUXT_AUTH_LEGACY_CLOUDBASE_FALLBACK ?? process.env.AUTH_LEGACY_CLOUDBASE_FALLBACK
-  if (typeof raw === 'string' && raw.trim().toLowerCase() === 'false')
-    return false
-  return true
-}
-
-function isPrimaryIssuerToken(claims: Record<string, unknown> | null, userinfoUrl: string): boolean {
-  const iss = claims && typeof claims.iss === 'string' ? claims.iss.trim() : ''
-  if (!iss)
-    return false
-  try {
-    return new URL(iss).origin === new URL(userinfoUrl).origin
-  }
-  catch {
-    return false
-  }
-}
-
 async function probeAuthEndpoint(endpoint: string, token: string): Promise<ProbeResult> {
   let response: Response
   try {
@@ -215,21 +193,15 @@ async function verifyCloudbaseUser(event: H3Event): Promise<ServerAuthUser | nul
   if (cached && cached.expiresAt > Date.now())
     return cached.user
 
-  const config = useRuntimeConfig() as Record<string, unknown>
+  const config = typeof useRuntimeConfig === 'function'
+    ? (useRuntimeConfig(event) as Record<string, unknown>)
+    : {}
   const userinfoUrl = resolveAuthUserinfoUrl(config)
-  const legacyFallbackEnabled = resolveLegacyFallbackEnabled(config)
   const claims = readJwtPayload(token)
 
-  let matched = await probeAuthEndpoint(userinfoUrl, token)
-  if (matched.status !== 'ok') {
-    if (!legacyFallbackEnabled || isPrimaryIssuerToken(claims, userinfoUrl))
-      return null
-    const envId = resolveCloudbaseEnvId(config)
-    const legacyEndpoint = `https://${envId}.api.tcloudbasegateway.com/auth/v1/user/me`
-    matched = await probeAuthEndpoint(legacyEndpoint, token)
-    if (matched.status !== 'ok')
-      return null
-  }
+  const matched = await probeAuthEndpoint(userinfoUrl, token)
+  if (matched.status !== 'ok')
+    return null
 
   const { profile, rawRecord } = matched
   const user: ServerAuthUser = {

@@ -186,7 +186,7 @@ internal class PublishingService(
         val returnedRole = json.readString("role")
         val w = json.optInt("width", -1)
         val h = json.optInt("height", -1)
-        if (returnedRole != role.key || w != 1024 || h != 1024 || !fileId.startsWith("cloud://") || !PublishingValue.iconSource(fileId)) {
+        if (returnedRole != role.key || w != 1024 || h != 1024 || !PublishingValue.uploadedIconUrl(fileId)) {
             throw PublishingException(PublishingError.INVALID_RESPONSE)
         }
         return fileId

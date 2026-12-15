@@ -18,7 +18,7 @@ final class MacWorkspace: ObservableObject {
     init() {
         let profiles = WebProfileRepository(
             fileURL: MacStorage.supportDirectory.appendingPathComponent("web-profiles.json"),
-            namespace: MacStorage.namespace + ":" + CloudbaseAuthService.gateway.absoluteString
+            namespace: MacStorage.namespace + ":" + YunleAuthService.profileNamespace
         )
         let runtime = MacWebRuntime(webProfiles: profiles)
         self.runtime = runtime

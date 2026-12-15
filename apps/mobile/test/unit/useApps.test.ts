@@ -47,9 +47,6 @@ describe('useApps server-mediated submission flow', () => {
     vi.clearAllMocks()
     where.mockReturnValue({ limit })
     vi.stubGlobal('useNuxtApp', () => ({ $api: api }))
-    vi.stubGlobal('useCloudbase', () => ({
-      app: { database: () => ({ collection }) },
-    }))
   })
 
   it('reads submission access and owner list from Nitro APIs', async () => {

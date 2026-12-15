@@ -59,7 +59,7 @@ final class MacWebRuntime: NSObject, ObservableObject {
         profiles = webProfiles ?? WebProfileRepository(
             fileURL: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("YunleFunMac/WebProfiles/ownership-v1.json"),
-            namespace: CloudbaseAuthService.gateway.absoluteString)
+            namespace: YunleAuthService.profileNamespace)
         self.loadRequest = loadRequest
         super.init()
     }

@@ -17,6 +17,7 @@ function createEmptyForm() {
   return {
     name: '',
     slug: '',
+    tagline: '',
     description: '',
     githubRepo: '',
     websiteUrl: '',
@@ -72,6 +73,7 @@ export function useAppForm(mode: 'create' | 'edit' = 'create', existingApp?: Ref
     editBase = app
     form.name = app.name
     form.slug = app.slug
+    form.tagline = app.tagline || ''
     form.description = app.description || ''
     form.githubRepo = app.githubRepo || ''
     form.websiteUrl = app.websiteUrl || ''
@@ -320,6 +322,7 @@ export function useAppForm(mode: 'create' | 'edit' = 'create', existingApp?: Ref
     return {
       name: form.name.trim(),
       slug: form.slug,
+      tagline: form.tagline.trim(),
       description: form.description.trim(),
       githubRepo: form.githubRepo.trim(),
       websiteUrl: form.websiteUrl.trim(),

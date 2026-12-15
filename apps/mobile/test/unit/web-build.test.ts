@@ -17,49 +17,92 @@ import {
   withdrawWebBuild,
 } from '../../server/utils/web-build-storage'
 
-const { documents, moderation } = vi.hoisted(() => ({
-  documents: new Map<string, Record<string, unknown>>(),
+const documents = new Map<string, Record<string, unknown>>()
+const { moderation } = vi.hoisted(() => ({
   moderation: vi.fn(),
 }))
-vi.mock('../../server/utils/cloudbase-admin', () => {
-  let transactionTail: Promise<unknown> = Promise.resolve()
-  const db = {
-    command: { in: (values: string[]) => values },
-    collection: () => ({
-      where: (query: Record<string, string | string[]>) => ({
-        field: () => ({
-          orderBy: () => ({
-            limit: () => ({
-              get: async () => ({
-                data: Array.from(documents, ([_id, data]) => ({ ...data, _id })).filter(data =>
-                  Object.entries(query).every(([field, value]) => {
-                    const actual: unknown = Reflect.get(data, field)
-                    if (Array.isArray(value)) {
-                      return Array.isArray(actual)
-                        ? value.some(item => actual.includes(item))
-                        : typeof actual === 'string' && value.includes(actual)
-                    }
-                    return actual === value
-                  })),
-              }),
-            }),
-          }),
-        }),
-      }),
-      doc: (id: string) => ({
-        get: async () => ({ data: documents.has(id) ? [structuredClone(documents.get(id))] : [] }),
-        set: async (data: Record<string, unknown>) => documents.set(id, structuredClone(data)),
-        update: async (data: Record<string, unknown>) => documents.set(id, { ...documents.get(id), ...structuredClone(data) }),
-      }),
-    }),
-    runTransaction(body: (database: unknown) => unknown) {
-      const completion = transactionTail.then(() => body(db))
-      transactionTail = completion.catch(() => {})
-      return completion
-    },
+let opsQueue: Promise<unknown> = Promise.resolve()
+
+function serializeOps<T>(work: () => T): Promise<T> {
+  const result = opsQueue.then(work)
+  opsQueue = result.catch(() => undefined)
+  return result
+}
+
+function handleWebBuildsOps(payload: Record<string, unknown>): Response {
+  const op = payload.op
+  if (op === 'list') {
+    const uid = String(payload.uid || '')
+    const includeShared = Boolean(payload.includeShared)
+    const items = [...documents.entries()]
+      .map(([_id, doc]) => ({ ...structuredClone(doc), _id }))
+      .filter(doc => doc.kind === 'project' && !doc.blockedAt && (doc.ownerUid === uid || (includeShared && Array.isArray(doc.collaboratorUids) && doc.collaboratorUids.includes(uid))))
+      .sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))
+    return Response.json({ items })
   }
-  return { useCloudbaseAdmin: () => ({ db }) }
-})
+  if (op === 'get') {
+    const id = String(payload.id || '')
+    const found = documents.get(id)
+    return Response.json({ doc: found ? structuredClone({ ...found, _id: id }) : null })
+  }
+  if (op === 'reserveQuota') {
+    const quotaId = String(payload.quotaId || '')
+    const limit = Number(payload.limit || 0)
+    const current = documents.get(quotaId)
+    const count = current?.kind === 'quota' && typeof current.count === 'number' ? current.count : 0
+    if (count >= limit)
+      return Response.json({ ok: false, count })
+    const nextCount = count + 1
+    documents.set(quotaId, { _id: quotaId, kind: 'quota', count: nextCount })
+    return Response.json({ ok: true, count: nextCount })
+  }
+  if (op === 'casWrite') {
+    const id = String(payload.id || '')
+    const existing = documents.get(id)
+    if (payload.expectMissing) {
+      if (existing)
+        return Response.json({ ok: false, code: 'exists' })
+    }
+    else if (!existing) {
+      return Response.json({ ok: false, code: 'missing' })
+    }
+    if (payload.expectedRevision !== undefined && Number(existing?.revision) !== Number(payload.expectedRevision))
+      return Response.json({ ok: false, code: 'conflict' })
+    if (payload.expectedUpdatedAt !== undefined && payload.expectedUpdatedAt !== null && Number(existing?.updatedAt) !== Number(payload.expectedUpdatedAt))
+      return Response.json({ ok: false, code: 'conflict' })
+    const next = structuredClone({ ...(payload.doc as Record<string, unknown>), _id: id })
+    documents.set(id, next)
+    return Response.json({ ok: true, doc: structuredClone(next) })
+  }
+  if (op === 'publishRelease') {
+    const projectId = String(payload.projectId || '')
+    const releaseId = String(payload.releaseId || '')
+    const existing = documents.get(projectId)
+    if (!existing)
+      return Response.json({ ok: false, code: 'missing' })
+    if (Number(existing.revision) !== Number(payload.expectedRevision))
+      return Response.json({ ok: false, code: 'conflict' })
+    documents.set(releaseId, structuredClone({ ...(payload.releaseDoc as Record<string, unknown>), _id: releaseId }))
+    const nextProject = structuredClone({ ...(payload.projectDoc as Record<string, unknown>), _id: projectId })
+    documents.set(projectId, nextProject)
+    return Response.json({ ok: true, project: structuredClone(nextProject) })
+  }
+  return Response.json({ error: 'unsupported_op' }, { status: 400 })
+}
+
+function handlePublicWebBuildLookup(pathname: string): Response {
+  const parts = pathname.replace(/^\/v1\/apps\/web-builds\/public\//, '').split('/')
+  const [id, version] = parts
+  const project = id ? documents.get(id) : undefined
+  if (!project || project.kind !== 'project' || project.blockedAt || typeof project.releaseId !== 'string' || !project.releaseId)
+    return Response.json({ error: 'not_found' }, { status: 404 })
+  const releaseId = version ?? project.releaseId
+  const release = documents.get(releaseId)
+  if (!release || release.kind !== 'release' || release.projectId !== id || typeof release.artifactSha256 !== 'string')
+    return Response.json({ error: 'not_found' }, { status: 404 })
+  return Response.json({ releaseId, sha256: release.artifactSha256, revision: release.revision, page: release.page })
+}
+
 vi.mock('../../server/utils/moderation', () => ({ moderateText: moderation }))
 vi.mock('../../server/utils/web-build-market', () => ({
   submitWebBuildToMarket: vi.fn(async (user: { uid: string }, id: string, revision: unknown) => {
@@ -94,8 +137,21 @@ beforeEach(() => {
   moderation.mockReset().mockResolvedValue({ suggestion: 'Pass' })
   artifacts.clear()
   upload.mockClear()
-  vi.stubGlobal('fetch', upload)
-  vi.stubGlobal('useRuntimeConfig', () => ({ webBuildWriteToken: token }))
+  vi.stubGlobal('useRuntimeConfig', () => ({
+    webBuildWriteToken: token,
+    webBuildInvitationToken: token,
+    accountApiOrigin: 'https://api.yunle.fun',
+  }))
+  vi.stubGlobal('fetch', vi.fn(async (url: string | URL, options: RequestInit = {}) => {
+    const parsedUrl = new URL(String(url))
+    if (parsedUrl.origin === 'https://api.yunle.fun' && parsedUrl.pathname === '/v1/service/web-builds/ops') {
+      expect(new Headers(options.headers).get('authorization')).toBe(`Bearer ${token}`)
+      return serializeOps(() => handleWebBuildsOps(JSON.parse(String(options.body))))
+    }
+    if (parsedUrl.origin === 'https://api.yunle.fun' && parsedUrl.pathname.startsWith('/v1/apps/web-builds/public/'))
+      return handlePublicWebBuildLookup(parsedUrl.pathname)
+    return upload(String(url), options)
+  }))
 })
 
 describe('web build content boundary', () => {
@@ -196,8 +252,6 @@ describe('web build membership at the HTTP routes', () => {
   let server: ReturnType<typeof createServer>
   let api: string
   let enabled: boolean
-  let environmentId: string
-  const gateway = () => `https://${environmentId}.api.tcloudbasegateway.com`
   let collaborationEnabled: boolean
   let collaborationTestEnabled: boolean
   let pilotUid: string
@@ -233,7 +287,6 @@ describe('web build membership at the HTTP routes', () => {
     peers.clear()
     checkInvitePeer.mockReset().mockResolvedValue({ ok: false, code: 'not_mutual' })
     enabled = true
-    environmentId = 'fixture-env'
     collaborationEnabled = true
     collaborationTestEnabled = false
     pilotUid = ''
@@ -246,61 +299,51 @@ describe('web build membership at the HTTP routes', () => {
       webBuildCollaborationEnabled: collaborationEnabled,
       webBuildCollaborationTestEnabled: collaborationTestEnabled,
       webBuildWriteToken: token,
+      webBuildInvitationToken: token,
+      webBuildInvitationSource: 'postgres',
       webBuildRuntimeOrigin: runtimeOrigin,
       webBuildRuntimeSigningSecret: signingSecret,
       webBuildPilotUid: pilotUid,
-      public: { tcbEnvId: environmentId },
+      accountApiOrigin: 'https://api.yunle.fun',
     }))
     vi.stubGlobal('fetch', vi.fn(async (url: string | URL, options: RequestInit) => {
       const auth = options.headers && new Headers(options.headers).get('Authorization')
       const peer = auth ? peers.get(auth) : undefined
-      switch (String(url)) {
-        case 'https://auth.yunle.fun/api/auth/oauth2/userinfo':
-          return new Response(null, { status: 401 })
-        case `${gateway()}/auth/v1/user/me`:
-          return Response.json(peer ? { sub: peer.uid, name: peer.uid, phone_verified: peer.verified, status: 'ACTIVE' } : profile)
-        case `${gateway()}/v1/functions/account-api`: {
-          expect(environmentId).not.toBe('yunlefun-8g7ybcxc7345c490')
-          expect(auth === fixtureBearer || peer !== undefined).toBe(true)
-          expect(options.redirect).toBe('error')
-          const body = JSON.parse(String(options.body))
-          if (body.action === 'checkWebBuildInvitePeer')
-            return Response.json(await checkInvitePeer(auth, body.targetId))
-          expect(body).toEqual({ action: 'getAccount' })
-          return peer && !peer.active ? Response.json({ membership: { isActive: false, expireAt: null } }) : account()
-        }
-        case 'https://api.yunle.fun/v1/account/me': {
-          expect(environmentId).toBe('yunlefun-8g7ybcxc7345c490')
-          expect(auth === fixtureBearer || peer !== undefined).toBe(true)
-          expect(options.method).toBe('GET')
-          expect(options.redirect).toBe('error')
-          return peer && !peer.active ? Response.json({ membership: { isActive: false, expireAt: null } }) : account()
-        }
-        default: {
-          const parsedUrl = new URL(String(url))
-          if (parsedUrl.origin === 'https://api.yunle.fun' && parsedUrl.pathname.startsWith('/v1/social/room-invites/peers/')) {
-            expect(environmentId).toBe('yunlefun-8g7ybcxc7345c490')
-            expect(options.method).toBe('GET')
-            expect(options.redirect).toBe('error')
-            const targetId = decodeURIComponent(parsedUrl.pathname.slice('/v1/social/room-invites/peers/'.length))
-            return Response.json(await checkInvitePeer(auth, targetId))
-          }
-          if (String(url) === `${runtimeOrigin}/v1/ai/chat`) {
-            expect(auth === fixtureBearer || peer !== undefined).toBe(true)
-            expect(options.headers).toMatchObject({ 'X-Application-Id': 'web-build', 'Origin': 'https://apps.yunle.fun' })
-            expect(options.redirect).toBe('error')
-            const requestId = (options.headers as Record<string, string>)['Idempotency-Key']!
-            const { applicationId, messages, attestation } = JSON.parse(String(options.body))
-            expect(applicationId).toBe('web-build')
-            expect(messages).toMatchObject([{ role: 'system' }, { role: 'user' }])
-            const digest = createHash('sha256').update(JSON.stringify(messages)).digest('hex')
-            expect(attestation.signature).toBe(createHmac('sha256', signingSecret)
-              .update(['v1', applicationId, requestId, String(attestation.timestamp), digest].join('\n')).digest('hex'))
-            return model()
-          }
-          return upload(String(url), options)
-        }
+      const parsedUrl = new URL(String(url))
+      if (String(url) === 'https://auth.yunle.fun/api/auth/oauth2/userinfo')
+        return Response.json(peer ? { sub: peer.uid, name: peer.uid, phone_verified: peer.verified, status: 'ACTIVE' } : profile)
+      if (String(url) === 'https://api.yunle.fun/v1/account/me') {
+        expect(auth === fixtureBearer || peer !== undefined).toBe(true)
+        expect(options.method).toBe('GET')
+        expect(options.redirect).toBe('error')
+        return peer && !peer.active ? Response.json({ membership: { isActive: false, expireAt: null } }) : account()
       }
+      if (parsedUrl.origin === 'https://api.yunle.fun' && parsedUrl.pathname.startsWith('/v1/social/room-invites/peers/')) {
+        expect(options.method).toBe('GET')
+        expect(options.redirect).toBe('error')
+        const targetId = decodeURIComponent(parsedUrl.pathname.slice('/v1/social/room-invites/peers/'.length))
+        return Response.json(await checkInvitePeer(auth, targetId))
+      }
+      if (parsedUrl.pathname === '/v1/service/web-builds/ops') {
+        expect(auth).toBe(`Bearer ${token}`)
+        return serializeOps(() => handleWebBuildsOps(JSON.parse(String(options.body))))
+      }
+      if (parsedUrl.pathname.startsWith('/v1/apps/web-builds/public/'))
+        return handlePublicWebBuildLookup(parsedUrl.pathname)
+      if (String(url) === `${runtimeOrigin}/v1/ai/chat`) {
+        expect(auth === fixtureBearer || peer !== undefined).toBe(true)
+        expect(options.headers).toMatchObject({ 'X-Application-Id': 'web-build', 'Origin': 'https://apps.yunle.fun' })
+        expect(options.redirect).toBe('error')
+        const requestId = (options.headers as Record<string, string>)['Idempotency-Key']!
+        const { applicationId, messages, attestation } = JSON.parse(String(options.body))
+        expect(applicationId).toBe('web-build')
+        expect(messages).toMatchObject([{ role: 'system' }, { role: 'user' }])
+        const digest = createHash('sha256').update(JSON.stringify(messages)).digest('hex')
+        expect(attestation.signature).toBe(createHmac('sha256', signingSecret)
+          .update(['v1', applicationId, requestId, String(attestation.timestamp), digest].join('\n')).digest('hex'))
+        return model()
+      }
+      return upload(String(url), options)
     }))
   })
 
@@ -388,55 +431,22 @@ describe('web build membership at the HTTP routes', () => {
     expect(documents.size).toBe(0)
   })
 
-  it('delivers one invitation per mutual friend and only lets that recipient join', async () => {
-    const { id } = await saveWebBuildDraft('author', draftPage, '仅所有者可见的指令')
-    const friend = peerBearer('friend')
-    const other = peerBearer('other')
-    const action = { action: 'room.inviteFriend', id, targetId: 'friend' }
-    expect((await request('', { ...action, targetId: 'other' }, friend)).status).toBe(404)
-    expect((await request('', action)).status).toBe(403)
-    expect([...documents.values()].some(doc => doc.type === 'web_build_invite')).toBe(false)
-    checkInvitePeer.mockImplementation(async (auth, target) => ({ ok: auth === fixtureBearer ? target === 'friend' : auth === friend && target === 'author' }))
-    const deliveries = await Promise.all([request('', action), request('', action)])
-    expect(deliveries.every(delivery => delivery.status === 200)).toBe(true)
-    const notices = [...documents].filter(([, doc]) => doc.type === 'web_build_invite')
-    expect(notices).toHaveLength(1)
-    const [inviteId, notice] = notices[0]!
-    expect(notice).toMatchObject({ userId: 'friend', actorId: 'author', webBuildInvite: { projectId: id, title: '读书会' } })
-    expect(await deliveries[0]!.json()).not.toHaveProperty('inviteCode')
-    const accept = { action: 'room.acceptInvite', inviteId }
-    expect((await request('', accept, '')).status).toBe(401)
-    expect((await request('', accept, peerBearer('unverified', false))).status).toBe(403)
-    expect((await request('', accept, other)).status).toBe(404)
-    checkInvitePeer.mockResolvedValueOnce({ ok: false, code: 'not_mutual' })
-    expect((await request('', accept, friend)).status).toBe(403)
-    const response = await request('', accept, friend)
-    expect(response.status).toBe(200)
-    const { project } = await response.json()
-    expect(project).toMatchObject({ id, role: 'member', prompts: [], room: { members: [{ id: 'owner' }, { name: 'friend' }] } })
-    expect((await request('', accept, friend)).status).toBe(200)
-    expect((await request('', { action: 'room.remove', id, memberId: project.room.viewerId })).status).toBe(200)
-    expect((await request('', accept, friend)).status).toBe(404)
-  })
+  it('fails closed for friend invitations when service credentials or invitation source are invalid', async () => {
+    const id = 'e'.repeat(32)
+    const inviteId = 'c'.repeat(24)
+    const baseConfig = useRuntimeConfig()
+    vi.stubGlobal('useRuntimeConfig', () => ({
+      ...baseConfig,
+      webBuildInvitationToken: 'too-short',
+    }))
+    expect((await request('', { action: 'room.inviteFriend', id, targetId: 'friend' })).status).toBe(503)
+    expect((await request('', { action: 'room.acceptInvite', inviteId }, peerBearer('friend'))).status).toBe(503)
 
-  it('revokes outstanding cards and preserves the room seat limit when cards are accepted concurrently', async () => {
-    const { id } = await saveWebBuildDraft('author', draftPage, '页面需求')
-    checkInvitePeer.mockResolvedValue({ ok: true })
-    const pending = peerBearer('pending')
-    expect((await request('', { action: 'room.inviteFriend', id, targetId: 'pending' })).status).toBe(200)
-    const [oldNotice] = [...documents].filter(([, doc]) => doc.userId === 'pending')
-    expect((await request('', { action: 'room.revoke', id })).status).toBe(200)
-    expect((await request('', { action: 'room.acceptInvite', inviteId: oldNotice![0] }, pending)).status).toBe(404)
-
-    const users = Array.from({ length: 8 }, (_, i) => `card-peer-${i}`)
-    const bearers = new Map(users.map(user => [user, peerBearer(user)]))
-    const deliveries = await Promise.all(users.map(targetId => request('', { action: 'room.inviteFriend', id, targetId })))
-    expect(deliveries.every(delivery => delivery.status === 200)).toBe(true)
-    const notices = [...documents].filter(([, doc]) => doc.type === 'web_build_invite' && bearers.has(String(doc.userId)))
-    const acceptances = await Promise.all(notices.map(([inviteId, doc]) =>
-      request('', { action: 'room.acceptInvite', inviteId }, bearers.get(String(doc.userId)))))
-    expect(acceptances.filter(response => response.status === 200)).toHaveLength(7)
-    expect(acceptances.filter(response => response.status === 409)).toHaveLength(1)
+    vi.stubGlobal('useRuntimeConfig', () => ({
+      ...baseConfig,
+      webBuildInvitationSource: 'cloudbase',
+    }))
+    expect((await request('', { action: 'room.inviteFriend', id, targetId: 'friend' })).status).toBe(503)
   })
 
   it('invites eligible members to one private room with eight seats including the owner', async () => {
@@ -577,106 +587,13 @@ describe('web build membership at the HTTP routes', () => {
     expect(model).not.toHaveBeenCalled()
   })
 
-  it('isolates a time-limited test session from the normal membership and SMS gate', async () => {
+  it('fails closed for deprecated synthetic CloudBase test-session headers', async () => {
+    enabled = false
     const session = 'c'.repeat(64)
-    const pilotId = `synthetic_pilot_${createHash('sha256').update(session).digest('hex')}`
-    const identityId = 'test-identity'
-    const now = Date.now()
-    const identity = { uid: 'author', source: 'managed', synthetic: true, accountKind: 'fixed', environment: 'production', status: 'ready' }
-    const pilot = { kind: 'synthetic-pilot', uid: 'author', identityId, virtualPhone: '+12025550147', issuedAt: now, expiresAt: now + 60_000 }
-    documents.set(identityId, identity)
-    documents.set(pilotId, pilot)
-    profile.phone_verified = false
-
     expect((await request('/availability', undefined, fixtureBearer, session)).status).toBe(403)
-    enabled = false
-    expect(await (await request('/availability')).json()).toEqual({ enabled: false })
-    expect((await request('/availability', undefined, '', session)).status).toBe(401)
-    expect((await request('/availability', undefined, fixtureBearer, 'd'.repeat(64))).status).toBe(403)
-    documents.set(pilotId, { ...pilot, uid: 'different-user' })
-    expect((await request('/availability', undefined, fixtureBearer, session)).status).toBe(403)
-    documents.set(pilotId, { ...pilot, expiresAt: now })
-    expect((await request('/availability', undefined, fixtureBearer, session)).status).toBe(403)
-    documents.set(pilotId, pilot)
-    documents.set(identityId, { ...identity, status: 'disabled' })
-    expect((await request('/availability', undefined, fixtureBearer, session)).status).toBe(403)
-    expect(account).not.toHaveBeenCalled()
-    documents.set(identityId, identity)
-
-    membership = { isActive: false, expireAt: null }
     expect((await request('', { action: 'generate', prompt: '读书会' }, fixtureBearer, session)).status).toBe(403)
+    expect(account).not.toHaveBeenCalled()
     expect(model).not.toHaveBeenCalled()
-    membership = { isActive: true, expireAt: now + 86_400_000 }
-    expect((await request('', { action: 'submit' }, fixtureBearer, session)).status).toBe(403)
-    const generated = await request('', { action: 'generate', prompt: '读书会' }, fixtureBearer, session)
-    expect(generated.status).toBe(200)
-    const { id } = await generated.json()
-    const published = await request('', { action: 'publish', id, revision: 1 }, fixtureBearer, session)
-    expect(await published.json()).toMatchObject({ shareUrl: `${origin}/site/${id}` })
-    expect((await request(`/public/${id}`, undefined, '')).status).toBe(200)
-
-    expect((await request('', { action: 'withdraw', id, revision: 1 }, fixtureBearer, session)).status).toBe(200)
-    documents.delete(pilotId)
-    expect((await request('/availability', undefined, fixtureBearer, session)).status).toBe(403)
-    expect((await request(`/public/${id}`, undefined, '')).status).toBe(404)
-  })
-
-  it('admits only the two ready Admin accounts to a time-limited collaboration scenario', async () => {
-    collaborationEnabled = false
-    const owner = peerBearer('test-owner', false)
-    const member = peerBearer('test-member', false)
-    const outside = peerBearer('other', false)
-    const now = Date.now()
-    const accounts = [
-      { uid: 'test-owner', identityId: 'testid_production-web-build-owner', virtualPhone: '+12025550160' },
-      { uid: 'test-member', identityId: 'testid_production-web-build-member', virtualPhone: '+12025550161' },
-    ]
-    const scenario = { kind: 'synthetic-collaboration', accounts, issuedAt: now, expiresAt: now + 60_000 }
-    for (const { uid, identityId } of accounts) {
-      documents.set(identityId, {
-        uid,
-        source: 'managed',
-        synthetic: true,
-        accountKind: 'fixed',
-        environment: 'production',
-        status: 'ready',
-        tags: ['member-active'],
-      })
-    }
-    documents.set('synthetic_collaboration', scenario)
-    expect((await request('/availability', undefined, owner)).status).toBe(403)
-    collaborationTestEnabled = true
-    expect((await request('/availability', undefined, owner)).status).toBe(403)
-    environmentId = 'yunlefun-8g7ybcxc7345c490'
-    expect((await request('/availability')).status).toBe(200)
-    const { id: personalId } = await (await request('', { action: 'generate', prompt: '个人网页' })).json()
-    expect((await request('', { action: 'room.invite', id: personalId })).status).toBe(403)
-    expect((await request(`/${personalId}`)).status).toBe(200)
-    enabled = false
-    expect((await request('/availability', undefined, '')).status).toBe(401)
-    expect((await request('/availability', undefined, outside)).status).toBe(403)
-    expect((await request('/availability')).status).toBe(503)
-    expect((await request('/availability', undefined, owner)).status).toBe(200)
-    expect((await request('/availability', undefined, member)).status).toBe(200)
-
-    const { id } = await (await request('', { action: 'generate', prompt: '网页协作验收' }, owner)).json()
-    expect(id).toMatch(/^[a-f0-9]{32}$/)
-    for (const action of ['room.invite', 'room.join', 'submit'])
-      expect((await request('', { action, id }, owner)).status).toBe(403)
-    expect((await request('', { action: 'room.inviteFriend', id, targetId: 'other' }, owner)).status).toBe(403)
-    expect(checkInvitePeer).not.toHaveBeenCalled()
-    checkInvitePeer.mockImplementation(async (auth, target) => ({ ok: auth === owner ? target === 'test-member' : auth === member && target === 'test-owner' }))
-    expect((await request('', { action: 'room.inviteFriend', id, targetId: 'test-member' }, owner)).status).toBe(200)
-    const inviteId = [...documents].find(([, doc]) => doc.type === 'web_build_invite')![0]
-    expect((await request('', { action: 'room.acceptInvite', inviteId }, member)).status).toBe(200)
-    expect((await request('', { action: 'room.chat', id, text: '协作验收消息' }, member)).status).toBe(200)
-    expect(await (await request('?includeShared=true', undefined, member)).json()).toMatchObject([{ id, role: 'member' }])
-
-    const memberIdentity = accounts[1]!.identityId
-    documents.set(memberIdentity, { ...documents.get(memberIdentity), status: 'disabled' })
-    expect((await request(`/${id}`, undefined, owner)).status).toBe(403)
-    documents.set('synthetic_collaboration', { ...scenario, expiresAt: now })
-    expect((await request(`/${id}`, undefined, member)).status).toBe(403)
   })
 
   it('allows a verified member to generate, revise and publish and serves published versions without login', async () => {

@@ -13,7 +13,12 @@ final class MacOtherAccountLiveTests: XCTestCase {
         let id: String
         let environment: String
         let username: String
-        let password: String
+        let code: String
+        let codeVerifier: String
+        let redirectURI: String
+        var oidcRequest: OidcSignInRequest {
+            OidcSignInRequest(code: code, codeVerifier: codeVerifier, redirectURI: redirectURI)
+        }
     }
     private struct Pool: Decodable { let accounts: [Credential] }
     private struct Checkpoint: Codable {
@@ -202,14 +207,13 @@ final class MacOtherAccountLiveTests: XCTestCase {
         // Actual production UI, bridge, issuer, system browser and callback path.
         autoreleasepool { created.configureAuthorization(accounts: store, service: HostAuthorizationService()) }
         mark("host-a-and-consumer-baseline")
-        try await store.passwordSignIn(identifier: credentials[0].username, password: credentials[0].password, captcha: nil)
+        try await store.signInWithOidc(credentials[0].oidcRequest)
         guard let ownerA = store.user?.id else { throw Failure.observation }
         let generation = store.identityGeneration
         // Obtain B's comparison identity without selecting it in the host. The
         // short-lived probe is journaled before use and immediately signed out.
         let probeDevice = UUID().uuidString
-        let probe = try await auth.passwordSignIn(identifier: credentials[1].username, password: credentials[1].password,
-                                                  deviceID: probeDevice, captcha: nil)
+        let probe = try await auth.exchangeAuthorizationCode(credentials[1].oidcRequest, deviceID: probeDevice)
         let ownerB = try await auth.user(accessToken: probe.accessToken, deviceID: probeDevice).id
         try await auth.signOut(accessToken: probe.accessToken, deviceID: probeDevice)
         guard ownerA != ownerB else { throw Failure.observation }
@@ -284,7 +288,7 @@ final class MacOtherAccountLiveTests: XCTestCase {
         try completeStage()
 
         mark("host-a-relogin-new-consumer-profile")
-        try await store.passwordSignIn(identifier: credentials[0].username, password: credentials[0].password, captcha: nil)
+        try await store.signInWithOidc(credentials[0].oidcRequest)
         guard store.user?.id == ownerA else { throw Failure.observation }
         let fresh = try await open(app, owner: ownerA, profiles: profiles)
         guard fresh != original, fresh != guest, try await draftMatches(nil) else { throw Failure.observation }
@@ -373,7 +377,7 @@ final class MacOtherAccountLiveTests: XCTestCase {
         try {
           const headers = { Accept: 'application/json' };
           if (token) headers.Authorization = 'Bearer ' + token;
-          const response = await fetch('https://yunlefun-8g7ybcxc7345c490.api.tcloudbasegateway.com/auth/v1/user/me', {
+          const response = await fetch('https://auth.yunle.fun/api/auth/oauth2/userinfo', {
             method: 'GET', headers, credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal
           });
           const body = await response.json();
@@ -599,7 +603,7 @@ final class MacOtherAccountLiveTests: XCTestCase {
         let pool = try JSONDecoder().decode(Pool.self, from: data)
         let expected = ["production-zero-balance": "ylf_prod_zero", "production-standard": "ylf_prod_standard"]
         guard pool.accounts.count == 2, Set(pool.accounts.map(\.id)) == Set(expected.keys),
-              pool.accounts.allSatisfy({ $0.environment == "production" && $0.username == expected[$0.id] && !$0.password.isEmpty }),
+              pool.accounts.allSatisfy({ $0.environment == "production" && $0.username == expected[$0.id] && !$0.code.isEmpty && !$0.codeVerifier.isEmpty }),
               let a = pool.accounts.first(where: { $0.id == "production-zero-balance" }),
               let b = pool.accounts.first(where: { $0.id == "production-standard" }) else { throw Failure.setup }
         return [a, b]

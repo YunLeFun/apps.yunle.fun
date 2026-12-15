@@ -6,22 +6,31 @@ import { fileURLToPath } from 'node:url'
 
 const outputDir = fileURLToPath(new URL('../.output/server/', import.meta.url))
 const packageJsonPath = resolve(outputDir, 'package.json')
-const requiredRuntimeDependencies = [
+const forbiddenRuntimeDependencies = [
   '@cloudbase/node-sdk',
+  '@cloudbase/js-sdk',
 ]
 
 const packageJson = JSON.parse(await readFile(packageJsonPath, 'utf8'))
-const dependencies = packageJson.dependencies || {}
+const dependencies = {
+  ...(packageJson.dependencies || {}),
+  ...(packageJson.devDependencies || {}),
+}
 
-for (const dependency of requiredRuntimeDependencies) {
-  if (!dependencies[dependency]) {
+for (const dependency of forbiddenRuntimeDependencies) {
+  if (dependencies[dependency]) {
     throw new Error(
-      `${dependency} is missing from .output/server/package.json. `
-      + 'Add it to nitro.externals.traceInclude so serverless runtimes can load it.',
+      `Forbidden CloudBase SDK ${dependency} found in .output/server/package.json.`,
     )
   }
 
-  await access(resolve(outputDir, 'node_modules', dependency, 'package.json'))
+  const modulePath = resolve(outputDir, 'node_modules', dependency)
+  const exists = await access(modulePath).then(() => true, () => false)
+  if (exists) {
+    throw new Error(
+      `Forbidden CloudBase SDK ${dependency} directory found in .output/server/node_modules.`,
+    )
+  }
 }
 
-console.log(`✓ Server runtime dependencies traced: ${requiredRuntimeDependencies.join(', ')}`)
+console.log('✓ Server runtime output verified free of CloudBase SDK dependencies')

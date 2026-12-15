@@ -79,13 +79,13 @@ PUT 提供 `baseRevision`（新建时必须显式为 null）、UUID `mutationId`
 
 2026-10-18 再次无凭据读取正式 `GET /api/home-screen?schema=3`，仍得到 **HTTP 200 / text/html**。这不是已部署的 JSON 同步响应，不据此触发登录刷新或宣称正式服务可用；已保存响应元数据，未发送账号信息或写入云端数据。
 
-### Schema 3 真实 HTTP 联调
+### Schema 3 真实 HTTP 联调（历史记录）
 
-从提交 `e7ea1cd` 导出的隔离源码完成 Nuxt 生产构建，并在本机 `127.0.0.1:18746` 连接既有 CloudBase。`home-sync-smoke.mjs` 新增可选 `--schema=3`，沿用受管 `production-zero-balance` 合成账号与原有私有凭据文件；登录后先校验身份并保存完整恢复快照，再执行真实 GET / PUT。
+> 注：早期曾在本机使用已退役的 smoke 脚本验证 Schema 3；该脚本与 CloudBase 环境均已下线移除，以下仅保留历史测试结论摘要。
 
-本次 **9 项检查全部通过**：鉴权读取与 no-store、事务写入、丢失确认后的幂等重放、云空调作者来源保存与回读、schema 2 写入保留来源、显式切回市场来源及过期来源修订冲突、并发写入仅一个成功、提交后回读、过期修订拒绝。作者引用先由真实匿名公开作者接口核实；没有请求应用授权或新增权益。
+当年从提交 `e7ea1cd` 导出的隔离源码完成 Nuxt 生产构建并连接数据库，执行真实 GET / PUT，**9 项检查全部通过**：鉴权读取与 no-store、事务写入、丢失确认后的幂等重放、云空调作者来源保存与回读、schema 2 写入保留来源、显式切回市场来源及过期来源修订冲突、并发写入仅一个成功、提交后读取、过期修订拒绝。作者引用先由真实匿名公开作者接口核实；没有请求应用授权或新增权益。
 
-结束时按最后一次确认的修订号恢复原配置，并再次读取核对安装、Dock、最近使用、文件夹和来源，`restoredCloudContent: true`；验证会话注销为 `signOut: true`。私有原快照保留在仓库外，日志与构建来源记录保存于持久证据目录的 `home-schema3-live-report.json`、`home-schema3-server-provenance.json`。这是本地服务连接真实数据库的 HTTP 验证，尚未证明两个模拟器、原生页面操作或生产部署通过。
+结束时按最后一次确认的修订号恢复原配置，并再次读取核对安装、Dock、最近使用、文件夹和来源，`restoredCloudContent: true`；验证会话注销为 `signOut: true`。私有原快照保留在仓库外，日志与构建来源记录保存于持久证据目录的 `home-schema3-live-report.json`、`home-schema3-server-provenance.json`。这是本地服务连接数据库的 HTTP 验证，尚未证明两个模拟器、原生页面操作或生产部署通过。
 
 ### Schema 3 原生与双模拟器联调
 
@@ -151,19 +151,9 @@ PUT 提供 `baseRevision`（新建时必须显式为 null）、UUID `mutationId`
 
 完整目标见 [原生改造 Goal](./ios-native-migration.md)。
 
-## 受管账号真实联调（2026-10-16）
+## 受管账号真实联调（2026-10-16，历史记录）
 
-使用 Admin 受管 production-zero-balance 与 production-standard，凭据从本机仓库外 0600 文件注入。服务由当前 Nuxt 生产构建在 127.0.0.1:18746 启动，读取既有 CloudBase 环境 yunlefun-8g7ybcxc7345c490；没有替换身份、存储或事务接口，也未新建集合或改动安全规则。
-
-HTTP 脚本验证真实 GET / PUT、private/no-store、丢失确认后的幂等重试、并发请求只有一方成功（另一方 409 HOME_CONFLICT）、提交后读取以及旧修订拒绝。按最初快照恢复云居内容，退出本次登录；脚本不会默认执行，必须显式确认账号、写入和本地服务地址。
-
-```sh
-# 先在 apps/mobile 启动当前生产构建；运行时凭据留在本机 .env 中。
-NITRO_HOST=127.0.0.1 NITRO_PORT=18746 node --env-file=.env .output/server/index.mjs
-
-# 另一个终端，从仓库根运行。
-node scripts/ios/home-sync-smoke.mjs --origin=http://127.0.0.1:18746 --write --confirm-account=production-zero-balance
-```
+早期曾使用 Admin 受管测试账号连接已退役环境进行真实联调（对应脚本已移除）。HTTP 验证了真实 GET / PUT、private/no-store、丢失确认后的幂等重试、并发请求只有一方成功（另一方 409 `HOME_CONFLICT`）、提交后读取以及旧修订拒绝，结束时恢复云居快照并注销。
 
 独立 YunleFunLiveValidation Scheme 的 HomeSyncLiveTests 已在 iOS 27 通过，使用真正的 AccountStore、Keychain、HomeLibrary、HomeSyncService 与 HomeSyncCoordinator。它验证：请求不可达时保留待同步内容和稳定请求标识；重建账号与本地云居实例后恢复并上传；独立本地目录作为第二客户端读取；另一客户端更新后出现真实修订冲突；选择云端前保存离线副本；切换到真实第二账号时隐藏上一账号的云居，再切回恢复原命名空间。
 

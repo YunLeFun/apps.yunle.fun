@@ -7,7 +7,7 @@ import `fun`.yunle.apps.account.AccountSession
 import `fun`.yunle.apps.account.AccountStore
 import `fun`.yunle.apps.account.AccountUser
 import `fun`.yunle.apps.account.AccountVaultState
-import `fun`.yunle.apps.account.CloudbaseAuthService
+import `fun`.yunle.apps.account.YunleAuthService
 import `fun`.yunle.apps.account.InMemoryAccountVault
 import `fun`.yunle.apps.account.SavedAccount
 import java.io.File
@@ -365,7 +365,7 @@ class LegacyImportTest {
                 credential = AccountCredential(id, "refresh-$id", Long.MAX_VALUE),
             )
         }
-        private val api = object : AccountAuthenticating by CloudbaseAuthService() {
+        private val api = object : AccountAuthenticating by YunleAuthService() {
             override suspend fun user(accessToken: String, deviceID: String): AccountUser =
                 savedAccounts.first { it.credential.accessToken == accessToken }.user
         }

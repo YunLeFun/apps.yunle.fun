@@ -11,7 +11,7 @@ describe('native application management proxy identity and cache boundaries', ()
 
   beforeAll(async () => {
     vi.stubGlobal('defineEventHandler', defineEventHandler)
-    vi.stubGlobal('useRuntimeConfig', () => ({ accountApiOrigin: 'https://api.yunle.fun', public: { tcbEnvId: 'test-env' } }))
+    vi.stubGlobal('useRuntimeConfig', () => ({ accountApiOrigin: 'https://api.yunle.fun' }))
     const mine = (await import('../../server/api/apps/mine.get')).default
     const owned = (await import('../../server/api/apps/mine/[slug].get')).default
     const access = (await import('../../server/api/apps/access.get')).default

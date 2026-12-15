@@ -1,6 +1,6 @@
-import type { CloudbaseAdminDb } from '../../server/utils/cloudbase-admin'
-import { describe, expect, it, vi } from 'vitest'
-import { homeDocumentId, remoteHome } from '../../server/domain/home-screen'
+import type { H3Event } from 'h3'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { homeDocumentId, planHomeWrite, readHomeDocument, remoteHome, requestedHomeSchema, validateHomeWrite } from '../../server/domain/home-screen'
 import { getHomeScreen, putHomeScreen } from '../../server/utils/home-screen'
 
 const owner = 'test-owner'
@@ -8,147 +8,98 @@ const config = { installedApps: [{ appId: 'original' }], dockApps: [], recentApp
 const legacy = { _id: 'legacy', _openid: owner, ...config, updatedAt: 100, createdAt: 1 }
 const mutationId = '00000000-0000-4000-8000-000000000001'
 
-function storage(initial: Record<string, unknown>[] = []) {
-  const records = new Map(initial.map(record => [String(record._id), structuredClone(record)]))
-  let beforeTransaction: (() => void) | undefined
-  const queries: unknown[] = []
-  const writes = vi.fn(async (id: string, payload: Record<string, unknown>): Promise<{ updated?: number, code?: string }> => {
-    records.set(id, { ...structuredClone(payload), _id: id })
-    return { updated: 1 }
-  })
-  const transaction = {
-    collection: () => ({
-      doc: (id: string) => ({
-        get: async () => ({ data: records.has(id) ? [structuredClone(records.get(id))] : [] }),
-        set: (payload: Record<string, unknown>) => writes(id, payload),
-      }),
-    }),
-  }
-  let queue: Promise<unknown> = Promise.resolve()
-  const db = {
-    collection: () => ({
-      where: (query: { _openid: string }) => {
-        queries.push(query)
-        return { limit: () => ({ get: async () => ({ data: [...records.values()].filter(record => record._openid === query._openid) }) }) }
-      },
-    }),
-    runTransaction: vi.fn((callback: (transaction: unknown) => Promise<unknown>) => {
-      const task = queue.then(async () => {
-        beforeTransaction?.()
-        beforeTransaction = undefined
-        return callback(transaction)
-      })
-      queue = task.then(() => undefined, () => undefined)
-      return task
-    }),
-  }
+function makeEvent(authorization = 'Bearer token-1'): H3Event {
   return {
-    db: db as unknown as CloudbaseAdminDb,
-    records,
-    writes,
-    queries,
-    beforeTransaction: (action: () => void) => { beforeTransaction = action },
-  }
+    node: {
+      req: { headers: authorization ? { authorization } : {} },
+      res: { setHeader: vi.fn(), statusCode: 200 },
+    },
+  } as unknown as H3Event
 }
 
-describe('home screen CloudBase storage adapter', () => {
-  it('derives the query owner from the verified identity and projects only configuration', async () => {
-    const store = storage([legacy, { ...legacy, _id: 'foreign', _openid: 'other-owner' }])
-    const remote = await getHomeScreen(owner, store.db)
-    expect(store.queries).toEqual([{ _openid: owner }])
-    expect(remote.configuration.installedApps).toEqual(config.installedApps)
-    expect(JSON.stringify(remote)).not.toContain('other-owner')
-    expect(remote).not.toHaveProperty('_openid')
+describe('home screen domain rules & Guangzhou proxy', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal('useRuntimeConfig', () => ({ accountApiOrigin: 'https://api.yunle.fun' }))
+    vi.stubGlobal('fetch', vi.fn())
   })
 
-  it('re-reads known documents inside the transaction before accepting a revision', async () => {
-    const store = storage([legacy])
-    const base = await getHomeScreen(owner, store.db)
-    store.beforeTransaction(() => store.records.set('legacy', { ...legacy, updatedAt: 101, installedApps: [] }))
-    await expect(putHomeScreen(owner, { baseRevision: base.revision, mutationId, configuration: config }, store.db))
-      .rejects
-      .toMatchObject({ statusCode: 409, data: { code: 'HOME_CONFLICT' } })
-    expect(store.writes).not.toHaveBeenCalled()
+  it('parses schema versions and projects schema 1/2/3 without leaking _openid', () => {
+    expect(requestedHomeSchema('3')).toBe(3)
+    expect(requestedHomeSchema('2')).toBe(2)
+    expect(requestedHomeSchema('9')).toBe(1)
+
+    const doc = readHomeDocument({
+      ...legacy,
+      folders: [{ id: 'f', name: '收藏', appIds: ['original'] }],
+      applicationSources: [{ appId: 'original', ownerLogin: 'author' }],
+    }, owner)
+    const v1 = remoteHome(doc, 1)
+    expect(v1.configuration.folders).toBeUndefined()
+    expect(v1.configuration.applicationSources).toBeUndefined()
+    expect(JSON.stringify(v1)).not.toContain('_openid')
+
+    const v3 = remoteHome(doc, 3)
+    expect(v3.configuration.folders).toEqual([{ id: 'f', name: '收藏', appIds: ['original'] }])
+    expect(v3.configuration.applicationSources).toEqual([{ appId: 'original', ownerLogin: 'author' }])
   })
 
-  it('preserves legacy documents while using a deterministic destination for new writers', async () => {
-    const store = storage([legacy])
-    const before = structuredClone(legacy)
-    const base = await getHomeScreen(owner, store.db)
-    const saved = await putHomeScreen(owner, {
+  it('rejects stale revisions and reused mutationIds, and supports idempotent replays', () => {
+    const doc = readHomeDocument(legacy, owner)
+    const base = remoteHome(doc, 2)
+    const write = validateHomeWrite({
+      schemaVersion: 2,
       baseRevision: base.revision,
       mutationId,
-      configuration: { ...config, installedApps: [] },
-      _openid: 'victim',
-    }, store.db)
-    expect(store.records.get('legacy')).toEqual(before)
-    expect(store.records.get(homeDocumentId(owner))).toMatchObject({ _openid: owner, installedApps: [] })
-    expect(saved.configuration.installedApps).toEqual([])
-    expect(store.records.has(homeDocumentId('victim'))).toBe(false)
-  })
+      configuration: { ...config, folders: [] },
+    })
 
-  it('serializes simultaneous empty-base writes without creating two native records', async () => {
-    const store = storage()
-    const write = { baseRevision: null, mutationId, configuration: config }
-    const results = await Promise.allSettled([
-      putHomeScreen(owner, write, store.db),
-      putHomeScreen(owner, { ...write, mutationId: '00000000-0000-4000-8000-000000000002' }, store.db),
-    ])
-    expect(results.map(result => result.status)).toEqual(['fulfilled', 'rejected'])
-    expect(store.records.size).toBe(1)
-    const saved = store.records.get(homeDocumentId(owner))!
-    expect(remoteHome({ ...legacy, ...saved })).toMatchObject({ configuration: { installedApps: config.installedApps } })
-  })
+    const planned = planHomeWrite(owner, [doc], write, 200)
+    expect(planned.document?._id).toBe(homeDocumentId(owner))
+    expect(planned.document?._openid).toBe(owner)
 
-  it('does not overwrite malformed history or foreign deterministic documents', async () => {
-    const broken = storage([{ ...legacy, installedApps: 'broken' }])
-    await expect(putHomeScreen(owner, { baseRevision: null, mutationId, configuration: config }, broken.db)).rejects.toMatchObject({ statusCode: 409 })
-    expect(broken.writes).not.toHaveBeenCalled()
-    const foreign = storage([{ ...legacy, _id: homeDocumentId(owner), _openid: 'foreign-owner' }])
-    await expect(putHomeScreen(owner, { baseRevision: null, mutationId, configuration: config }, foreign.db)).rejects.toMatchObject({ statusCode: 409 })
-    expect(foreign.writes).not.toHaveBeenCalled()
-  })
+    // Idempotent replay with same mutationId & payload returns no document write
+    const savedDoc = planned.document!
+    const replay = planHomeWrite(owner, [savedDoc], write, 300)
+    expect(replay.document).toBeUndefined()
+    expect(replay.response).toEqual(planned.response)
 
-  it('keeps folders through a whole-document write from a client without folder support', async () => {
-    const withFolders = { ...legacy, installedApps: [{ appId: 'original' }, { appId: 'second' }], folders: [{ id: 'f', name: '收藏', appIds: ['original', 'second'] }] }
-    const store = storage([withFolders])
-    const base = await getHomeScreen(owner, store.db)
-    expect(base.configuration).not.toHaveProperty('folders')
-    await putHomeScreen(owner, {
-      baseRevision: base.revision,
+    // Reused mutationId with different payload -> HOME_MUTATION_REUSED (409)
+    expect(() => planHomeWrite(owner, [savedDoc], validateHomeWrite({
+      schemaVersion: 2,
+      baseRevision: planned.response.revision,
       mutationId,
-      configuration: { ...config, installedApps: [{ appId: 'second' }] },
-    }, store.db)
-    expect(store.records.get(homeDocumentId(owner))).toMatchObject({ folders: [{ id: 'f', name: '收藏', appIds: ['second'] }] })
-    const upgraded = await getHomeScreen(owner, store.db, 2)
-    expect(upgraded).toMatchObject({ schemaVersion: 2, configuration: { folders: [{ id: 'f', appIds: ['second'] }] } })
-  })
+      configuration: { installedApps: [], dockApps: [], recentApps: [], folders: [] },
+    }), 300)).toThrow()
 
-  it('does not acknowledge a non-throwing SDK write error as success', async () => {
-    const store = storage()
-    store.writes.mockResolvedValueOnce({ code: 'SERVICE_ERROR' })
-    await expect(putHomeScreen(owner, { baseRevision: null, mutationId, configuration: config }, store.db))
-      .rejects
-      .toMatchObject({ statusCode: 503 })
-    expect(store.records.size).toBe(0)
-  })
-
-  it('persists source selections transactionally and returns them to a second client only when requested', async () => {
-    const store = storage([legacy])
-    const base = await getHomeScreen(owner, store.db, 3)
-    const applicationSources = [{ appId: 'original', ownerLogin: 'author' }]
-    const request = {
-      schemaVersion: 3,
+    // Stale baseRevision with new mutationId -> HOME_CONFLICT (409)
+    expect(() => planHomeWrite(owner, [savedDoc], validateHomeWrite({
+      schemaVersion: 2,
       baseRevision: base.revision,
-      mutationId,
-      configuration: { ...config, folders: [], applicationSources },
-    }
-    const saved = await putHomeScreen(owner, request, store.db)
-    expect(store.records.get(homeDocumentId(owner))).toMatchObject({ _openid: owner, applicationSources })
-    expect(await getHomeScreen(owner, store.db, 3)).toEqual(saved)
-    expect((await getHomeScreen(owner, store.db, 2)).configuration).not.toHaveProperty('applicationSources')
-    expect(await putHomeScreen(owner, request, store.db)).toEqual(saved)
-    expect(store.writes).toHaveBeenCalledTimes(1)
-    expect((await getHomeScreen('other-owner', store.db, 3)).configuration.applicationSources).toEqual([])
+      mutationId: '00000000-0000-4000-8000-000000000002',
+      configuration: { ...config, folders: [] },
+    }), 300)).toThrow()
+  })
+
+  it('proxies getHomeScreen and putHomeScreen to Guangzhou main-api /v1/apps/home-screen', async () => {
+    const expected = { schemaVersion: 3, revision: 'a'.repeat(64), configuration: { ...config, folders: [], applicationSources: [], updatedAt: 100 } }
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(expected))
+
+    expect(await getHomeScreen(makeEvent(), 3)).toEqual(expected)
+    expect(fetch).toHaveBeenCalledWith(
+      'https://api.yunle.fun/v1/apps/home-screen?schema=3',
+      expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ authorization: 'Bearer token-1' }) }),
+    )
+
+    const body = { schemaVersion: 3, baseRevision: null, mutationId, configuration: config }
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(expected))
+    expect(await putHomeScreen(makeEvent(), body)).toEqual(expected)
+    expect(fetch).toHaveBeenLastCalledWith(
+      'https://api.yunle.fun/v1/apps/home-screen',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify(body),
+      }),
+    )
   })
 })

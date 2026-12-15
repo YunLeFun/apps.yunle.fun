@@ -51,7 +51,6 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const settingsStore = useSettingsStore()
-const config = useRuntimeConfig()
 
 const imageLoadFailed = ref(false)
 const currentStyleMode = computed(() => props.styleMode ?? settingsStore.appIconStyle)
@@ -66,11 +65,7 @@ const presentation = computed(() => resolveAppIconPresentation({
 const resolvedImageSource = computed(() => {
   if (!presentation.value.source)
     return ''
-  return getPublicCloudbaseStorageUrl(
-    presentation.value.source,
-    config.public.tcbEnvId as string,
-    config.public.cloudbaseStoragePublicOrigin as string,
-  ) || ''
+  return getPublicCloudbaseStorageUrl(presentation.value.source) || ''
 })
 /** 仅图片路径作为图片渲染；其他旧值继续回退 emoji。 */
 const isImageUrl = computed(() => resolvedImageSource.value.startsWith('/') || resolvedImageSource.value.startsWith('http'))

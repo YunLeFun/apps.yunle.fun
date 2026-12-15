@@ -4,7 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import `fun`.yunle.apps.account.AccountSession
 import `fun`.yunle.apps.account.AccountStore
-import `fun`.yunle.apps.account.CloudbaseAuthService
+import `fun`.yunle.apps.account.YunleAuthService
 import `fun`.yunle.apps.account.KeystoreAccountVault
 import `fun`.yunle.apps.assistant.AssistantHistoryStore
 import `fun`.yunle.apps.assistant.AssistantService
@@ -179,12 +179,12 @@ object YunleContainer {
     internal val acquisitionService: ApplicationAcquisitionServing = ApplicationAcquisitionService()
     internal val discoveryService: WorkshopDiscoveryServing = WorkshopDiscoveryService()
     internal val publicRoomService: NativePublicRoomServing = NativePublicRoomService()
-    internal val roomCreationService: NativeRoomCreating = NativeRoomCreationService(hostAuthService)
+    internal val roomCreationService: NativeRoomCreating = NativeRoomCreationService()
     internal val assistantService: AssistantServing = AssistantService()
     internal val walletService: WalletServing = WalletService()
     internal val publishingService: PublishingServing = PublishingService()
     internal val supportService: `fun`.yunle.apps.support.SupportCenterService by lazy {
-        `fun`.yunle.apps.support.SupportCenterService(authorization = hostAuthService)
+        `fun`.yunle.apps.support.SupportCenterService()
     }
     internal val supportTicketClient: `fun`.yunle.apps.support.SupportTicketClient by lazy {
         `fun`.yunle.apps.support.SupportTicketClient()
@@ -243,7 +243,7 @@ object YunleContainer {
                 directory = File(appContext.noBackupFilesDir, "Diagnostics/Logs"),
             )
             diagLogs.activateAccount(null)
-            val session = accountSession ?: AccountSession(api = CloudbaseAuthService(), vault = KeystoreAccountVault(appContext))
+            val session = accountSession ?: AccountSession(api = YunleAuthService(), vault = KeystoreAccountVault(appContext))
             var coordinator: HomeSyncCoordinator? = null
             var diagUploads: `fun`.yunle.apps.diagnostics.DiagnosticUploadStore? = null
             val store = AccountStore(

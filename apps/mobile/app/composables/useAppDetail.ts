@@ -55,6 +55,7 @@ function recordToDetailData(record: AppRecord): AppDetailData {
     id: record._id,
     slug: record.slug,
     name: record.name,
+    tagline: record.tagline?.trim() || undefined,
     description: record.description,
     emoji: record.emoji || '📱',
     themeColor: record.themeColor || '#007AFF',

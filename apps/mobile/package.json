@@ -27,7 +27,6 @@
     "publish:ios:testflight": "node scripts/ios-testflight-publish.mjs"
   },
   "dependencies": {
-    "@cloudbase/node-sdk": "^3.18.7",
     "@ionic/vue": "8.8.19",
     "@ionic/vue-router": "8.8.19",
     "@vueuse/core": "^14.4.0",
@@ -48,7 +47,6 @@
   },
   "devDependencies": {
     "@antfu/eslint-config": "^8.3.0",
-    "@cloudbase/js-sdk": "^3.11.0",
     "@iconify-json/carbon": "^1.2.29",
     "@iconify-json/ri": "^1.2.10",
     "@iconify-json/simple-icons": "^1.2.101",

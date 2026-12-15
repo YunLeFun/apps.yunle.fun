@@ -1,4 +1,5 @@
 import { createError } from 'h3'
+import { resolveMainApiOrigin } from './account-api'
 
 type Operation = 'prepareSend' | 'prepareAccept' | 'send' | 'accept'
 interface Arguments { uid: string, handle: string, peer?: string, name?: string }
@@ -7,13 +8,23 @@ interface Result<T> { project?: T, peer?: string, code?: string }
 export const invitationUnavailable = () => createError({ statusCode: 503, message: '项目邀请服务暂不可用' })
 
 export function webBuildInvitationClient<T>() {
-  const { webBuildInvitationSource: source, webBuildInvitationOrigin: origin, webBuildInvitationToken: token } = useRuntimeConfig()
-  if (source === undefined || source === 'cloudbase')
-    return null
-  if (source !== 'postgres' || typeof token !== 'string' || token.trim() !== token || token.length < 32 || !URL.canParse(origin))
+  const config = useRuntimeConfig() as Record<string, unknown>
+  const source = config.webBuildInvitationSource
+  const token = config.webBuildInvitationToken
+  const rawOrigin = typeof config.webBuildInvitationOrigin === 'string' && config.webBuildInvitationOrigin.trim()
+    ? config.webBuildInvitationOrigin.trim()
+    : resolveMainApiOrigin(config)
+
+  if ((source !== undefined && source !== 'postgres')
+    || typeof token !== 'string'
+    || token.trim() !== token
+    || token.length < 32
+    || !URL.canParse(rawOrigin)) {
     throw invitationUnavailable()
-  const url = new URL(origin)
-  if (url.protocol !== 'https:' || origin !== url.origin)
+  }
+  const url = new URL(rawOrigin)
+  const isLoopback = url.protocol === 'http:' && url.hostname === '127.0.0.1'
+  if ((url.protocol !== 'https:' && !isLoopback) || rawOrigin.replace(/\/+$/, '') !== url.origin)
     throw invitationUnavailable()
 
   return async (operation: Operation, args: Arguments): Promise<Result<T>> => {

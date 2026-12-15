@@ -1,16 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { createError, readMultipartFormData } from 'h3'
+import { createError, getRequestHeader, readMultipartFormData, setResponseHeader } from 'h3'
+import { resolveMainApiOrigin } from '../../utils/account-api'
 import { normalizeAppIconRole, validateNormalizedAppIcon } from '../../utils/app-icon-upload'
-import { useCloudbaseAdmin } from '../../utils/cloudbase-admin'
-import { requireVerifiedCloudbaseUser } from '../../utils/cloudbase-auth'
-
-const uploadWindows = new Map<string, { count: number, resetAt: number }>()
-const UPLOAD_WINDOW_MS = 60_000
-const UPLOAD_LIMIT = 12
+import { parseBearerToken } from '../../utils/cloudbase-auth'
 
 export default defineEventHandler(async (event) => {
-  const user = await requireVerifiedCloudbaseUser(event)
-  enforceUploadRateLimit(user.uid)
+  setResponseHeader(event, 'Cache-Control', 'private, no-store')
+  const token = parseBearerToken(getRequestHeader(event, 'authorization'))
+  if (!token)
+    throw createError({ statusCode: 401, message: '请先登录' })
 
   const parts = await readMultipartFormData(event)
   const file = parts?.find(part => part.name === 'file' && part.filename)
@@ -19,29 +16,48 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: '请选择图标文件和图标类型' })
 
   const role = normalizeAppIconRole(rolePart.data.toString('utf8'))
-  const dimensions = validateNormalizedAppIcon(file.data, file.type)
-  const ownerHash = createHash('sha256').update(user.uid).digest('hex').slice(0, 16)
-  const cloudPath = `app-icons/${ownerHash}/${randomUUID()}.png`
-  const { fileID } = await useCloudbaseAdmin().app.uploadFile({
-    cloudPath,
-    fileContent: file.data,
-  })
+  validateNormalizedAppIcon(file.data, file.type)
 
-  return { fileID, role, ...dimensions }
-})
+  const form = new FormData()
+  form.append('file', new Blob([new Uint8Array(file.data)], { type: file.type || 'image/png' }), file.filename || 'icon.png')
+  form.append('assetRole', role)
 
-function enforceUploadRateLimit(uid: string) {
-  const now = Date.now()
-  const window = uploadWindows.get(uid)
-  if (!window || window.resetAt <= now) {
-    uploadWindows.set(uid, { count: 1, resetAt: now + UPLOAD_WINDOW_MS })
-    return
-  }
-  if (window.count >= UPLOAD_LIMIT) {
-    throw createError({
-      statusCode: 429,
-      statusMessage: '上传过于频繁，请稍后再试',
+  const config = typeof useRuntimeConfig === 'function'
+    ? (useRuntimeConfig(event) as Record<string, unknown>)
+    : {}
+  const origin = resolveMainApiOrigin(config)
+
+  let response: Response
+  try {
+    response = await fetch(`${origin}/v1/apps/icon-assets`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+      body: form,
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15_000),
     })
   }
-  window.count += 1
-}
+  catch {
+    throw createError({ statusCode: 503, message: '图标上传服务暂不可用' })
+  }
+
+  const payload = await response.json().catch(() => null) as Record<string, unknown> | null
+  if (!response.ok) {
+    const message = typeof payload?.message === 'string' && payload.message.trim()
+      ? payload.message
+      : '图标上传失败，请稍后重试'
+    const code = typeof payload?.code === 'string' ? payload.code : undefined
+    throw createError({
+      statusCode: response.status,
+      statusMessage: message,
+      message,
+      ...(code ? { data: { code } } : {}),
+    })
+  }
+
+  return payload
+})

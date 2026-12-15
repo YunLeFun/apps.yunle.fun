@@ -8,6 +8,7 @@ import {
 interface TestApp {
   name: string
   slug: string
+  tagline?: string
   description?: string
   category?: string
   tags?: string[]
@@ -19,6 +20,12 @@ function rank(apps: TestApp[], query: string): TestApp[] {
 }
 
 describe('application catalog search', () => {
+  it('finds both the short tagline and full description', () => {
+    const apps = [{ name: '云食册', slug: 'cook', tagline: '按食材找菜', description: '管理私房菜谱' }]
+    expect(rank(apps, '食材')).toEqual(apps)
+    expect(rank(apps, '私房')).toEqual(apps)
+  })
+
   it('normalizes punctuation, symbols, spacing, case, width, and diacritics', () => {
     expect(normalizeAppSearchText(' Adv.JS Studio ')).toBe('advjsstudio')
     expect(normalizeAppSearchText('ＡＤＶ—ＪＳ')).toBe('advjs')

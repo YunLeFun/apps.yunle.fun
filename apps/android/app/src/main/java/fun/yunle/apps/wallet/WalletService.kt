@@ -3,7 +3,7 @@ package `fun`.yunle.apps.wallet
 import android.content.Context
 import `fun`.yunle.apps.account.AccountException
 import `fun`.yunle.apps.account.AuthorizedAccount
-import `fun`.yunle.apps.account.CloudbaseAuthService
+import `fun`.yunle.apps.account.YunleAuthService
 import `fun`.yunle.apps.games.writeAtomicUtf8
 import `fun`.yunle.apps.readString
 import kotlinx.coroutines.Dispatchers
@@ -181,12 +181,12 @@ internal interface WalletServing {
 }
 
 internal class WalletService(
-    private val gatewayOrigin: String = CloudbaseAuthService.GATEWAY_ORIGIN,
+    private val apiOrigin: String = YunleAuthService.PLATFORM_API_ORIGIN,
 ) : WalletServing {
-    private val baseUrl = gatewayOrigin.trimEnd('/')
+    private val baseUrl = apiOrigin.trimEnd('/')
 
     override suspend fun account(identity: AuthorizedAccount): WalletSnapshot {
-        val json = callFunction("account-api", JSONObject().put("action", "getAccount"), identity)
+        val json = requestJson("/v1/account/me", method = "GET", identity = identity)
         return WalletSnapshot.fromJson(json)
     }
 
@@ -194,11 +194,11 @@ internal class WalletService(
         if (skip !in 0..1_000_000 || limit !in 1..100) {
             throw WalletException(WalletError.INVALID_INPUT)
         }
-        val body = JSONObject()
-            .put("action", "listTransactions")
-            .put("skip", skip)
-            .put("limit", limit)
-        val json = callFunction("account-api", body, identity)
+        val json = requestJson(
+            path = "/v1/billing/transactions?skip=$skip&limit=$limit",
+            method = "GET",
+            identity = identity,
+        )
         val arr = json.optJSONArray("items") ?: throw WalletException(WalletError.INVALID_RESPONSE)
         if (arr.length() > limit) throw WalletException(WalletError.INVALID_RESPONSE)
         val items = (0 until arr.length()).map { idx ->
@@ -222,7 +222,7 @@ internal class WalletService(
     }
 
     override suspend fun reconcile(identity: AuthorizedAccount): WalletReconciliation {
-        val json = callFunction("wxpay-order", JSONObject().put("action", "reconcileOrders"), identity)
+        val json = requestJson("/v1/payments/wechat/orders/reconcile", method = "POST", body = JSONObject(), identity = identity)
         val reconciled = readStrictLongValue(json.opt("reconciled"))?.toInt()
             ?: throw WalletException(WalletError.INVALID_RESPONSE)
         val paid = readStrictLongValue(json.opt("paid"))?.toInt()
@@ -243,10 +243,8 @@ internal class WalletService(
         if (!TRANSACTION_ID_RE.matches(transactionId)) {
             throw WalletException(WalletError.INVALID_INPUT)
         }
-        val body = JSONObject()
-            .put("action", "verifyPurchase")
-            .put("transactionId", transactionId)
-        val json = callFunction("iap-order", body, identity)
+        val body = JSONObject().put("transactionId", transactionId)
+        val json = requestJson("/v1/payments/apple/purchases/verify", method = "POST", body = body, identity = identity)
         val granted = json.opt("granted") as? Boolean ?: throw WalletException(WalletError.INVALID_RESPONSE)
         val already = json.opt("alreadyProcessed") as? Boolean ?: false
         val outTradeNo = json.readString("outTradeNo") ?: throw WalletException(WalletError.INVALID_RESPONSE)
@@ -255,24 +253,29 @@ internal class WalletService(
         }
     }
 
-    private suspend fun callFunction(
-        function: String,
-        fields: JSONObject,
+    private suspend fun requestJson(
+        path: String,
+        method: String,
+        body: JSONObject? = null,
         identity: AuthorizedAccount,
     ): JSONObject = withContext(Dispatchers.IO) {
-        val conn = (URL("$baseUrl/v1/functions/$function").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
+        val conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method
             instanceFollowRedirects = false
             useCaches = false
-            doOutput = true
             connectTimeout = 25_000
             readTimeout = 45_000
             setRequestProperty("Authorization", "Bearer ${identity.accessToken}")
-            setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
+            if (body != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
         }
         try {
-            conn.outputStream.use { it.write(fields.toString().toByteArray(Charsets.UTF_8)) }
+            if (body != null) {
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
             val status = conn.responseCode
             when (status) {
                 401 -> throw WalletException(WalletError.UNAUTHORIZED)

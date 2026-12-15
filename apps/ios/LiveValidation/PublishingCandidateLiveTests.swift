@@ -29,7 +29,7 @@ final class PublishingCandidateLiveTests: XCTestCase {
         let keychain = "fun.yunle.apps.publishing-candidate." + UUID().uuidString
         let accounts = AccountStore(session: AccountSession(vault: KeychainAccountVault(service: keychain)))
         defer { SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: keychain] as CFDictionary) }
-        try await accounts.passwordSignIn(identifier: credential.username, password: credential.password, captcha: nil)
+        try await accounts.signInWithOidc(OidcSignInRequest(code: credential.code, codeVerifier: credential.codeVerifier, redirectURI: credential.redirectURI))
         var phase = "authorization"
         do {
             let identity = try await accounts.authorization(forceRefresh: true)
@@ -91,7 +91,7 @@ final class PublishingCandidateLiveTests: XCTestCase {
         }
         for user in accounts.overview.users { try await accounts.remove(user.id) }
     }
-    private struct Credential: Decodable { let id: String; let environment: String; let username: String; let password: String }
+    private struct Credential: Decodable { let id: String; let environment: String; let username: String; let code: String; let codeVerifier: String; let redirectURI: String }
 }
 
 private final class CandidatePublishingHTTP: URLProtocol, @unchecked Sendable {

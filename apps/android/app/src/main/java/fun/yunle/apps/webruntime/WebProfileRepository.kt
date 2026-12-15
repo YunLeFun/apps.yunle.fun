@@ -1,7 +1,7 @@
 package `fun`.yunle.apps.webruntime
 
 import `fun`.yunle.apps.CatalogApp
-import `fun`.yunle.apps.account.CloudbaseAuthService
+import `fun`.yunle.apps.account.YunleAuthService
 import java.io.File
 import java.net.URI
 import java.nio.file.Files
@@ -13,7 +13,7 @@ import org.json.JSONObject
 
 class WebProfileRepository(
     private val file: File,
-    private val namespace: String = CloudbaseAuthService.GATEWAY_ORIGIN,
+    private val namespace: String = YunleAuthService.PROFILE_NAMESPACE,
 ) {
     sealed class Principal {
         data object Guest : Principal()

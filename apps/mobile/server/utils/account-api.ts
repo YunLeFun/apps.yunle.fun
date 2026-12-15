@@ -1,16 +1,14 @@
 import type { H3Event } from 'h3'
 import process from 'node:process'
 import { createError, getRequestHeader } from 'h3'
-import { DEFAULT_CLOUDBASE_ENV_ID } from '~/constants/cloudbase'
 import { parseBearerToken } from './cloudbase-auth'
-import { resolveCloudbaseEnvId } from './cloudbase-config'
 
 export const DEFAULT_ACCOUNT_API_ORIGIN = 'https://api.yunle.fun'
-const CLOUDBASE_ORIGIN_FLAGS = new Set(['cloudbase', 'sdk'])
 
-export type AccountApiTarget
-  = { mode: 'guangzhou', origin: string }
-    | { mode: 'cloudbase', url: string }
+export interface AccountApiTarget {
+  mode: 'guangzhou'
+  origin: string
+}
 
 function normalizeHttpOrigin(raw: unknown): string | null {
   if (typeof raw !== 'string')
@@ -37,24 +35,12 @@ export function resolveAccountApiTarget(
   const configured = typeof config.accountApiOrigin === 'string' && config.accountApiOrigin.trim()
     ? config.accountApiOrigin.trim()
     : (env.NUXT_ACCOUNT_API_ORIGIN || '').trim()
-  const tcbEnv = resolveCloudbaseEnvId(config as Parameters<typeof resolveCloudbaseEnvId>[0], env)
 
-  if (configured) {
-    if (CLOUDBASE_ORIGIN_FLAGS.has(configured.toLowerCase())) {
-      return /^[\w-]+$/.test(tcbEnv)
-        ? { mode: 'cloudbase', url: `https://${tcbEnv}.api.tcloudbasegateway.com/v1/functions/account-api` }
-        : null
-    }
-    const origin = normalizeHttpOrigin(configured)
-    return origin ? { mode: 'guangzhou', origin } : null
-  }
-
-  if (tcbEnv === DEFAULT_CLOUDBASE_ENV_ID)
+  if (!configured)
     return { mode: 'guangzhou', origin: DEFAULT_ACCOUNT_API_ORIGIN }
 
-  return /^[\w-]+$/.test(tcbEnv)
-    ? { mode: 'cloudbase', url: `https://${tcbEnv}.api.tcloudbasegateway.com/v1/functions/account-api` }
-    : null
+  const origin = normalizeHttpOrigin(configured)
+  return origin ? { mode: 'guangzhou', origin } : null
 }
 
 export function resolveMainApiOrigin(
@@ -64,7 +50,7 @@ export function resolveMainApiOrigin(
   const configured = typeof config.accountApiOrigin === 'string' && config.accountApiOrigin.trim()
     ? config.accountApiOrigin.trim()
     : (env.NUXT_ACCOUNT_API_ORIGIN || '').trim()
-  if (configured && !CLOUDBASE_ORIGIN_FLAGS.has(configured.toLowerCase())) {
+  if (configured) {
     const origin = normalizeHttpOrigin(configured)
     if (origin)
       return origin
@@ -82,6 +68,8 @@ function resolveGuangzhouRestRequest(
       return { url: `${origin}/v1/account/me`, method: 'GET' }
     case 'deductCoin':
       return { url: `${origin}/v1/billing/coins/deductions`, method: 'POST', body: JSON.stringify(rest) }
+    case 'checkApplicationPurchase':
+      return { url: `${origin}/v1/billing/purchases/${encodeURIComponent(String(rest.appId ?? ''))}`, method: 'GET' }
     case 'checkWebBuildInvitePeer':
       return { url: `${origin}/v1/social/room-invites/peers/${encodeURIComponent(String(rest.targetId ?? ''))}`, method: 'GET' }
     default:
@@ -98,9 +86,7 @@ export async function invokeAccountApi(event: H3Event, fields: Record<string, un
   if (!target)
     throw unavailable()
 
-  const request = target.mode === 'guangzhou'
-    ? resolveGuangzhouRestRequest(target.origin, fields)
-    : { url: target.url, method: 'POST' as const, body: JSON.stringify(fields) }
+  const request = resolveGuangzhouRestRequest(target.origin, fields)
 
   let response: Response
   try {

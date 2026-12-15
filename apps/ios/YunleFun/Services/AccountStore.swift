@@ -164,47 +164,30 @@ final class AccountStore: ObservableObject {
         await publish()
     }
 
-    func passwordSignIn(identifier: String, password: String, captcha: String?,
-                        continuation: AccountSignInContinuation? = nil,
-                        onCommitted: ((AccountSignInSuccess) -> Void)? = nil,
-                        attemptID: UUID? = nil, onAuthenticated: (() -> Void)? = nil) async throws {
+    func signInWithOidc(
+        _ request: OidcSignInRequest,
+        continuation: AccountSignInContinuation? = nil,
+        onCommitted: ((AccountSignInSuccess) -> Void)? = nil,
+        attemptID: UUID? = nil,
+        onAuthenticated: (() -> Void)? = nil
+    ) async throws {
         try await interactiveSignIn(continuation: continuation, attemptID: attemptID,
                                     onCommitted: onCommitted, onAuthenticated: onAuthenticated) { attempt in
-            try await session.passwordSignIn(identifier: identifier, password: password, captcha: captcha, attemptID: attempt)
+            try await session.signInWithOidc(request, attemptID: attempt)
         }
     }
 
-    func sendVerification(address: VerificationAddress, captcha: String?) async throws -> VerificationChallenge {
-        try await session.sendVerification(address: address, captcha: captcha)
-    }
-
-    func verify(_ challenge: VerificationChallenge, code: String, captcha: String?,
-                continuation: AccountSignInContinuation? = nil,
-                onCommitted: ((AccountSignInSuccess) -> Void)? = nil,
-                attemptID: UUID? = nil, onAuthenticated: (() -> Void)? = nil) async throws {
+    func signInWithOidc(
+        continuation: AccountSignInContinuation? = nil,
+        attemptID: UUID? = nil,
+        onCommitted: ((AccountSignInSuccess) -> Void)? = nil,
+        onAuthenticated: (() -> Void)? = nil,
+        authorize: @MainActor @Sendable @escaping () async throws -> OidcSignInRequest
+    ) async throws {
         try await interactiveSignIn(continuation: continuation, attemptID: attemptID,
                                     onCommitted: onCommitted, onAuthenticated: onAuthenticated) { attempt in
-            try await session.verify(challenge, code: code, captcha: captcha, attemptID: attempt)
+            try await session.signInWithOidc(attemptID: attempt, authorize: authorize)
         }
-    }
-
-    func signInWithWeChat(continuation: AccountSignInContinuation?, attemptID: UUID,
-                          onCommitted: ((AccountSignInSuccess) -> Void)?, onAuthenticated: (() -> Void)?,
-                          authorize: @MainActor @Sendable () async throws -> String) async throws {
-        try await interactiveSignIn(continuation: continuation, attemptID: attemptID,
-                                    onCommitted: onCommitted, onAuthenticated: onAuthenticated) { attempt in
-            try await session.signInWithWeChat(attemptID: attempt, authorize: authorize)
-        }
-    }
-
-    func weChatLoginAvailable() async -> Bool { await session.weChatLoginAvailable() }
-
-    func weChatBinding(for accountID: String) async throws -> Bool {
-        try await session.weChatBinding(for: accountID)
-    }
-
-    func changeWeChatBinding(code: String?, for accountID: String) async throws {
-        try await session.changeWeChatBinding(code: code, for: accountID)
     }
 
     private func interactiveSignIn(continuation: AccountSignInContinuation?, attemptID: UUID?,
@@ -281,11 +264,6 @@ final class AccountStore: ObservableObject {
             await publish()
             throw error
         }
-    }
-
-    func captcha() async throws -> CaptchaImage { try await session.captcha() }
-    func verifyCaptcha(token: String, text: String) async throws -> String {
-        try await session.verifyCaptcha(token: token, text: text)
     }
 
     private func publish() async {

@@ -67,7 +67,7 @@ final class AccountInitialRestoreTests: XCTestCase {
         XCTAssertNil(store.user)
         XCTAssertEqual(store.initialRestorePhase, .settled)
         XCTAssertEqual(take(&deferred, store, hasPlay: false), .waiting, "Close restore adoption while the catalog is still unavailable")
-        try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil)
+        try await store.signInWithOidc(OidcSignInRequest(code: "a", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
         XCTAssertEqual(store.user?.id, "a")
         XCTAssertEqual(take(&deferred, store), .discarded, "An unrelated later login cannot inherit the anonymous invitation")
         let reads = await api.userTokens
@@ -129,7 +129,7 @@ final class AccountInitialRestoreTests: XCTestCase {
         let continuation = AccountSignInContinuation(requestID: UUID(), origin: boundary(store))
         var proof: AccountSignInSuccess?
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(OidcSignInRequest(code: "a", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI),
                                            continuation: continuation, onCommitted: { proof = $0 })
         }
         addTeardownBlock { login.cancel(); await gate.open(); _ = try? await login.value }
@@ -161,7 +161,7 @@ final class AccountInitialRestoreTests: XCTestCase {
             addTeardownBlock { pending.cancel(); await gate.open(); await pending.value }
             try await waitForEntry(gate)
             XCTAssertEqual(take(&deferred, store), .waiting)
-            try await store.passwordSignIn(identifier: target, password: "fixture", captcha: nil)
+            try await store.signInWithOidc(OidcSignInRequest(code: target, codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
             let accepted = store.overview
             let generation = store.selectionOperationGeneration
             XCTAssertEqual(store.initialRestorePhase, .settled)
@@ -240,7 +240,7 @@ final class AccountInitialRestoreTests: XCTestCase {
                 let pending = Task { @MainActor in await store.consumeInitialRestore() }
                 addTeardownBlock { pending.cancel(); await gate.open(); await pending.value }
                 try await waitForEntry(gate)
-                if login { try await store.passwordSignIn(identifier: "b", password: "fixture", captcha: nil) }
+                if login { try await store.signInWithOidc(OidcSignInRequest(code: "b", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI)) }
                 else { try await store.select("b") }
                 let accepted = store.overview
                 let manual = store.selectionOperationGeneration
@@ -278,7 +278,7 @@ final class AccountInitialRestoreTests: XCTestCase {
             await response.open()
             try await waitForEntry(reconciliation)
             XCTAssertEqual(store.user?.id, "a", "The fresh nil-identity snapshot is held before Store publication")
-            if login { try await store.passwordSignIn(identifier: "b", password: "fixture", captcha: nil) }
+            if login { try await store.signInWithOidc(OidcSignInRequest(code: "b", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI)) }
             else { try await store.select("b") }
             let accepted = store.overview
             let manual = store.selectionOperationGeneration
@@ -312,7 +312,7 @@ final class AccountInitialRestoreTests: XCTestCase {
         let continuation = AccountSignInContinuation(requestID: UUID(), origin: boundary(store))
         var proof: AccountSignInSuccess?
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "b", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(OidcSignInRequest(code: "b", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI),
                                            continuation: continuation, onCommitted: { proof = $0 })
         }
         addTeardownBlock { login.cancel(); await publication.open(); _ = try? await login.value }
@@ -395,7 +395,7 @@ final class AccountInitialRestoreTests: XCTestCase {
         let failed = Task { @MainActor in try await self.signIn("b", verification: false, on: store) }
         addTeardownBlock { failed.cancel(); await reconciliation.open(); _ = try? await failed.value }
         try await waitForEntry(reconciliation)
-        try await store.passwordSignIn(identifier: "c", password: "fixture", captcha: nil)
+        try await store.signInWithOidc(OidcSignInRequest(code: "c", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
         let accepted = store.overview
         let selected = store.selectionOperationGeneration
         await reconciliation.open()
@@ -478,7 +478,7 @@ final class AccountInitialRestoreTests: XCTestCase {
         coordinator.didPresent(intent.id)
         var proof: AccountSignInSuccess?
         let login = Task { @MainActor in
-            try await store.passwordSignIn(identifier: "a", password: "fixture", captcha: nil,
+            try await store.signInWithOidc(OidcSignInRequest(code: "a", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI),
                                            continuation: intent.continuation, onCommitted: { proof = $0 })
         }
         addTeardownBlock { login.cancel(); await snapshots.open(); _ = try? await login.value }
@@ -637,20 +637,21 @@ final class AccountInitialRestoreTests: XCTestCase {
         switch operation {
         case .cancel: await store.cancelSignIn()
         case .remove: try await store.remove("a")
-        case .password: try await store.passwordSignIn(identifier: "b", password: "fixture", captcha: nil)
+        case .password:
+            try await store.signInWithOidc(OidcSignInRequest(code: "b", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
         case .verify:
-            let challenge = VerificationChallenge(address: .email("fixture@example.invalid"), id: "b", isExistingUser: true,
-                                                  expiresAt: initialRestoreNow.addingTimeInterval(60))
-            try await store.verify(challenge, code: "123456", captcha: nil)
+            try await store.signInWithOidc {
+                OidcSignInRequest(code: "b", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI)
+            }
         }
     }
     private func signIn(_ id: String, verification: Bool, on store: AccountStore) async throws {
         if verification {
-            let challenge = VerificationChallenge(address: .email("fixture@example.invalid"), id: id, isExistingUser: true,
-                                                  expiresAt: initialRestoreNow.addingTimeInterval(60))
-            try await store.verify(challenge, code: "123456", captcha: nil)
+            try await store.signInWithOidc {
+                OidcSignInRequest(code: id, codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI)
+            }
         } else {
-            try await store.passwordSignIn(identifier: id, password: "fixture", captcha: nil)
+            try await store.signInWithOidc(OidcSignInRequest(code: id, codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
         }
     }
     private func waitForEntry(_ gate: InitialRestoreGate) async throws {
@@ -688,8 +689,7 @@ private actor InitialRestoreGate {
 
 private actor InitialRestoreAPI: AccountAuthenticating {
     private(set) var userTokens: [String] = []
-    private(set) var passwordCount = 0
-    private(set) var verificationCount = 0
+    private(set) var oidcCount = 0
     private let gate: InitialRestoreGate?
     private let gatedToken: String?
     private let failUser: Bool
@@ -702,17 +702,11 @@ private actor InitialRestoreAPI: AccountAuthenticating {
         self.gate = gate; self.gatedToken = gatedToken; self.failUser = failUser; self.failure = failure
         self.signInGates = signInGates; self.failedSignInIDs = failedSignInIDs
     }
-    func passwordSignIn(identifier: String, password: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse {
-        passwordCount += 1
-        await signInGates[identifier]?.wait()
-        if failedSignInIDs.contains(identifier) { throw URLError(.notConnectedToInternet) }
-        return tokens(identifier)
-    }
-    func verify(_ challenge: VerificationChallenge, code: String, deviceID: String, captcha: String?) async throws -> AuthTokenResponse {
-        verificationCount += 1
-        await signInGates[challenge.id]?.wait()
-        if failedSignInIDs.contains(challenge.id) { throw URLError(.notConnectedToInternet) }
-        return tokens(challenge.id)
+    func exchangeAuthorizationCode(_ request: OidcSignInRequest, deviceID: String) async throws -> AuthTokenResponse {
+        oidcCount += 1
+        await signInGates[request.code]?.wait()
+        if failedSignInIDs.contains(request.code) { throw URLError(.notConnectedToInternet) }
+        return tokens(request.code)
     }
     func user(accessToken: String, deviceID: String) async throws -> AccountUser {
         userTokens.append(accessToken)
@@ -730,9 +724,6 @@ private actor InitialRestoreAPI: AccountAuthenticating {
     }
     func signOut(accessToken: String, deviceID: String) async throws { }
     func updateProfile(userID: String, name: String, description: String, accessToken: String, deviceID: String) async throws { }
-    func sendVerification(address: VerificationAddress, deviceID: String, captcha: String?) async throws -> VerificationChallenge { throw AccountError.unavailable }
-    func captcha(deviceID: String) async throws -> CaptchaImage { throw AccountError.unavailable }
-    func verifyCaptcha(token: String, text: String, deviceID: String) async throws -> String { throw AccountError.unavailable }
     private func tokens(_ id: String) -> AuthTokenResponse {
         AuthTokenResponse(accessToken: "login-\(id)", refreshToken: "refresh-\(id)", expiresIn: 3600, subject: id)
     }

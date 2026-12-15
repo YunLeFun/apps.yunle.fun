@@ -22,7 +22,7 @@ final class MacKeychainTests: XCTestCase {
         let api = RestoreAPI()
         let signedInAt = Date(timeIntervalSince1970: 1_800_000_000)
         let original = AccountSession(api: api, vault: KeychainAccountVault(service: service), now: { signedInAt })
-        try await original.passwordSignIn(identifier: "restore-user", password: "synthetic-password", captcha: nil)
+        try await original.signInWithOidc(OidcSignInRequest(code: "restore-user", codeVerifier: "verifier", redirectURI: YunleAuthService.redirectURI))
 
         // Both vault and session are rebuilt so the following result comes from
         // Security.framework storage, not AccountSession's in-memory state.
@@ -63,7 +63,7 @@ final class MacKeychainTests: XCTestCase {
             XCTAssertEqual(error as? AccountError, .signedOut)
         }
         let calls = await api.calls()
-        XCTAssertEqual(calls.passwordSignIns, 1)
+        XCTAssertEqual(calls.oidcSignIns, 1)
         XCTAssertEqual(calls.refreshTokens, ["original-refresh"])
         XCTAssertEqual(calls.signOutTokens, ["rotated-access"])
     }

@@ -17,7 +17,7 @@ actor AccountSession {
         let task: Task<AuthTokenResponse, Error>
     }
 
-    init(api: AccountAuthenticating = CloudbaseAuthService(), vault: AccountVault = KeychainAccountVault(),
+    init(api: AccountAuthenticating = YunleAuthService(), vault: AccountVault = KeychainAccountVault(),
          now: @escaping @Sendable () -> Date = { Date() }) {
         self.api = api
         self.vault = vault
@@ -36,7 +36,7 @@ actor AccountSession {
 
     /// Reads the local Keychain vault synchronously at app launch so UI can render
     /// the saved account's home screen on the first frame without waiting for an actor hop.
-    static func makeBootstrapped(api: AccountAuthenticating = CloudbaseAuthService(),
+    static func makeBootstrapped(api: AccountAuthenticating = YunleAuthService(),
                                  vault: AccountVault = KeychainAccountVault(),
                                  now: @escaping @Sendable () -> Date = { Date() }) -> (session: AccountSession, overview: AccountOverview?) {
         do {
@@ -78,60 +78,27 @@ actor AccountSession {
     }
 
     @discardableResult
-    func passwordSignIn(identifier: String, password: String, captcha: String?,
-                        attemptID: UUID = UUID()) async throws -> AccountSignInCommit {
+    func signInWithOidc(_ request: OidcSignInRequest, attemptID: UUID = UUID()) async throws -> AccountSignInCommit {
         try Task.checkCancellation()
         signInAttempt = attemptID
         let deviceID = try requestDeviceID()
-        let response = try await api.passwordSignIn(identifier: identifier, password: password, deviceID: deviceID, captcha: captcha)
+        let response = try await api.exchangeAuthorizationCode(request, deviceID: deviceID)
         return try await accept(response, attempt: attemptID, deviceID: deviceID)
-    }
-
-    func sendVerification(address: VerificationAddress, captcha: String?) async throws -> VerificationChallenge {
-        try await api.sendVerification(address: address, deviceID: requestDeviceID(), captcha: captcha)
     }
 
     @discardableResult
-    func verify(_ challenge: VerificationChallenge, code: String, captcha: String?,
-                attemptID: UUID = UUID()) async throws -> AccountSignInCommit {
+    func signInWithOidc(
+        attemptID: UUID = UUID(),
+        authorize: @MainActor @Sendable () async throws -> OidcSignInRequest
+    ) async throws -> AccountSignInCommit {
         try Task.checkCancellation()
         signInAttempt = attemptID
-        let deviceID = try requestDeviceID()
-        let response = try await api.verify(challenge, code: code, deviceID: deviceID, captcha: captcha)
-        return try await accept(response, attempt: attemptID, deviceID: deviceID)
-    }
-
-    func signInWithWeChat(attemptID: UUID, authorize: @MainActor @Sendable () async throws -> String) async throws -> AccountSignInCommit {
-        try Task.checkCancellation()
-        signInAttempt = attemptID
-        let code = try await authorize()
+        let request = try await authorize()
         try Task.checkCancellation()
         guard signInAttempt == attemptID else { throw AccountError.sessionChanged }
         let deviceID = try requestDeviceID()
-        let response = try await api.signInWithWeChat(code: code, deviceID: deviceID)
+        let response = try await api.exchangeAuthorizationCode(request, deviceID: deviceID)
         return try await accept(response, attempt: attemptID, deviceID: deviceID)
-    }
-
-    func weChatLoginAvailable() async -> Bool { await api.weChatLoginAvailable() }
-
-    func weChatBinding(for accountID: String) async throws -> Bool {
-        let generation = selectionGeneration
-        let identity = try await authorization()
-        guard identity.userID == accountID else { throw AccountError.sessionChanged }
-        try requireCurrent(identity, generation: generation)
-        let bound = try await api.weChatBinding(accessToken: identity.accessToken, deviceID: requestDeviceID())
-        try requireCurrent(identity, generation: generation)
-        return bound
-    }
-
-    func changeWeChatBinding(code: String?, for accountID: String) async throws {
-        let generation = selectionGeneration
-        let identity = try await authorization()
-        try Task.checkCancellation()
-        guard identity.userID == accountID else { throw AccountError.sessionChanged }
-        try requireCurrent(identity, generation: generation)
-        try await api.changeWeChatBinding(code: code, accessToken: identity.accessToken, deviceID: requestDeviceID())
-        try requireCurrent(identity, generation: generation)
     }
 
     func cancelSignIn(attemptID: UUID? = nil) {
@@ -224,11 +191,6 @@ actor AccountSession {
                                     accessToken: identity.accessToken, deviceID: requestDeviceID())
         try requireCurrent(identity, generation: generation)
         try await refreshProfile()
-    }
-
-    func captcha() async throws -> CaptchaImage { try await api.captcha(deviceID: requestDeviceID()) }
-    func verifyCaptcha(token: String, text: String) async throws -> String {
-        try await api.verifyCaptcha(token: token, text: text, deviceID: requestDeviceID())
     }
 
     private func accept(_ response: AuthTokenResponse, attempt: UUID, deviceID: String) async throws -> AccountSignInCommit {

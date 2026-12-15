@@ -20,8 +20,9 @@ final class AssistantVisualTests: XCTestCase {
         state.activeID = "alice"
         state.accounts = [SavedAccount(user: AccountUser(id: "alice"), credential: AccountCredential(
             accessToken: "fixture-only", refreshToken: "fixture-only", expiresAt: Date().addingTimeInterval(3600)))]
+        let authURL = URL(string: "https://" + host)!
         let accounts = AccountStore(session: AccountSession(
-            api: CloudbaseAuthService(session: URLSession(configuration: configuration), origin: URL(string: "https://" + host)!),
+            api: YunleAuthService(session: URLSession(configuration: configuration), authOrigin: authURL, apiOrigin: authURL),
             vault: BillingMemoryVault(data: try JSONEncoder().encode(state))
         ))
         await accounts.restore()
@@ -85,8 +86,9 @@ final class AssistantVisualTests: XCTestCase {
         var state = AccountVaultState(); state.activeID = "alice"
         state.accounts = [SavedAccount(user: AccountUser(id: "alice"), credential: AccountCredential(
             accessToken: "visual-only", refreshToken: "not-used", expiresAt: Date().addingTimeInterval(3600)))]
-        let accounts = AccountStore(session: AccountSession(api: CloudbaseAuthService(session: URLSession(configuration: config),
-            origin: URL(string: "https://\(host)")!), vault: BillingMemoryVault(data: try JSONEncoder().encode(state))))
+        let authURL = URL(string: "https://\(host)")!
+        let accounts = AccountStore(session: AccountSession(api: YunleAuthService(session: URLSession(configuration: config),
+            authOrigin: authURL, apiOrigin: authURL), vault: BillingMemoryVault(data: try JSONEncoder().encode(state))))
         await accounts.restore()
         let walletService = AssistantWalletFixture()
         let chat = AssistantStore(accounts: accounts, service: AssistantVisualService(), wallet: walletService)

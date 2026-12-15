@@ -33,7 +33,7 @@ const emit = defineEmits<{
       />
       <span class="catalog-row-copy">
         <span class="catalog-row-name">{{ app.name }}</span>
-        <span class="catalog-row-description">{{ app.description || '暂时没有应用介绍' }}</span>
+        <span class="catalog-row-description">{{ app.tagline?.trim() || app.description || '暂时没有应用介绍' }}</span>
         <span class="catalog-row-meta">
           <span v-if="isPrivate" class="catalog-private-badge">
             <IonIcon :icon="lockClosed" aria-hidden="true" />

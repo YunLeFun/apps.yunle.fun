@@ -17,7 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 class AccountSession(
-    private val api: AccountAuthenticating = CloudbaseAuthService(),
+    private val api: AccountAuthenticating = YunleAuthService(),
     private val vault: AccountVault = InMemoryAccountVault(),
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
@@ -64,10 +64,8 @@ class AccountSession(
         refreshProfile()
     }
 
-    suspend fun passwordSignIn(
-        identifier: String,
-        password: String,
-        captcha: String? = null,
+    suspend fun signInWithOidc(
+        request: OidcSignInRequest,
         attemptID: UUID = UUID.randomUUID(),
     ): AccountSignInCommit {
         currentCoroutineContext().ensureActive()
@@ -75,30 +73,23 @@ class AccountSession(
             signInAttempt = attemptID
             requestDeviceIDLocked()
         }
-        val response = api.passwordSignIn(identifier, password, deviceID, captcha)
+        val response = api.exchangeAuthorizationCode(request, deviceID)
         return accept(response, attemptID, deviceID)
     }
 
-    suspend fun sendVerification(
-        address: VerificationAddress,
-        captcha: String? = null,
-    ): VerificationChallenge {
-        val deviceID = mutex.withLock { requestDeviceIDLocked() }
-        return api.sendVerification(address, deviceID, captcha)
-    }
-
-    suspend fun verify(
-        challenge: VerificationChallenge,
-        code: String,
-        captcha: String? = null,
+    suspend fun signInWithOidc(
         attemptID: UUID = UUID.randomUUID(),
+        authorize: suspend () -> OidcSignInRequest,
     ): AccountSignInCommit {
         currentCoroutineContext().ensureActive()
+        mutex.withLock { signInAttempt = attemptID }
+        val request = authorize()
+        currentCoroutineContext().ensureActive()
         val deviceID = mutex.withLock {
-            signInAttempt = attemptID
+            if (signInAttempt != attemptID) throw AccountException(AccountError.SESSION_CHANGED)
             requestDeviceIDLocked()
         }
-        val response = api.verify(challenge, code, deviceID, captcha)
+        val response = api.exchangeAuthorizationCode(request, deviceID)
         return accept(response, attemptID, deviceID)
     }
 
@@ -218,16 +209,6 @@ class AccountSession(
         )
         mutex.withLock { requireCurrentLocked(identity, generation) }
         refreshProfile()
-    }
-
-    suspend fun captcha(): CaptchaImage {
-        val deviceID = mutex.withLock { requestDeviceIDLocked() }
-        return api.captcha(deviceID)
-    }
-
-    suspend fun verifyCaptcha(token: String, text: String): String {
-        val deviceID = mutex.withLock { requestDeviceIDLocked() }
-        return api.verifyCaptcha(token, text, deviceID)
     }
 
     private suspend fun accept(
@@ -520,46 +501,36 @@ class AccountStore(
         }
     }
 
-    suspend fun passwordSignIn(
-        identifier: String,
-        password: String,
-        captcha: String? = null,
+    suspend fun signInWithOidc(
+        request: OidcSignInRequest,
         continuation: AccountSignInContinuation? = null,
         onCommitted: ((AccountSignInSuccess) -> Unit)? = null,
         attemptID: UUID = UUID.randomUUID(),
         onAuthenticated: (() -> Unit)? = null,
     ) {
-        checkContinuation(continuation)
-        val epoch = beginSelectionOperation()
-        activeSignInAttemptID = attemptID
-        val continuationGen = _selectionOperationGeneration.value
-        interactiveSignInSelections.add(continuationGen)
-        var published = false
-        try {
-            val commit = session.passwordSignIn(identifier, password, captcha, attemptID)
-            publishSignIn(commit, epoch, continuationGen, continuation, onCommitted, onAuthenticated)
-            published = true
-        } finally {
-            interactiveSignInSelections.remove(continuationGen)
-            if (!published) {
-                reconcileInitialRestore(selection = continuationGen)
-            }
+        interactiveSignIn(continuation, attemptID, onCommitted, onAuthenticated) { resolvedAttempt ->
+            session.signInWithOidc(request, resolvedAttempt)
         }
     }
 
-    suspend fun sendVerification(
-        address: VerificationAddress,
-        captcha: String? = null,
-    ): VerificationChallenge = session.sendVerification(address, captcha)
-
-    suspend fun verify(
-        challenge: VerificationChallenge,
-        code: String,
-        captcha: String? = null,
+    suspend fun signInWithOidc(
         continuation: AccountSignInContinuation? = null,
         onCommitted: ((AccountSignInSuccess) -> Unit)? = null,
         attemptID: UUID = UUID.randomUUID(),
         onAuthenticated: (() -> Unit)? = null,
+        authorize: suspend () -> OidcSignInRequest,
+    ) {
+        interactiveSignIn(continuation, attemptID, onCommitted, onAuthenticated) { resolvedAttempt ->
+            session.signInWithOidc(resolvedAttempt, authorize)
+        }
+    }
+
+    private suspend fun interactiveSignIn(
+        continuation: AccountSignInContinuation?,
+        attemptID: UUID,
+        onCommitted: ((AccountSignInSuccess) -> Unit)?,
+        onAuthenticated: (() -> Unit)?,
+        operation: suspend (UUID) -> AccountSignInCommit,
     ) {
         checkContinuation(continuation)
         val epoch = beginSelectionOperation()
@@ -568,7 +539,7 @@ class AccountStore(
         interactiveSignInSelections.add(continuationGen)
         var published = false
         try {
-            val commit = session.verify(challenge, code, captcha, attemptID)
+            val commit = operation(attemptID)
             publishSignIn(commit, epoch, continuationGen, continuation, onCommitted, onAuthenticated)
             published = true
         } finally {
@@ -627,11 +598,6 @@ class AccountStore(
             throw t
         }
     }
-
-    suspend fun captcha(): CaptchaImage = session.captcha()
-
-    suspend fun verifyCaptcha(token: String, text: String): String =
-        session.verifyCaptcha(token, text)
 
     private suspend fun publish() {
         try {

@@ -19,19 +19,6 @@ globalThis.consola = {
   success: vi.fn(),
 }
 
-// Mock CloudBase SDK
-globalThis.cloudbase = {
-  init: vi.fn(() => ({
-    auth: vi.fn(() => ({
-      getVerification: vi.fn(),
-      verify: vi.fn(),
-      signInWithSms: vi.fn(),
-      signUp: vi.fn(),
-      getLoginState: vi.fn(),
-    })),
-  })),
-}
-
 // Configure Vue Test Utils
 config.global.mocks = {
   $api: vi.fn(),

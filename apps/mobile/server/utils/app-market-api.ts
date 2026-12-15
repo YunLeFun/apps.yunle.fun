@@ -7,7 +7,7 @@ import { parseBearerToken } from './cloudbase-auth'
 const APP_MARKET_TIMEOUT_MS = 10_000
 
 export interface ProxyAppMarketOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   query?: Record<string, string | number | undefined>
   body?: unknown
   forwardAuth?: 'none' | 'optional' | 'required'
@@ -56,6 +56,8 @@ function extractUpstreamError(statusCode: number, payload: unknown): { message: 
     extraData.code = payload.code
   if (typeof payload.reasonCode === 'string' && !('reasonCode' in extraData))
     extraData.reasonCode = payload.reasonCode
+  if ('current' in payload && payload.current !== undefined && !('current' in extraData))
+    extraData.current = payload.current
 
   return {
     message,
@@ -70,7 +72,8 @@ export async function proxyAppMarket<T = Record<string, unknown>>(
 ): Promise<T> {
   const forwardAuth = options.forwardAuth ?? 'none'
   const privateCache = options.privateCache ?? (forwardAuth !== 'none')
-  setResponseHeader(event, 'Cache-Control', privateCache ? 'private, no-store' : 'no-store')
+  if (!event.node?.res?.headersSent)
+    setResponseHeader(event, 'Cache-Control', privateCache ? 'private, no-store' : 'no-store')
 
   const headers: Record<string, string> = {
     accept: 'application/json',

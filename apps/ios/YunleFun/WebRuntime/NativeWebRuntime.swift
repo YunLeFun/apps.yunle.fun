@@ -112,7 +112,7 @@ final class NativeWebRuntime: ObservableObject {
         self.webProfiles = webProfiles ?? WebProfileRepository(
             fileURL: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("WebProfiles/ownership-v1.json"),
-            namespace: CloudbaseAuthService.gateway.absoluteString)
+            namespace: YunleAuthService.profileNamespace)
         self.personalMarketService = personalMarketService
         self.publishingService = publishingService
         self.applicationCache.staticResources.profile = { [weak self] app in

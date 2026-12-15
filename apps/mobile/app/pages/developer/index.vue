@@ -37,14 +37,14 @@ const appInfo = computed(() => [
   { label: '运行环境', value: import.meta.dev ? '开发' : '生产' },
 ])
 
-// CloudBase 信息
-const tcbEnvId = computed(() => runtimeConfig.public.tcbEnvId || '未配置')
-const tcbRegion = computed(() => runtimeConfig.public.cloudbaseRegion || '未配置')
+// 后端服务信息
+const authOrigin = computed(() => runtimeConfig.public.authOrigin || '未配置')
+const financeOrigin = computed(() => runtimeConfig.public.financeOrigin || '未配置')
 
-async function copyEnvId() {
+async function copyAuthOrigin() {
   try {
-    await navigator.clipboard.writeText(tcbEnvId.value)
-    showSuccess('环境 ID 已复制')
+    await navigator.clipboard.writeText(authOrigin.value)
+    showSuccess('认证服务地址已复制')
   }
   catch {
     showError('复制失败')
@@ -163,14 +163,14 @@ const logCount = computed(() => consoleStore.logs.length)
         </k-list-item>
       </k-list>
 
-      <!-- CloudBase -->
-      <k-block-title>CloudBase</k-block-title>
+      <!-- 服务配置 -->
+      <k-block-title>服务配置</k-block-title>
       <k-list strong inset>
         <k-list-item
           link
-          title="环境 ID"
+          title="认证服务"
           title-wrap-class="flex-nowrap"
-          @click="copyEnvId"
+          @click="copyAuthOrigin"
         >
           <template #media>
             <span class="ios-icon-box ios-icon-blue">
@@ -178,18 +178,18 @@ const logCount = computed(() => consoleStore.logs.length)
             </span>
           </template>
           <template #after>
-            <span class="max-w-40 truncate text-right text-xs font-mono">{{ tcbEnvId }}</span>
+            <span class="max-w-40 truncate text-right text-xs font-mono">{{ authOrigin }}</span>
           </template>
         </k-list-item>
 
-        <k-list-item title="区域">
+        <k-list-item title="核心接口">
           <template #media>
             <span class="ios-icon-box ios-icon-blue">
               <IonIcon :icon="globeOutline" />
             </span>
           </template>
           <template #after>
-            <span class="max-w-48 truncate text-right">{{ tcbRegion }}</span>
+            <span class="max-w-48 truncate text-right text-xs font-mono">{{ financeOrigin }}</span>
           </template>
         </k-list-item>
       </k-list>

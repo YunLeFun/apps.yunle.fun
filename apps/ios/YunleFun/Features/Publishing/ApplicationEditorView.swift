@@ -36,6 +36,9 @@ struct ApplicationEditorView: View {
                         } else { ApplicationIcon(application: model.draft.preview, size: 64) }
                         VStack(alignment: .leading, spacing: 5) {
                             Text(model.draft.name.isEmpty ? "你的云应用" : model.draft.name).font(.headline)
+                            if !model.draft.tagline.trimmed.isEmpty {
+                                ApplicationSummaryText(text: model.draft.tagline.trimmed)
+                            }
                             Text(model.draft.audience.label).foregroundStyle(.secondary)
                         }
                     }.padding(.vertical, 8)
@@ -47,8 +50,10 @@ struct ApplicationEditorView: View {
                         textField("应用标识", text: $model.draft.slug, key: "slug", placeholder: "my-app")
                             .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("publisher.slug")
                     }
-                    textField("简介", text: $model.draft.description, key: "description", placeholder: "介绍作品的用途", axis: .vertical)
-                } footer: { Text("名称最多 50 字，简介最多 300 字。标识为所属空间内唯一的 2–50 位小写字母、数字和连字符，以字母开头；已有当前版本后不能更改。") }
+                    textField("一句话简介", text: $model.draft.tagline, key: "tagline", placeholder: "选填，概括核心用途")
+                        .accessibilityIdentifier("publisher.tagline")
+                    textField("详细介绍", text: $model.draft.description, key: "description", placeholder: "介绍作品的用途", axis: .vertical)
+                } footer: { Text("列表优先展示一句话简介（最多 30 个字符），留空时展示详细介绍。名称最多 50 字，详细介绍最多 300 字。标识为所属空间内唯一的 2–50 位小写字母、数字和连字符，以字母开头；已有当前版本后不能更改。") }
                 Section("网址") {
                     urlField("应用网址", text: $model.draft.websiteUrl)
                     urlField("隐私政策", text: $model.draft.privacyPolicyUrl)

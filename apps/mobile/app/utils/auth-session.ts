@@ -1,9 +1,8 @@
 /**
- * CloudBase 认证会话错误分类与序列化（纯函数，便于单元测试）
+ * OAuth2 / OIDC 认证会话错误分类与序列化（纯函数，便于单元测试）
  *
- * 错误对象结构依据 @cloudbase/oauth 的 AuthError 类：
- * - category: SDK 推断的错误分类（INVALID_CREDENTIALS / SERVICE_ERROR / ...）
- * - status: OAuth2 / SDK ErrorType 错误码（invalid_grant / unreachable / server_error / ...）
+ * - category: SDK / 适配器推断的错误分类（INVALID_CREDENTIALS / SERVICE_ERROR / ...）
+ * - status: OAuth2 ErrorType 错误码（invalid_grant / unreachable / server_error / ...）
  * - code / error / error_description / message: 各调用链路可能附带的错误描述
  */
 
@@ -45,7 +44,7 @@ const INVALID_CODES = [
   'user_not_found',
 ]
 
-/** 根据 CloudBase SDK 错误对象判断是凭证失效还是临时失败 */
+/** 根据 OAuth2 / OIDC 错误对象判断是凭证失效还是临时失败 */
 export function classifyAuthError(err: unknown): AuthErrorKind {
   const e = err as Record<string, unknown> | null | undefined
 

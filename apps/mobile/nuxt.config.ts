@@ -3,10 +3,6 @@ import path from 'node:path'
 import process from 'node:process'
 import tailwindcss from '@tailwindcss/vite'
 import { defineNuxtConfig } from 'nuxt/config'
-import {
-  DEFAULT_CLOUDBASE_ENV_ID,
-  DEFAULT_CLOUDBASE_STORAGE_PUBLIC_ORIGIN,
-} from './app/constants/cloudbase'
 import { appDescription } from './app/constants/index'
 
 const configRequire = createRequire(import.meta.url)
@@ -117,12 +113,6 @@ export default defineNuxtConfig({
         target: 'esnext',
       },
     },
-    // cloudbase-admin loads the CJS SDK lazily so Nuxt prerender does not
-    // execute it from a virtual entry. Explicit tracing keeps the package in
-    // the serverless output even though Rollup cannot see the dynamic require.
-    externals: {
-      traceInclude: [configRequire.resolve('@cloudbase/node-sdk')],
-    },
     prerender: {
       crawlLinks: false,
       routes: ['/', '/mobile/wx/login/confirm'],
@@ -189,15 +179,13 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: {
-    tcbEnvId: DEFAULT_CLOUDBASE_ENV_ID,
-    cloudbaseRegion: process.env.NUXT_CLOUDBASE_REGION || process.env.NUXT_PUBLIC_CLOUDBASE_REGION || '',
     tencentApiSecretId: '',
     tencentApiSecretKey: '',
     authUserinfoUrl: process.env.NUXT_AUTH_USERINFO_URL || process.env.AUTH_USERINFO_URL || 'https://auth.yunle.fun/api/auth/oauth2/userinfo',
-    authLegacyCloudbaseFallback: process.env.NUXT_AUTH_LEGACY_CLOUDBASE_FALLBACK !== 'false',
+    weChatLoginVisible: process.env.NUXT_WECHAT_LOGIN_VISIBLE === 'true',
     // 第一阶段仅向内部第一方维护者开放；动态集合 app_submitters 优先，此处为迁移/故障兜底。
     appFirstPartySubmitterUids: firstPartySubmitterUids,
-    // 诊断日志管理 API 独立白名单；默认沿用第一方维护者，可用逗号分隔多个 CloudBase UID。
+    // 诊断日志管理 API 独立白名单；默认沿用第一方维护者，可用逗号分隔多个 UID。
     diagnosticAdminUids: process.env.NUXT_DIAGNOSTIC_ADMIN_UIDS || firstPartySubmitterUids,
     ssoResolverUrl: process.env.NUXT_SSO_RESOLVER_URL || '',
     // 只读服务不可用时使用原有 SCF 核验入口。
@@ -217,8 +205,8 @@ export default defineNuxtConfig({
     webBuildCollaborationEnabled: false,
     webBuildCollaborationTestEnabled: true,
     webBuildWriteToken: '',
-    webBuildInvitationSource: 'cloudbase',
-    webBuildInvitationOrigin: '',
+    webBuildInvitationSource: process.env.NUXT_WEB_BUILD_INVITATION_SOURCE || 'postgres',
+    webBuildInvitationOrigin: process.env.NUXT_WEB_BUILD_INVITATION_ORIGIN || 'https://api.yunle.fun',
     webBuildInvitationToken: '',
     webBuildRuntimeOrigin: '',
     webBuildRuntimeSigningSecret: '',
@@ -227,14 +215,8 @@ export default defineNuxtConfig({
       authOrigin: process.env.NUXT_PUBLIC_AUTH_ORIGIN || 'https://auth.yunle.fun',
       authClientId: process.env.NUXT_PUBLIC_AUTH_CLIENT_ID || 'apps-web',
       contactWriter: process.env.NUXT_PUBLIC_CONTACT_WRITER || 'postgres',
-      tcbEnvId: DEFAULT_CLOUDBASE_ENV_ID,
       appBaseUrl: process.env.NUXT_PUBLIC_APP_BASE_URL || 'https://apps.yunle.fun',
-      cloudbaseStoragePublicOrigin: process.env.NUXT_PUBLIC_CLOUDBASE_STORAGE_PUBLIC_ORIGIN
-        || DEFAULT_CLOUDBASE_STORAGE_PUBLIC_ORIGIN,
-      cloudbaseRegion: process.env.NUXT_PUBLIC_CLOUDBASE_REGION || '',
-      cloudbaseAccessKey: process.env.NUXT_PUBLIC_CLOUDBASE_ACCESS_KEY || '',
       financeOrigin: process.env.NUXT_PUBLIC_FINANCE_ORIGIN || 'https://api.yunle.fun',
-      agentBotId: process.env.NUXT_PUBLIC_AGENT_BOT_ID || 'agent-yunlefun-1g1ef4a470aefe98',
       agentRequestTimeoutMs: Number(process.env.NUXT_PUBLIC_AGENT_REQUEST_TIMEOUT_MS || 60000),
       apiBaseUrl: '',
 

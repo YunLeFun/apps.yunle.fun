@@ -8,7 +8,6 @@ export function useAppIconSource(
   assets: MaybeRefOrGetter<AppIconAssets | null | undefined>,
   legacyIcon: MaybeRefOrGetter<string | null | undefined>,
 ) {
-  const config = useRuntimeConfig()
   const settingsStore = useSettingsStore()
   const resolvedSrc = computed(() => {
     const presentation = resolveAppIconPresentation({
@@ -18,11 +17,7 @@ export function useAppIconSource(
       preferOriginal: true,
     })
     return presentation.source
-      ? getPublicCloudbaseStorageUrl(
-          presentation.source,
-          config.public.tcbEnvId as string,
-          config.public.cloudbaseStoragePublicOrigin as string,
-        )
+      ? getPublicCloudbaseStorageUrl(presentation.source)
       : null
   })
 

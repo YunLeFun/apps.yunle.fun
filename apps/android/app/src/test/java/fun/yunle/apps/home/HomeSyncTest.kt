@@ -9,9 +9,8 @@ import `fun`.yunle.apps.account.AccountStore
 import `fun`.yunle.apps.account.AccountUser
 import `fun`.yunle.apps.account.AuthTokenResponse
 import `fun`.yunle.apps.account.AuthorizedAccount
-import `fun`.yunle.apps.account.CaptchaImage
-import `fun`.yunle.apps.account.VerificationAddress
-import `fun`.yunle.apps.account.VerificationChallenge
+import `fun`.yunle.apps.account.OidcSignInRequest
+import `fun`.yunle.apps.account.YunleAuthService
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,18 +29,16 @@ private class SyncTestAccountApi : AccountAuthenticating {
     val usersByToken = mutableMapOf<String, AccountUser>()
     var refreshCounter = 0
 
-    override suspend fun passwordSignIn(
-        identifier: String,
-        password: String,
+    override suspend fun exchangeAuthorizationCode(
+        request: OidcSignInRequest,
         deviceID: String,
-        captcha: String?,
     ): AuthTokenResponse {
         val id = "user_alice"
         val token = "acc_${id}_${++refreshCounter}"
         usersByToken[token] = AccountUser(
             id = id,
-            name = identifier,
-            username = identifier,
+            name = request.code,
+            username = request.code,
             picture = "https://cdn.yunle.fun/avatars/alice.png",
         )
         return AuthTokenResponse(
@@ -51,19 +48,6 @@ private class SyncTestAccountApi : AccountAuthenticating {
             subject = id,
         )
     }
-
-    override suspend fun sendVerification(
-        address: VerificationAddress,
-        deviceID: String,
-        captcha: String?,
-    ): VerificationChallenge = error("unused")
-
-    override suspend fun verify(
-        challenge: VerificationChallenge,
-        code: String,
-        deviceID: String,
-        captcha: String?,
-    ): AuthTokenResponse = error("unused")
 
     override suspend fun refresh(refreshToken: String, deviceID: String): AuthTokenResponse {
         val token = "acc_alice_${++refreshCounter}"
@@ -93,10 +77,6 @@ private class SyncTestAccountApi : AccountAuthenticating {
         accessToken: String,
         deviceID: String,
     ) {}
-
-    override suspend fun captcha(deviceID: String): CaptchaImage = error("unused")
-
-    override suspend fun verifyCaptcha(token: String, text: String, deviceID: String): String = "ok"
 }
 
 private class FakeHomeSyncService(
@@ -310,7 +290,7 @@ class HomeSyncTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )
 
-        store.passwordSignIn("alice@yunle.fun", "secret")
+        store.signInWithOidc(OidcSignInRequest(code = "alice@yunle.fun", codeVerifier = "verifier", redirectUri = YunleAuthService.REDIRECT_URI))
         coordinator.synchronize()?.join()
 
         assertEquals(HomeSyncPhase.Idle, coordinator.phase.value)

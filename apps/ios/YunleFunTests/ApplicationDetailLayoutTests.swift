@@ -32,8 +32,9 @@ final class ApplicationDetailLayoutTests: XCTestCase {
             state.activeID = "alice"
             state.accounts = [SavedAccount(user: AccountUser(id: "alice"), credential: AccountCredential(accessToken: "fixture-only", refreshToken: "unused", expiresAt: Date().addingTimeInterval(3600)))]
         }
-        let accounts = AccountStore(session: AccountSession(api: CloudbaseAuthService(session: URLSession(configuration: config),
-            origin: URL(string: "https://\(host)")!), vault: BillingMemoryVault(data: try JSONEncoder().encode(state))))
+        let authURL = URL(string: "https://\(host)")!
+        let accounts = AccountStore(session: AccountSession(api: YunleAuthService(session: URLSession(configuration: config),
+            authOrigin: authURL, apiOrigin: authURL), vault: BillingMemoryVault(data: try JSONEncoder().encode(state))))
         if workshop { await accounts.restore(); XCTAssertEqual(accounts.user?.id, "alice") }
         let runtime = NativeWebRuntime()
         let content = NavigationStack { ApplicationDetailView(application: application) }

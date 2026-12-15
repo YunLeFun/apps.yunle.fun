@@ -167,11 +167,11 @@ protocol HostAuthorizationServing: Sendable {
 struct HostAuthorizationService: HostAuthorizationServing {
     let session: URLSession
     let resolver: URL
-    let gateway: URL
+    let apiOrigin: URL
     init(session: URLSession? = nil,
          resolver: URL = URL(string: "https://apps.yunle.fun/api/auth/sso/resolve")!,
-         gateway: URL = CloudbaseAuthService.gateway) {
-        self.resolver = resolver; self.gateway = gateway
+         apiOrigin: URL = YunleAuthService.platformAPIOrigin) {
+        self.resolver = resolver; self.apiOrigin = apiOrigin
         if let session { self.session = session }
         else {
             let config = URLSessionConfiguration.ephemeral
@@ -199,8 +199,7 @@ struct HostAuthorizationService: HostAuthorizationServing {
     func issue(_ request: HostSsoRequest, identity: AuthorizedAccount) async throws -> HostSsoCode {
         var fields = request.protocolFields
         fields["action"] = "issueSsoCode"
-        // Official CloudBase Functions OpenAPI, not a guessed HTTP function URL.
-        let result = try await send(gateway.appendingPathComponent("v1/functions/sso-ticket"),
+        let result = try await send(apiOrigin.appendingPathComponent("v1/auth/sso/tickets"),
                                     fields: fields, token: identity.accessToken)
         return try HostSsoCode(response: result)
     }

@@ -1,4 +1,3 @@
-import CryptoKit
 import XCTest
 import UIKit
 @testable import YunleFun
@@ -6,32 +5,21 @@ import UIKit
 final class SupportCenterServiceTests: XCTestCase {
     override func tearDown() { SupportHTTPProtocol.fixture = nil; super.tearDown() }
 
-    func testTrustedSSOUsesPKCEAndOnlyTransfersTheSupportCookie() async throws {
-        let host = SupportTestHost()
+    func testDirectTokenExchangeOnlyTransfersTheSupportCookie() async throws {
         let fixture = SupportHTTPFixture(replies: [
-            .json(["ok": true, "identityAssertion": String(repeating: "a", count: 64)]),
             .json(["ok": true, "user": ["userId": "user-a"], "csrfToken": "csrf-a"], cookie: supportCookie),
         ])
-        let service = service(fixture, host: host)
+        let service = service(fixture)
         let access = try await service.connect(identity: AuthorizedAccount(userID: "user-a", accessToken: "native-test-token"), consent: false)
         let requests = fixture.requests
-        XCTAssertEqual(requests.count, 2)
-        XCTAssertEqual(requests[0].url?.absoluteString, "https://api.yunle.fun/v1/auth/sso/tickets")
+        XCTAssertEqual(requests.count, 1)
+        let proof = try body(requests[0])
+        XCTAssertEqual(proof["accessToken"] as? String, "native-test-token")
+        XCTAssertEqual(Set(proof.keys), ["accessToken"])
+        XCTAssertEqual(requests[0].url?.absoluteString, "https://support.yunle.fun/api/v1/session/exchange")
+        XCTAssertNil(requests[0].url?.query)
         XCTAssertNil(requests[0].value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(requests[0].value(forHTTPHeaderField: "Cookie"))
-        let exchange = try body(requests[0]), proof = try body(requests[1])
-        let policyRequest = await host.resolved
-        let resolved = try XCTUnwrap(policyRequest)
-        let verifier = try XCTUnwrap(exchange["codeVerifier"] as? String)
-        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-        XCTAssertEqual(challenge, resolved.challenge)
-        XCTAssertEqual(exchange["nonce"] as? String, resolved.nonce)
-        XCTAssertEqual(proof["nonce"] as? String, resolved.nonce)
-        XCTAssertEqual(proof["accessToken"] as? String, "native-test-token")
-        XCTAssertEqual(Set(proof.keys), ["accessToken", "identityAssertion", "nonce"])
-        XCTAssertEqual(requests[1].url?.absoluteString, "https://support.yunle.fun/api/v1/session/exchange")
-        XCTAssertTrue(requests.allSatisfy { $0.url?.query == nil && $0.value(forHTTPHeaderField: "Authorization") == nil })
         XCTAssertEqual(access.userID, "user-a")
         XCTAssertEqual(access.cookies.map(\.name), [SupportCenterService.cookieName])
         XCTAssertTrue(access.cookies[0].isHTTPOnly)
@@ -39,21 +27,8 @@ final class SupportCenterServiceTests: XCTestCase {
         XCTAssertNil(service.session.configuration.httpCookieStorage)
     }
 
-    func testExplicitConsentDoesNotIssueACodeSilently() async throws {
-        let host = SupportTestHost(consent: true)
-        let fixture = SupportHTTPFixture(replies: [])
-        do {
-            _ = try await service(fixture, host: host).connect(identity: .init(userID: "user-a", accessToken: "test"), consent: false)
-            XCTFail("Explicit policy requires a native decision")
-        } catch { XCTAssertEqual(error as? SupportCenterError, .consentRequired) }
-        let issues = await host.issues
-        XCTAssertEqual(issues, 0)
-        XCTAssertTrue(fixture.requests.isEmpty)
-    }
-
-    func testSSORejectsASessionForADifferentUID() async throws {
+    func testExchangeRejectsASessionForADifferentUID() async throws {
         let fixture = SupportHTTPFixture(replies: [
-            .json(["ok": true, "identityAssertion": String(repeating: "a", count: 64)]),
             .json(["ok": true, "user": ["userId": "user-b"], "csrfToken": "test"], cookie: supportCookie),
         ])
         do {
@@ -175,12 +150,12 @@ final class SupportCenterServiceTests: XCTestCase {
     }
 
     private var supportCookie: String { "__Host-ylf-support-session=fixture-session; Path=/; Max-Age=3600; Secure; HttpOnly; SameSite=Lax" }
-    private func service(_ fixture: SupportHTTPFixture, host: SupportTestHost = SupportTestHost()) -> SupportCenterService {
+    private func service(_ fixture: SupportHTTPFixture) -> SupportCenterService {
         SupportHTTPProtocol.fixture = fixture
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil; configuration.httpShouldSetCookies = false
         configuration.protocolClasses = [SupportHTTPProtocol.self]
-        return SupportCenterService(session: URLSession(configuration: configuration), authorization: host)
+        return SupportCenterService(session: URLSession(configuration: configuration))
     }
     private func body(_ request: URLRequest) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
@@ -254,26 +229,6 @@ final class SupportCenterStoreTests: XCTestCase {
         XCTAssertNotEqual(keys[1], keys[2])
         XCTAssertNotEqual(keys[2], keys[3])
         XCTAssertNil(model.receipt)
-    }
-}
-
-private actor SupportTestHost: HostAuthorizationServing {
-    let consent: Bool
-    var resolved: HostSsoRequest?
-    var issues = 0
-    init(consent: Bool = false) { self.consent = consent }
-    func resolve(_ request: HostSsoRequest) async throws -> HostSsoPolicy {
-        resolved = request
-        var presentation: [String: Any] = ["appId": "support", "applicationName": "云乐坊支持中心",
-            "applicationOrigin": request.sourceOrigin, "permissionDescription": "账号标识、昵称和头像", "consent": consent ? "explicit" : "trusted"]
-        if consent { presentation["prompt"] = "consent" }
-        return try HostSsoPolicy(response: ["ok": true, "issuer": HostSsoPolicy.issuer,
-            "policyVersion": "fixture", "registrationFingerprint": String(repeating: "a", count: 64),
-            "request": request.protocolFields, "presentation": presentation], request: request)
-    }
-    func issue(_ request: HostSsoRequest, identity: AuthorizedAccount) async throws -> HostSsoCode {
-        issues += 1
-        return try HostSsoCode(response: ["ok": true, "code": String(repeating: "c", count: 43)])
     }
 }
 

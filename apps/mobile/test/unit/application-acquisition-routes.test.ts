@@ -6,24 +6,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 const state = vi.hoisted(() => ({
   application: vi.fn(),
   owned: false,
-  ledgerGet: vi.fn(),
 }))
 vi.mock('../../server/utils/app-market-api', () => ({ fetchMainApiPublicAppByKey: state.application }))
-vi.mock('../../server/utils/cloudbase-admin', () => ({
-  useCloudbaseAdmin: () => ({
-    db: { collection: () => ({ where: () => ({ limit: () => ({ get: state.ledgerGet }) }) }) },
-  }),
-}))
 
 describe('application acquisition authenticated route', () => {
   const nativeFetch = globalThis.fetch
   let server: ReturnType<typeof createServer>
   let origin: string
   let status = 'ACTIVE'
-  const calls: { url: string, body: Record<string, unknown>, headers: Record<string, string>, redirect: string }[] = []
+  const calls: { url: string, method: string, body: Record<string, unknown>, headers: Record<string, string>, redirect: string }[] = []
   beforeAll(async () => {
     vi.stubGlobal('defineEventHandler', defineEventHandler)
-    vi.stubGlobal('useRuntimeConfig', () => ({ public: { tcbEnvId: 'fixture-env' } }))
+    vi.stubGlobal('useRuntimeConfig', () => ({ accountApiOrigin: 'https://api.yunle.fun' }))
     const route = (await import('../../server/api/apps/acquisition.post')).default
     const app = createApp()
     app.use('/api/apps/acquisition', route)
@@ -39,24 +33,15 @@ describe('application acquisition authenticated route', () => {
     const { clearCloudbaseAuthCache } = await import('../../server/utils/cloudbase-auth')
     clearCloudbaseAuthCache()
     state.application.mockResolvedValue({ _id: 'paid-app', name: '示例应用', coinCost: 10, requiresMembership: null, accessMode: 'public' })
-    state.ledgerGet.mockImplementation(async () => ({ data: state.owned
-      ? [{
-          userId: 'verified-user',
-          appId: 'paid-app',
-          refId: 'purchase:paid-app',
-          type: 'consume',
-          amount: -10,
-        }]
-      : [] }))
     vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
       if (String(url) === 'https://auth.yunle.fun/api/auth/oauth2/userinfo')
-        return new Response(null, { status: 401 })
-      if (String(url).endsWith('/auth/v1/user/me'))
         return Response.json({ sub: 'verified-user', status })
       const body = init.body ? JSON.parse(String(init.body)) : {}
-      calls.push({ url: String(url), body, headers: init.headers as Record<string, string>, redirect: String(init.redirect) })
-      if (String(url).endsWith('/v1/account/me') || body.action === 'getAccount')
+      calls.push({ url: String(url), method: init.method || 'GET', body, headers: init.headers as Record<string, string>, redirect: String(init.redirect) })
+      if (String(url) === 'https://api.yunle.fun/v1/account/me')
         return Response.json({ coin: 100, membership: { isActive: false, expireAt: null } })
+      if (String(url) === 'https://api.yunle.fun/v1/billing/purchases/paid-app')
+        return Response.json({ purchased: state.owned })
       state.owned = true
       return Response.json({ balance: 90, deduped: false })
     }))
@@ -77,46 +62,39 @@ describe('application acquisition authenticated route', () => {
     expect(fetch).not.toHaveBeenCalled()
     expect(state.application).not.toHaveBeenCalled()
   })
-  it('checks rights without calling deductCoin', async () => {
+  it('checks rights via Guangzhou billing API without calling deductCoin', async () => {
     const response = await post({ action: 'check', appId: 'paid-app' })
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ userId: 'verified-user', state: 'purchase_required', coinCost: 10 })
-    expect(calls.map(v => v.body.action)).toEqual(['getAccount'])
+    expect(calls.map(v => `${v.method} ${v.url}`)).toEqual([
+      'GET https://api.yunle.fun/v1/account/me',
+      'GET https://api.yunle.fun/v1/billing/purchases/paid-app',
+    ])
     expect(response.headers.get('cache-control')).toBe('private, no-store')
   })
-  it('delegates the verified bearer only to the fixed gateway and canonical purchase key', async () => {
+  it('delegates the verified bearer directly to Guangzhou main-api deductions and verifies entitlement', async () => {
     const response = await post({ action: 'purchase', appId: 'paid-app', expectedCoinCost: 10 })
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ state: 'allowed', reason: 'purchased', balance: 90 })
-    expect(calls[1]).toMatchObject({
-      url: 'https://fixture-env.api.tcloudbasegateway.com/v1/functions/account-api',
+    expect(calls[2]).toMatchObject({
+      url: 'https://api.yunle.fun/v1/billing/coins/deductions',
+      method: 'POST',
       redirect: 'error',
       headers: { Authorization: 'Bearer fixture-only' },
-      body: { action: 'deductCoin', appId: 'paid-app', amount: 10, bizId: 'purchase:paid-app' },
+      body: { appId: 'paid-app', amount: 10, bizId: 'purchase:paid-app' },
     })
-    expect(calls[1].body).not.toHaveProperty('userId')
-    expect(calls[1].body).not.toHaveProperty('serviceToken')
+    expect(calls[2]!.body).not.toHaveProperty('userId')
+    expect(calls[2]!.body).not.toHaveProperty('serviceToken')
   })
   it('rejects a suspended account before invoking the ledger', async () => {
     status = 'BLOCKED'
     const response = await post({ action: 'purchase', appId: 'paid-app', expectedCoinCost: 10 })
     expect(response.status).toBe(403)
     expect(calls).toEqual([])
-    expect(state.ledgerGet).not.toHaveBeenCalled()
   })
   it('rejects caller UID or price authority rather than forwarding it', async () => {
     const response = await post({ action: 'purchase', appId: 'paid-app', expectedCoinCost: 10, userId: 'victim', amount: 1 })
     expect(response.status).toBe(400)
     expect(calls).toEqual([])
-  })
-
-  it('routes invokeAccountApi directly to Guangzhou when accountApiOrigin or prod env is active', async () => {
-    vi.stubGlobal('useRuntimeConfig', () => ({
-      tcbEnvId: 'yunlefun-8g7ybcxc7345c490',
-      public: { tcbEnvId: 'yunlefun-8g7ybcxc7345c490' },
-    }))
-    const response = await post({ action: 'check', appId: 'paid-app' })
-    expect(response.status).toBe(200)
-    expect(calls[0]?.url).toBe('https://api.yunle.fun/v1/account/me')
   })
 })

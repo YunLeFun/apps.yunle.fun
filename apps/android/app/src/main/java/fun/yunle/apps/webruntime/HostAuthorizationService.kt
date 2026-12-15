@@ -2,7 +2,7 @@ package `fun`.yunle.apps.webruntime
 
 import `fun`.yunle.apps.HostSsoProtocol
 import `fun`.yunle.apps.account.AuthorizedAccount
-import `fun`.yunle.apps.account.CloudbaseAuthService
+import `fun`.yunle.apps.account.YunleAuthService
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -274,7 +274,7 @@ interface HostAuthorizationServing {
 
 class HostAuthorizationService(
     private val resolverUrl: String = "https://apps.yunle.fun/api/auth/sso/resolve",
-    private val gatewayOrigin: String = CloudbaseAuthService.GATEWAY_ORIGIN,
+    private val apiOrigin: String = YunleAuthService.PLATFORM_API_ORIGIN,
 ) : HostAuthorizationServing {
 
     override suspend fun resolve(request: HostSsoRequest): HostSsoPolicy {
@@ -285,12 +285,9 @@ class HostAuthorizationService(
     }
 
     override suspend fun issue(request: HostSsoRequest, identity: AuthorizedAccount): HostSsoCode {
-        val fields = request.protocolFields().apply {
-            put("action", "issueSsoCode")
-        }
         val response = send(
-            url = "${gatewayOrigin.trimEnd('/')}/v1/functions/sso-ticket",
-            fields = fields,
+            url = "${apiOrigin.trimEnd('/')}/v1/auth/sso/tickets",
+            fields = request.protocolFields(),
             token = identity.accessToken,
         )
         return HostSsoCode.parse(response)

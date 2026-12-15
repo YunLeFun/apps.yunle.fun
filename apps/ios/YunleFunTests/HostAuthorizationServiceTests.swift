@@ -107,7 +107,7 @@ final class HostAuthorizationServiceTests: XCTestCase {
         XCTAssertEqual(requests.count, 2)
         XCTAssertEqual(requests[0].url?.path, "/api/auth/sso/resolve")
         XCTAssertNil(requests[0].value(forHTTPHeaderField: "Authorization"))
-        XCTAssertEqual(requests[1].url?.path, "/v1/functions/sso-ticket")
+        XCTAssertEqual(requests[1].url?.path, "/v1/auth/sso/tickets")
         XCTAssertNotEqual(requests[0].url?.host, requests[1].url?.host)
         XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer test-token-a")
         XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Cookie") == nil && $0.url?.query == nil })
@@ -164,7 +164,7 @@ final class HostAuthorizationServiceTests: XCTestCase {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AuthHTTPProtocol.self]
         return HostAuthorizationService(session: URLSession(configuration: config),
                                         resolver: URL(string: "https://\(resolverHost)/api/auth/sso/resolve")!,
-                                        gateway: URL(string: "https://\(gatewayHost)")!)
+                                        apiOrigin: URL(string: "https://\(gatewayHost)")!)
     }
     private func json(_ object: [String: Any]) throws -> String {
         String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)

@@ -4,43 +4,44 @@ import { ref } from 'vue'
 import { extractAgentAppCards, useAgentChat } from '../../app/composables/useAgentChat'
 
 const mockPush = vi.fn()
-const mockSendMessage = vi.fn()
 const mockSearchApps = vi.fn()
 const mockEnsureValidToken = vi.fn()
+const mockGetSession = vi.fn()
 const mockRefresh = vi.fn()
+const mockFetch = vi.fn()
 const stateMap = new Map<string, ReturnType<typeof ref>>()
 
-let mockUserStore: { isLoggedIn: boolean }
+let mockUserStore: { isLoggedIn: boolean, accessToken: string }
 let mockCoin: {
   account: { value: unknown }
   isMember: { value: boolean }
   refresh: typeof mockRefresh
 }
-let mockBot: {
-  contextMarker: 'bot'
-  sendMessage: typeof mockSendMessage
-}
 let mockRuntimePublic: Record<string, unknown>
 let streamItems: AgentStreamEvent[] = []
 
-async function* makeStream(items: AgentStreamEvent[]) {
-  for (const item of items)
-    yield item
+function makeSseResponse(items: AgentStreamEvent[], status = 200) {
+  const encoder = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const item of items)
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(item)}\n\n`))
+      controller.close()
+    },
+  })
+  return new Response(body, {
+    status,
+    headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+  })
 }
 
 vi.stubGlobal('useRouter', () => ({ push: mockPush }))
 vi.stubGlobal('useRuntimeConfig', () => ({
   public: mockRuntimePublic,
 }))
-vi.stubGlobal('useCloudbase', () => ({
-  app: {
-    ai: () => ({
-      bot: mockBot,
-    }),
-  },
-}))
 vi.stubGlobal('useUserStore', () => mockUserStore)
 vi.stubGlobal('useCloudbaseAuth', () => ({ ensureValidToken: mockEnsureValidToken }))
+vi.stubGlobal('useYunleAuthClient', () => ({ getSession: mockGetSession }))
 vi.stubGlobal('useCoin', () => mockCoin)
 vi.stubGlobal('useAgentSearchApps', () => ({ searchApps: mockSearchApps }))
 vi.stubGlobal('useState', (key: string, init: () => unknown) => {
@@ -48,6 +49,9 @@ vi.stubGlobal('useState', (key: string, init: () => unknown) => {
     stateMap.set(key, ref(init()))
   return stateMap.get(key)
 })
+vi.mock('../../app/composables/auth/useYunleAuthClient', () => ({
+  useYunleAuthClient: () => ({ getSession: mockGetSession }),
+}))
 
 describe('agent stream helpers', () => {
   it('extractAgentAppCards parses tool result payloads', () => {
@@ -81,12 +85,9 @@ describe('useAgentChat', () => {
     vi.clearAllMocks()
     stateMap.clear()
     streamItems = []
-    mockUserStore = { isLoggedIn: true }
+    mockUserStore = { isLoggedIn: true, accessToken: 'oidc-access-token' }
     mockRuntimePublic = {
-      tcbEnvId: 'env-test',
-      cloudbaseRegion: 'ap-shanghai',
-      cloudbaseAccessKey: 'access-key-test',
-      agentBotId: 'agent-test',
+      financeOrigin: 'https://api.yunle.fun',
       agentRequestTimeoutMs: 1234,
     }
     mockCoin = {
@@ -95,16 +96,13 @@ describe('useAgentChat', () => {
       refresh: mockRefresh,
     }
     mockEnsureValidToken.mockResolvedValue(true)
-    mockSearchApps.mockResolvedValue([])
-    mockBot = {
-      contextMarker: 'bot',
-      sendMessage: mockSendMessage,
-    }
-    mockSendMessage.mockImplementation(async function (this: { contextMarker?: string }) {
-      if (this.contextMarker !== 'bot')
-        throw new Error('lost bot context')
-      return { dataStream: makeStream(streamItems) }
+    mockGetSession.mockResolvedValue({
+      data: { session: { access_token: 'oidc-access-token' } },
+      error: null,
     })
+    mockSearchApps.mockResolvedValue([])
+    mockFetch.mockImplementation(async () => makeSseResponse(streamItems))
+    vi.stubGlobal('fetch', mockFetch)
   })
 
   it('merges content chunks, AG-UI text events, and tool result cards', async () => {
@@ -125,16 +123,21 @@ describe('useAgentChat', () => {
     const chat = useAgentChat()
     await chat.sendMessage('找一个开发工具')
 
-    expect(mockSendMessage).toHaveBeenCalledWith(
+    expect(mockFetch).toHaveBeenCalledWith(
+      'https://api.yunle.fun/v1/apps/assistant/stream',
       expect.objectContaining({
-        botId: 'agent-test',
-        messages: [expect.objectContaining({ role: 'user', content: '找一个开发工具' })],
-        tools: [expect.objectContaining({ name: 'search_apps' })],
-        context: [],
-        state: {},
+        method: 'POST',
+        redirect: 'error',
+        cache: 'no-store',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer oidc-access-token',
+          Accept: 'text/event-stream',
+        }),
+        body: expect.any(String),
       }),
-      { timeout: 1234 },
     )
+    const sentBody = JSON.parse(String(mockFetch.mock.calls[0]?.[1]?.body))
+    expect(sentBody.messages).toEqual([expect.objectContaining({ role: 'user', content: '找一个开发工具' })])
 
     expect(chat.messages.value).toHaveLength(2)
     expect(chat.messages.value[1]).toEqual(expect.objectContaining({
@@ -215,7 +218,7 @@ describe('useAgentChat', () => {
 
     expect(sent).toBe(false)
     expect(mockPush).toHaveBeenCalledWith('/membership')
-    expect(mockSendMessage).not.toHaveBeenCalled()
+    expect(mockFetch).not.toHaveBeenCalled()
   })
 
   it('refreshes account snapshot before membership check when missing', async () => {
@@ -227,7 +230,24 @@ describe('useAgentChat', () => {
     await chat.sendMessage('找应用')
 
     expect(mockRefresh).toHaveBeenCalled()
-    expect(mockSendMessage).toHaveBeenCalled()
+    expect(mockFetch).toHaveBeenCalled()
+  })
+
+  it('refreshes OIDC token once on 401 and retries stream without duplicating user prompt', async () => {
+    mockFetch
+      .mockResolvedValueOnce(Response.json({ code: 'UNAUTHENTICATED', message: '请先登录' }, { status: 401 }))
+      .mockResolvedValueOnce(makeSseResponse([{ type: 'TEXT_MESSAGE_CONTENT', delta: '重试成功' }, { type: 'RUN_FINISHED' }]))
+    mockGetSession
+      .mockResolvedValueOnce({ data: { session: { access_token: 'expired-token' } }, error: null })
+      .mockResolvedValueOnce({ data: { session: { access_token: 'fresh-token' } }, error: null })
+
+    const chat = useAgentChat()
+    await expect(chat.sendMessage('推荐应用')).resolves.toBe(true)
+
+    expect(mockEnsureValidToken).toHaveBeenCalledWith({ force: true })
+    expect(mockFetch).toHaveBeenCalledTimes(2)
+    expect(chat.messages.value).toHaveLength(2)
+    expect(chat.messages.value[1]?.content).toBe('重试成功')
   })
 
   it('captures run errors in assistant message', async () => {
@@ -246,13 +266,13 @@ describe('useAgentChat', () => {
   })
 
   it('does not call agent when runtime config is incomplete', async () => {
-    mockRuntimePublic.cloudbaseAccessKey = ''
+    mockRuntimePublic.financeOrigin = ''
 
     const chat = useAgentChat()
     const sent = await chat.sendMessage('找应用')
 
     expect(sent).toBe(false)
     expect(chat.error.value).toBe('AI 助手配置未完成')
-    expect(mockSendMessage).not.toHaveBeenCalled()
+    expect(mockFetch).not.toHaveBeenCalled()
   })
 })

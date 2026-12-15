@@ -9,7 +9,6 @@ auditConfig:
   ignoreGhsas:
     - GHSA-fc5q-39xc-vjpf # picomatch 2.3.2 / 4.0.7 已补丁，阻止重复 extglob 编译内层通配符
     - GHSA-gcqx-w48m-w2h4 # deepmerge 无已发布修复；CJS/UMD/源码均阻止原型键并覆盖恶意与合法输入
-    - GHSA-p6mc-m468-83gw # lodash.set 无上游补丁；本仓库应用等价原型污染防护补丁
 
 trustPolicy: no-downgrade
 
@@ -54,8 +53,7 @@ overrides:
   katex: ^0.19.1 # 防止原型污染绕过 trust（Markdown lint 与数学渲染）
   launch-editor@<=2.14.0: ^2.14.1 # Windows UNC 凭据泄露（Nuxt DevTools）
   linkify-it: ^5.0.2 # mailto 校验器二次复杂度 DoS（Markdown 渲染链）
-  lodash: ^4.18.1 # 代码注入 / 原型污染（@cloudbase/js-sdk，运行时）
-  lodash.unset@>=4.0.0 <4.18.0: ^4.18.0 # 原型污染（CloudBase database）
+  lodash: ^4.18.1 # 代码注入 / 原型污染
   minimatch@<11.0.8: ^11.0.8 # 修复 globParts 放大；旧 CJS 消费者由兼容补丁保留可调用入口
   node-forge: ^1.4.4 # 使用上游正式安全版本，移除临时 RSA 补丁
   picomatch@<2.3.2: ^2.3.2 # ReDoS（workbox 链）
@@ -79,14 +77,13 @@ overrides:
   valibot: ^1.5.0 # issue path 继承属性导致 flatten 崩溃（Nuxt ESLint）
   vitepress@1.6.4>vite: 6.4.5 # 稳定版 VitePress 的 plugin-vue 5 支持 Vite 6
   vue: 3.5.44 # 根应用、Nuxt 与 VitePress 统一 Vue patch 版本
-  ws: ^8.23.0 # 未初始化内存泄露（@cloudbase/js-sdk，运行时）
+  ws: ^8.23.0 # 未初始化内存泄露
   yaml: ^2.9.1 # 栈溢出（@antfu/eslint-config > eslint-plugin-pnpm）
 patchedDependencies:
   '@electron/asar@3.4.1': patches/@electron__asar@3.4.1.patch
   appdmg@0.6.6: patches/appdmg@0.6.6.patch
   deepmerge@4.3.1: patches/deepmerge@4.3.1.patch
   glob@7.2.3: patches/glob@7.2.3.patch
-  lodash.set@4.3.2: patches/lodash.set@4.3.2.patch
   picomatch@2.3.2: patches/picomatch@2.3.2.patch
   picomatch@4.0.7: patches/picomatch@4.0.7.patch
 allowBuilds:

@@ -188,7 +188,7 @@ final class AssistantServiceTests: XCTestCase {
         XCTAssertEqual(events.count, 5)
         XCTAssertEqual(events[2].delta, " text \n")
         let request = try XCTUnwrap(fixture.requests.first)
-        XCTAssertEqual(request.url?.path, "/v1/aibot/bots/" + AssistantService.botID + "/send-message")
+        XCTAssertEqual(request.url?.path, "/v1/apps/assistant/stream")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "text/event-stream")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-only")
         let input = try JSONSerialization.jsonObject(with: walletRequestBody(request)) as! [String: Any]
@@ -215,7 +215,7 @@ final class AssistantServiceTests: XCTestCase {
         let host = UUID().uuidString.lowercased() + ".assistant.test"; hosts.append(host)
         let fixture = AuthHTTPFixture(replies: [(status, body)], contentType: type); AuthHTTPProtocol.register(host, fixture: fixture)
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AuthHTTPProtocol.self]
-        return (AssistantService(session: URLSession(configuration: config), gateway: URL(string: "https://\(host)")!), fixture)
+        return (AssistantService(session: URLSession(configuration: config), apiOrigin: URL(string: "https://\(host)")!), fixture)
     }
 }
 

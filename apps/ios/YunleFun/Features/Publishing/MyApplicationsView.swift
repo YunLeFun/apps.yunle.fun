@@ -92,7 +92,10 @@ private struct ManagedApplicationView: View {
                             Text(app.draft.slug).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }.padding(.vertical, 8)
-                    Text(app.draft.description).textSelection(.enabled)
+                    if let tagline = app.draft.tagline.trimmed.nilIfEmpty {
+                        LabeledContent("一句话简介", value: tagline)
+                    }
+                    if !app.draft.description.isEmpty { Text(app.draft.description).textSelection(.enabled) }
                     LabeledContent("可见范围", value: app.draft.audience.label)
                     LabeledContent("访问方式", value: app.draft.accessMode.label)
                     LabeledContent("发布阶段", value: app.draft.releaseStage.label)

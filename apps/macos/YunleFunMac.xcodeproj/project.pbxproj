@@ -12,6 +12,7 @@
 		1ECF7ACD16C09ABC15C078B6 /* AccountRestoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B93C28994A5F80C37DAAD0 /* AccountRestoreTests.swift */; };
 		1F7B0F8EB3701B4E69CDF2D9 /* MacStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 700724923518F43DC64DB79C /* MacStorage.swift */; };
 		25C62C7B1FB9B8FDCB5A8EC7 /* HostAuthorizationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE80C1659390F7A51A8850E /* HostAuthorizationService.swift */; };
+		266657E8234263214BA3C31F /* OidcBrowserSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A5882B878EA03BD89299219 /* OidcBrowserSession.swift */; };
 		27122EBC98B99F08CE565201 /* YunleSupportUI in Frameworks */ = {isa = PBXBuildFile; productRef = 6B88C274D40852A03BAE80A7 /* YunleSupportUI */; };
 		272DF4A57C83F9C46FA851A8 /* MacCookHostLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D1363844417E5803D63375 /* MacCookHostLiveTests.swift */; };
 		2BD0B08AFDB9618543E94162 /* MacAuthorizationPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74F36B0B308D1EADB2603105 /* MacAuthorizationPageTests.swift */; };
@@ -20,7 +21,7 @@
 		373FBE24C32A2DCE4168C9FB /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D93DB081399750E4BF4467B /* AccountStore.swift */; };
 		405623708CBAAAD5DA4608A5 /* MacAuthorizationPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55601DC474613B7E5BD40146 /* MacAuthorizationPage.swift */; };
 		42771750036EAFF3AFDC55A3 /* MacWebRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADEBEFE6FF5213CF731121CD /* MacWebRuntime.swift */; };
-		48DC84202F38B042ED11D92F /* CloudbaseAuthServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25E1EB7837FF1F440D7D50C0 /* CloudbaseAuthServiceTests.swift */; };
+		47C57CE13F28AB48482BB03B /* YunleAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDCE77886E822F747BF94E9A /* YunleAuthService.swift */; };
 		4CBBF12A22263AD00DF320BC /* KeychainAccountVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA5099DFAB199A2767E4E4F9 /* KeychainAccountVault.swift */; };
 		4F0955C8AF3F7590E3B00398 /* OtherAccountValidation.md in Resources */ = {isa = PBXBuildFile; fileRef = 13BB8EA341EA04D74D49602D /* OtherAccountValidation.md */; };
 		59CB946662714A0F2B3FEE76 /* CatalogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C7E97BBD2F47D705931E740 /* CatalogStore.swift */; };
@@ -40,6 +41,7 @@
 		85894B12A5643AA4BF9B643C /* ScanResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68C0F21E031B416011818AF7 /* ScanResult.swift */; };
 		867D911C2E76BF6B98627505 /* MacOtherAccountLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0F08A0C5675460FE441D96D /* MacOtherAccountLiveTests.swift */; };
 		88F8DD2097C05693F686DB93 /* icon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 0BD7A8C22619C824C94D79FB /* icon.icns */; };
+		8A45D55940ECBB66B5AF86FE /* YunleAuthServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A6C6A997FBD9B2EFC61BF /* YunleAuthServiceTests.swift */; };
 		8CF81816AAA340ED4A3F9B48 /* ApplicationImagePipeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B8BA1E7E17BD8B0594AD1F7 /* ApplicationImagePipeline.swift */; };
 		9074894C32F1019816544A23 /* YunleFunMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F585AEB81C6E418085F03A5 /* YunleFunMacApp.swift */; };
 		92EB43F737842BB588D05B9D /* ApplicationIconImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C8F947BAEA33F7B4A37D05 /* ApplicationIconImage.swift */; };
@@ -65,8 +67,6 @@
 		DE215452C48EA8DB873CBE48 /* CatalogIconStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D6304BA2F8AD7357428D69C /* CatalogIconStoreTests.swift */; };
 		E0E9DB0C7FA7C2E8ECC5E5D0 /* HostAuthorizationServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9418D2B88DD44B406F8B4936 /* HostAuthorizationServiceTests.swift */; };
 		E6D8C4BF8CF8D40F0EDE60D2 /* NativeAuthorizationBroker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73EA1C01471D2D74ADB4947F /* NativeAuthorizationBroker.swift */; };
-		E7D9D0779F5F9977A53DF3C2 /* CloudbaseAuthService.swift in Sources */ = {isa = PBXBuildFile; fileRef = E871DA4DE702F2BEAC46B0DB /* CloudbaseAuthService.swift */; };
-		F0E5E65B47932CD1D01D5C14 /* MacCaptchaView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B7E185CC1A3DA436FF0A4C2 /* MacCaptchaView.swift */; };
 		F66971304F0FA1190F854E84 /* RuntimeSSOTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E061201921A3C55465D32A77 /* RuntimeSSOTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -101,7 +101,6 @@
 		163393180456D78F03749271 /* YunleFunMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YunleFunMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		18146D988937B1F6C6DF9647 /* MacAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAccountView.swift; sourceTree = "<group>"; };
 		23F1C480B270674BD54607D3 /* DeveloperProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperProfile.swift; sourceTree = "<group>"; };
-		25E1EB7837FF1F440D7D50C0 /* CloudbaseAuthServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudbaseAuthServiceTests.swift; sourceTree = "<group>"; };
 		2D4CF4F4075D123FCDA6B61F /* MacWebContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWebContentView.swift; sourceTree = "<group>"; };
 		2D6304BA2F8AD7357428D69C /* CatalogIconStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogIconStoreTests.swift; sourceTree = "<group>"; };
 		3B8BA1E7E17BD8B0594AD1F7 /* ApplicationImagePipeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationImagePipeline.swift; sourceTree = "<group>"; };
@@ -113,6 +112,7 @@
 		4FE80C1659390F7A51A8850E /* HostAuthorizationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostAuthorizationService.swift; sourceTree = "<group>"; };
 		537119F565988AF433212F69 /* AccountSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSignIn.swift; sourceTree = "<group>"; };
 		55601DC474613B7E5BD40146 /* MacAuthorizationPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAuthorizationPage.swift; sourceTree = "<group>"; };
+		5A5882B878EA03BD89299219 /* OidcBrowserSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OidcBrowserSession.swift; sourceTree = "<group>"; };
 		6142BE1EB3D4C1950ED37352 /* MacRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacRootView.swift; sourceTree = "<group>"; };
 		662028F436064F6C28AA6B00 /* MacKeychainTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacKeychainTests.swift; sourceTree = "<group>"; };
 		66260116876CDCB046B3C403 /* CloudApplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudApplication.swift; sourceTree = "<group>"; };
@@ -127,7 +127,6 @@
 		880E4003253930BA6D654741 /* SVGIconDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SVGIconDecoder.swift; sourceTree = "<group>"; };
 		89A4002131311F4BA5DA5B81 /* MacWebNavigationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWebNavigationPolicy.swift; sourceTree = "<group>"; };
 		8A6A79E3EF5E7A2A88EF3FA7 /* MacWebNavigationPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacWebNavigationPolicyTests.swift; sourceTree = "<group>"; };
-		8B7E185CC1A3DA436FF0A4C2 /* MacCaptchaView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacCaptchaView.swift; sourceTree = "<group>"; };
 		9126AA1F7A8572D6105532A8 /* SwiftDraw-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "SwiftDraw-LICENSE.txt"; sourceTree = "<group>"; };
 		9302548BD0146CE2B28460C5 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		9418D2B88DD44B406F8B4936 /* HostAuthorizationServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostAuthorizationServiceTests.swift; sourceTree = "<group>"; };
@@ -145,11 +144,12 @@
 		C020A04849EC29C6AD01B748 /* YunleFunMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = YunleFunMac.entitlements; sourceTree = "<group>"; };
 		C0F08A0C5675460FE441D96D /* MacOtherAccountLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacOtherAccountLiveTests.swift; sourceTree = "<group>"; };
 		C2CBFDC5FF77E55FC1B2E14D /* AccountSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSession.swift; sourceTree = "<group>"; };
+		CDCE77886E822F747BF94E9A /* YunleAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YunleAuthService.swift; sourceTree = "<group>"; };
 		D8D90A8DAF3DA8C1991365F0 /* PublicIconLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicIconLiveTests.swift; sourceTree = "<group>"; };
 		DC49228DA3651556A7C28EEE /* CatalogService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogService.swift; sourceTree = "<group>"; };
+		DE2A6C6A997FBD9B2EFC61BF /* YunleAuthServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YunleAuthServiceTests.swift; sourceTree = "<group>"; };
 		E061201921A3C55465D32A77 /* RuntimeSSOTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeSSOTests.swift; sourceTree = "<group>"; };
 		E4997D872163DCEF8B70DB79 /* AccountSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSessionTests.swift; sourceTree = "<group>"; };
-		E871DA4DE702F2BEAC46B0DB /* CloudbaseAuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudbaseAuthService.swift; sourceTree = "<group>"; };
 		E975A89A1C20058BB6B349CA /* MacLoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLoginView.swift; sourceTree = "<group>"; };
 		F8C8F947BAEA33F7B4A37D05 /* ApplicationIconImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationIconImage.swift; sourceTree = "<group>"; };
 		FA87A2960DD775ADE2ABCFEE /* CatalogTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogTests.swift; sourceTree = "<group>"; };
@@ -204,10 +204,11 @@
 				A95AE07DCCE5C65EEBA68D68 /* CatalogIconStore.swift */,
 				DC49228DA3651556A7C28EEE /* CatalogService.swift */,
 				0C7E97BBD2F47D705931E740 /* CatalogStore.swift */,
-				E871DA4DE702F2BEAC46B0DB /* CloudbaseAuthService.swift */,
 				4FE80C1659390F7A51A8850E /* HostAuthorizationService.swift */,
 				BA5099DFAB199A2767E4E4F9 /* KeychainAccountVault.swift */,
+				5A5882B878EA03BD89299219 /* OidcBrowserSession.swift */,
 				880E4003253930BA6D654741 /* SVGIconDecoder.swift */,
+				CDCE77886E822F747BF94E9A /* YunleAuthService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -264,11 +265,11 @@
 				B35A918508F4BCD615013150 /* CatalogIconAssetsTests.swift */,
 				2D6304BA2F8AD7357428D69C /* CatalogIconStoreTests.swift */,
 				FA87A2960DD775ADE2ABCFEE /* CatalogTests.swift */,
-				25E1EB7837FF1F440D7D50C0 /* CloudbaseAuthServiceTests.swift */,
 				11A20B4161832E4725871AD1 /* HostAuthorizationProtocolTests.swift */,
 				9418D2B88DD44B406F8B4936 /* HostAuthorizationServiceTests.swift */,
 				9815D763A0CCCB652BB2110C /* NativeAuthorizationBrokerTests.swift */,
 				9649CB243A814D70A3E3C297 /* WebStoragePageFixture.swift */,
+				DE2A6C6A997FBD9B2EFC61BF /* YunleAuthServiceTests.swift */,
 			);
 			path = YunleFunTests;
 			sourceTree = "<group>";
@@ -368,7 +369,6 @@
 			children = (
 				18146D988937B1F6C6DF9647 /* MacAccountView.swift */,
 				007A0915B4F5079D099354C3 /* MacAuthorizationUI.swift */,
-				8B7E185CC1A3DA436FF0A4C2 /* MacCaptchaView.swift */,
 				E975A89A1C20058BB6B349CA /* MacLoginView.swift */,
 			);
 			path = Account;
@@ -570,7 +570,6 @@
 				D92FDD011FEDE40AD79C4357 /* CatalogIconAssetsTests.swift in Sources */,
 				DE215452C48EA8DB873CBE48 /* CatalogIconStoreTests.swift in Sources */,
 				CCEAAA2C7C9EB490664CF08E /* CatalogTests.swift in Sources */,
-				48DC84202F38B042ED11D92F /* CloudbaseAuthServiceTests.swift in Sources */,
 				93D21C6CFEA9B7832F0E453A /* HostAuthorizationProtocolTests.swift in Sources */,
 				E0E9DB0C7FA7C2E8ECC5E5D0 /* HostAuthorizationServiceTests.swift in Sources */,
 				2BD0B08AFDB9618543E94162 /* MacAuthorizationPageTests.swift in Sources */,
@@ -581,6 +580,7 @@
 				CEEFD0B7696CD25041472899 /* NativeAuthorizationBrokerTests.swift in Sources */,
 				F66971304F0FA1190F854E84 /* RuntimeSSOTests.swift in Sources */,
 				C393FBC166C596C21BF7AA0F /* WebStoragePageFixture.swift in Sources */,
+				8A45D55940ECBB66B5AF86FE /* YunleAuthServiceTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -600,7 +600,6 @@
 				71E5909C97E04B36364B4B7D /* CatalogService.swift in Sources */,
 				59CB946662714A0F2B3FEE76 /* CatalogStore.swift in Sources */,
 				AE1DA649DBDD60F82E601886 /* CloudApplication.swift in Sources */,
-				E7D9D0779F5F9977A53DF3C2 /* CloudbaseAuthService.swift in Sources */,
 				C3563F0C1A2148F9B2B797F3 /* DeveloperProfile.swift in Sources */,
 				C24F510EB94F252885291FEA /* HostAuthorizationProtocol.swift in Sources */,
 				25C62C7B1FB9B8FDCB5A8EC7 /* HostAuthorizationService.swift in Sources */,
@@ -608,7 +607,6 @@
 				CF6EF5E35A32D55EA9C48C84 /* MacAccountView.swift in Sources */,
 				405623708CBAAAD5DA4608A5 /* MacAuthorizationPage.swift in Sources */,
 				36B675097E7FCD9504E931D7 /* MacAuthorizationUI.swift in Sources */,
-				F0E5E65B47932CD1D01D5C14 /* MacCaptchaView.swift in Sources */,
 				5F160547F208F4DDEDFE38AA /* MacCatalogView.swift in Sources */,
 				A0B7EBCE06FC59BEF12CBCF5 /* MacLoginView.swift in Sources */,
 				642D1B5551A9F2872100815C /* MacRootView.swift in Sources */,
@@ -618,9 +616,11 @@
 				42771750036EAFF3AFDC55A3 /* MacWebRuntime.swift in Sources */,
 				A106035437C8BC9AAC332FD0 /* MacWorkspace.swift in Sources */,
 				E6D8C4BF8CF8D40F0EDE60D2 /* NativeAuthorizationBroker.swift in Sources */,
+				266657E8234263214BA3C31F /* OidcBrowserSession.swift in Sources */,
 				C251363E4D36A74EEF4B4B5E /* SVGIconDecoder.swift in Sources */,
 				85894B12A5643AA4BF9B643C /* ScanResult.swift in Sources */,
 				793D1F4759E3F315A79D83BE /* WebProfileRepository.swift in Sources */,
+				47C57CE13F28AB48482BB03B /* YunleAuthService.swift in Sources */,
 				9074894C32F1019816544A23 /* YunleFunMacApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

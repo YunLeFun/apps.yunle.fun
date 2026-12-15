@@ -5,16 +5,18 @@ final class WalletServiceTests: XCTestCase {
     private var hosts: [String] = []
     override func tearDown() { hosts.forEach(AuthHTTPProtocol.unregister); super.tearDown() }
     private let identity = AuthorizedAccount(userID: "alice", accessToken: "fixture-token")
-    func testFunctionProtocolIsDirectJSONWithBearerAndNoCallerUID() async throws {
+    func testRestProtocolIsDirectJSONWithBearerAndNoCallerUID() async throws {
         let (service, fixture) = service([(200, walletSnapshotJSON), (200, #"{"items":[],"nextSkip":null}"#)])
         let snapshot = try await service.account(identity: identity)
         XCTAssertEqual(snapshot.coin, 125)
         _ = try await service.transactions(skip: 0, limit: 20, identity: identity)
-        XCTAssertEqual(fixture.requests[0].url?.path, "/v1/functions/account-api")
+        XCTAssertEqual(fixture.requests[0].httpMethod, "GET")
+        XCTAssertEqual(fixture.requests[0].url?.path, "/v1/account/me")
         XCTAssertEqual(fixture.requests[0].value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
-        let fields = try JSONSerialization.jsonObject(with: walletRequestBody(fixture.requests[0])) as! [String: String]
-        XCTAssertEqual(fields, ["action": "getAccount"])
         XCTAssertNil(fixture.requests[0].value(forHTTPHeaderField: "Cookie"))
+        XCTAssertEqual(fixture.requests[1].httpMethod, "GET")
+        XCTAssertEqual(fixture.requests[1].url?.path, "/v1/billing/transactions")
+        XCTAssertEqual(fixture.requests[1].url?.query, "skip=0&limit=20")
     }
     func testMalformedBalanceAndSDKWrapperAreNotZeroBalances() async throws {
         for payload in [#"{"result":{"coin":0,"membership":{"isActive":false}}}"#,
@@ -46,7 +48,8 @@ final class WalletServiceTests: XCTestCase {
         }
         let (service, fixture) = service([(200, #"{"granted":false,"alreadyProcessed":true,"outTradeNo":"iap_123"}"#)])
         _ = try await service.verify(transactionID: "123", identity: identity)
-        XCTAssertEqual(fixture.requests[0].url?.path, "/v1/functions/iap-order")
+        XCTAssertEqual(fixture.requests[0].httpMethod, "POST")
+        XCTAssertEqual(fixture.requests[0].url?.path, "/v1/payments/apple/purchases/verify")
     }
     func testUnauthorizedAndServiceFailureRemainDifferent() async throws {
         for (status, expected) in [(401, WalletError.unauthorized), (403, .forbidden), (503, .unavailable)] {
@@ -55,19 +58,17 @@ final class WalletServiceTests: XCTestCase {
             catch { XCTAssertEqual(error as? WalletError, expected) }
         }
     }
-    func testPurchaseReadinessUsesAnEmptyNonGrantingRestore() async throws {
-        let (service, fixture) = service([(200, #"{"results":[]}"#)])
+    func testPurchaseReadinessUsesCapabilitiesEndpointWithoutGranting() async throws {
+        let (service, fixture) = service([(200, #"{"ledgerEnvironment":"Production"}"#)])
         try await service.purchaseReadiness(identity: identity)
-        let fields = try JSONSerialization.jsonObject(with: walletRequestBody(fixture.requests[0])) as! [String: Any]
-        XCTAssertEqual(fixture.requests[0].url?.path, "/v1/functions/iap-order")
-        XCTAssertEqual(fields["action"] as? String, "restore")
-        XCTAssertEqual(fields["transactionIds"] as? [String], [])
-        XCTAssertNil(fields["transactionId"])
+        XCTAssertEqual(fixture.requests[0].httpMethod, "GET")
+        XCTAssertEqual(fixture.requests[0].url?.path, "/v1/payments/apple/capabilities")
+        XCTAssertNil(fixture.requests[0].httpBody)
     }
     func testSandboxRoutesEveryRequestWithoutReconcilingProductionOrders() async throws {
         let (service, fixture) = service([
-            (200, sandbox(walletSnapshotJSON)), (200, sandbox(#"{"items":[],"nextSkip":null}"#)),
-            (200, sandbox(#"{"granted":true,"outTradeNo":"iap_123"}"#)), (200, sandbox(#"{"results":[]}"#))
+            (200, walletSnapshotJSON), (200, #"{"items":[],"nextSkip":null}"#),
+            (200, #"{"granted":true,"outTradeNo":"iap_123"}"#), (200, #"{"ledgerEnvironment":"Sandbox"}"#)
         ], environment: .sandbox)
         let reconciliation = try await service.reconcile(identity: identity)
         XCTAssertEqual(reconciliation.reconciled, 0)
@@ -76,25 +77,27 @@ final class WalletServiceTests: XCTestCase {
         _ = try await service.transactions(skip: 0, limit: 20, identity: identity)
         _ = try await service.verify(transactionID: "123", identity: identity)
         try await service.purchaseReadiness(identity: identity)
-        XCTAssertEqual(fixture.requests.compactMap { $0.url?.lastPathComponent },
-                       ["account-api-sandbox", "account-api-sandbox", "iap-order-sandbox", "iap-order-sandbox"])
+        XCTAssertEqual(fixture.requests.compactMap { $0.url?.path }, [
+            "/v1/account/me",
+            "/v1/billing/transactions",
+            "/v1/payments/apple/purchases/verify",
+            "/v1/payments/apple/capabilities",
+        ])
         for request in fixture.requests {
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
-            let fields = try JSONSerialization.jsonObject(with: walletRequestBody(request)) as! [String: Any]
-            XCTAssertNil(fields["userId"]); XCTAssertNil(fields["environment"]); XCTAssertNil(fields["collection"])
+            if let body = request.httpBody {
+                let fields = try JSONSerialization.jsonObject(with: body) as! [String: Any]
+                XCTAssertNil(fields["userId"]); XCTAssertNil(fields["environment"]); XCTAssertNil(fields["collection"])
+            }
         }
     }
-    func testSandboxRequiresAnExplicitLedgerMarkerForEveryResponse() async throws {
-        let payloads = [walletSnapshotJSON, #"{"items":[],"nextSkip":null}"#,
-                        #"{"granted":true,"outTradeNo":"iap_123"}"#, #"{"results":[]}"#]
-        for (operation, payload) in payloads.enumerated() {
-            for marked in [payload, sandbox(payload).replacingOccurrences(of: "Sandbox", with: "Production")] {
-                let (service, fixture) = service([(200, marked)], environment: .sandbox)
-                do { try await perform(operation, service: service); XCTFail("A test endpoint must identify its test ledger") }
-                catch { XCTAssertEqual(error as? WalletError, .invalidResponse) }
-                XCTAssertEqual(fixture.requests.count, 1)
-                XCTAssertTrue(fixture.requests[0].url!.lastPathComponent.hasSuffix("-sandbox"))
-            }
+    func testSandboxCapabilitiesRequireExplicitSandboxMarker() async throws {
+        for marked in [#"{}"#, #"{"ledgerEnvironment":"Production"}"#] {
+            let (service, fixture) = service([(200, marked)], environment: .sandbox)
+            do { try await service.purchaseReadiness(identity: identity); XCTFail("Sandbox readiness must require Sandbox ledger marker") }
+            catch { XCTAssertEqual(error as? WalletError, .invalidResponse) }
+            XCTAssertEqual(fixture.requests.count, 1)
+            XCTAssertEqual(fixture.requests[0].url?.path, "/v1/payments/apple/capabilities")
         }
     }
     func testSandboxFailuresNeverRetryAgainstProduction() async throws {
@@ -104,7 +107,6 @@ final class WalletServiceTests: XCTestCase {
                 do { try await perform(operation, service: service); XCTFail("Expected the test service failure") }
                 catch { XCTAssertEqual(error as? WalletError, expected) }
                 XCTAssertEqual(fixture.requests.count, 1)
-                XCTAssertTrue(fixture.requests[0].url!.lastPathComponent.hasSuffix("-sandbox"))
             }
         }
     }
@@ -128,10 +130,8 @@ final class WalletServiceTests: XCTestCase {
         let (service, fixture) = service([(200, #"{"reconciled":2,"paid":1,"regranted":0}"#)])
         let result = try await service.reconcile(identity: identity)
         XCTAssertEqual(result.paid, 1)
-        XCTAssertEqual(fixture.requests[0].url?.lastPathComponent, "wxpay-order")
-    }
-    private func sandbox(_ json: String) -> String {
-        "{\"ledgerEnvironment\":\"Sandbox\"," + json.dropFirst()
+        XCTAssertEqual(fixture.requests[0].httpMethod, "POST")
+        XCTAssertEqual(fixture.requests[0].url?.path, "/v1/payments/wechat/orders/reconcile")
     }
     private func perform(_ operation: Int, service: WalletService) async throws {
         switch operation {
@@ -145,7 +145,7 @@ final class WalletServiceTests: XCTestCase {
         let host = UUID().uuidString.lowercased() + ".wallet.test"; hosts.append(host)
         let fixture = AuthHTTPFixture(replies: replies); AuthHTTPProtocol.register(host, fixture: fixture)
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [AuthHTTPProtocol.self]
-        return (WalletService(session: URLSession(configuration: config), gateway: URL(string: "https://\(host)")!, environment: environment), fixture)
+        return (WalletService(session: URLSession(configuration: config), apiOrigin: URL(string: "https://\(host)")!, environment: environment), fixture)
     }
 }
 

@@ -148,6 +148,7 @@ function toForm(app: AppRecord): CreateAppForm {
   return {
     name: app.name,
     slug: app.slug,
+    tagline: app.tagline || '',
     description: app.description || '',
     githubRepo: app.githubRepo || '',
     websiteUrl: app.websiteUrl || '',

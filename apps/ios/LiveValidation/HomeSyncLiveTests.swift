@@ -24,7 +24,7 @@ final class HomeSyncLiveTests: XCTestCase {
         let input = try JSONDecoder().decode(CrossSimulatorInput.self, from: data)
         guard UUID(uuidString: input.runID) != nil, input.simulatorID == simulatorID,
               input.account.id == "production-zero-balance", input.account.environment == "production",
-              input.account.username == "ylf_prod_zero", !input.account.password.isEmpty
+              input.account.username == "ylf_prod_zero", !input.account.code.isEmpty, !input.account.codeVerifier.isEmpty
         else { return XCTFail("Only the explicitly provisioned simulator and approved synthetic identity may run") }
         let directory = cache.appendingPathComponent("HomeCrossSimulator-" + input.runID)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -41,7 +41,7 @@ final class HomeSyncLiveTests: XCTestCase {
         var receipt = CrossSimulatorReceipt(phase: input.phase, simulatorID: simulatorID)
         var failure: Error?
         do {
-            try await accounts.passwordSignIn(identifier: input.account.username, password: input.account.password, captcha: nil)
+            try await accounts.signInWithOidc(input.account.oidcRequest)
             let identity = try await accounts.authorization(forceRefresh: false)
             let current = try await service.load(identity: identity)
             receipt.remote = current
@@ -188,7 +188,7 @@ final class HomeSyncLiveTests: XCTestCase {
         var failure: Error?
         var stages: [String] = []
         do {
-            try await accounts.passwordSignIn(identifier: zero.username, password: zero.password, captcha: nil)
+            try await accounts.signInWithOidc(zero.oidcRequest)
             let identity = try await accounts.authorization(forceRefresh: false); owner = identity.userID
             let before = try await service.load(identity: identity); baseline = before
             guard before.configuration.installedApps.count < 990 else { throw LiveFailure.fixtureCapacity }
@@ -217,7 +217,7 @@ final class HomeSyncLiveTests: XCTestCase {
             await store.load(); await store.select(backup.lastPathComponent)
             let stale = try XCTUnwrap(store.confirmation(restoreSettings: true))
 
-            try await accounts.passwordSignIn(identifier: standard.username, password: standard.password, captcha: nil)
+            try await accounts.signInWithOidc(standard.oidcRequest)
             standardOwner = accounts.user?.id
             standardBaseline = try await service.load(identity: accounts.authorization(forceRefresh: false))
             try JSONEncoder().encode(standardBaseline).write(to: directory.appendingPathComponent("standard-baseline.json"),
@@ -403,7 +403,7 @@ final class HomeSyncLiveTests: XCTestCase {
         var failure: Error?
         var stages: [String] = []
         do {
-            try await accounts.passwordSignIn(identifier: zero.username, password: zero.password, captcha: nil)
+            try await accounts.signInWithOidc(zero.oidcRequest)
             let identity = try await accounts.authorization(forceRefresh: false)
             owner = identity.userID
             let before = try await service.load(identity: identity)
@@ -504,7 +504,7 @@ final class HomeSyncLiveTests: XCTestCase {
             stages.append("cloud choice preserves an offline recovery copy")
             stages.append("market source choice conflicts with local author source; cloud adoption clears author metadata and preserves folder")
 
-            try await resumedAccounts.passwordSignIn(identifier: standard.username, password: standard.password, captcha: nil)
+            try await resumedAccounts.signInWithOidc(standard.oidcRequest)
             guard resumedAccounts.user?.id != owner, reopened.accountID == resumedAccounts.user?.id,
                   !reopened.snapshot.containsReference(unresolved.id), !reopened.snapshot.containsReference(cloudOnly.id)
             else { throw LiveFailure.isolation }
@@ -694,7 +694,13 @@ final class HomeSyncLiveTests: XCTestCase {
             completionHandler(nil)
         }
     }
-    private struct Credential: Decodable { let id: String; let environment: String; let username: String; let password: String }
+    private struct Credential: Decodable {
+        let id: String; let environment: String; let username: String
+        let code: String; let codeVerifier: String; let redirectURI: String
+        var oidcRequest: OidcSignInRequest {
+            OidcSignInRequest(code: code, codeVerifier: codeVerifier, redirectURI: redirectURI)
+        }
+    }
     private enum LiveFailure: Error { case fixtureCapacity, offline, restart, upload, secondClient, conflict, isolation, target, backup, signout }
 }
 private extension HomeLibrarySnapshot {

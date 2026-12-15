@@ -150,6 +150,8 @@ export interface AppRecord {
   nameKey?: string
   /** 所属空间内唯一标识符（URL slug） */
   slug: string
+  /** 列表展示的一句话简介 */
+  tagline?: string
   /** 应用描述 */
   description?: string
   /** 绑定的 GitHub 仓库（可选，格式：owner/repo） */
@@ -238,6 +240,7 @@ export interface AppRecord {
 export interface CreateAppForm {
   name: string
   slug: string
+  tagline?: string
   description?: string
   githubRepo?: string
   websiteUrl?: string

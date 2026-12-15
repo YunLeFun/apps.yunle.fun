@@ -1,6 +1,4 @@
-import CryptoKit
 import Foundation
-import Security
 
 protocol SupportCenterServing: Sendable {
     func connect(identity: AuthorizedAccount?, consent: Bool) async throws -> SupportAccess
@@ -16,10 +14,8 @@ struct SupportCenterService: SupportCenterServing {
     static let cookieName = SupportFeedbackClient.userCookieName
     static let guestCookieName = SupportFeedbackClient.guestCookieName
     let session: URLSession
-    let authorization: HostAuthorizationServing
 
-    init(session: URLSession? = nil, authorization: HostAuthorizationServing = HostAuthorizationService()) {
-        self.authorization = authorization
+    init(session: URLSession? = nil) {
         if let session { self.session = session }
         else {
             let configuration = URLSessionConfiguration.ephemeral
@@ -37,34 +33,11 @@ struct SupportCenterService: SupportCenterServing {
                 return SupportAccess(userID: nil, csrfToken: access.csrfToken, cookies: access.cookies)
             } catch { throw Self.feedbackError(error) }
         }
-        let verifier = try randomValue(), nonce = try randomValue()
-        let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).supportBase64URL
-        let request = try HostSsoRequest(sourceOrigin: Self.origin.absoluteString, parameters: [
-            "clientId": "support-web", "redirectUri": Self.origin.absoluteString + "/",
-            "nonce": nonce, "codeChallenge": challenge, "codeChallengeMethod": "S256", "scope": ["identity:bootstrap"],
-        ])
-        let code: HostSsoCode
-        do {
-            let policy = try await authorization.resolve(request)
-            guard policy.applicationID == "support" else { throw SupportCenterError.invalidResponse }
-            if policy.prompt != nil && !consent { throw SupportCenterError.consentRequired }
-            try Task.checkCancellation()
-            code = try await authorization.issue(request, identity: identity)
-        } catch HostAuthorizationError.unauthorized { throw SupportCenterError.unauthorized }
-        let (exchange, _): (Exchange, [HTTPCookie]) = try await requestURL(
-            URL(string: "https://api.yunle.fun/v1/auth/sso/tickets")!, method: "POST", fields: [
-                "action": "exchangeSsoCode", "clientId": "support-web", "redirectUri": request.redirectURI,
-                "scope": "identity:bootstrap", "code": code.code, "nonce": nonce, "codeVerifier": verifier,
-            ])
-        guard exchange.ok, exchange.identityAssertion.count >= 64, exchange.identityAssertion.count <= 8192 else {
-            throw SupportCenterError.invalidResponse
-        }
-        // The existing native credential already proves the same CloudBase UID.
-        // Support verifies the signature, audience, nonce, UID, account status and phone admission.
-        // Do not adopt the temporary CloudBase ticket or change the App's account session.
-        let (connected, cookies): (Connected, [HTTPCookie]) = try await self.request("api/v1/session/exchange", method: "POST", fields: [
-            "accessToken": identity.accessToken, "identityAssertion": exchange.identityAssertion, "nonce": nonce,
-        ])
+        let (connected, cookies): (Connected, [HTTPCookie]) = try await self.request(
+            "api/v1/session/exchange",
+            method: "POST",
+            fields: ["accessToken": identity.accessToken]
+        )
         guard connected.ok, connected.user.userId == identity.userID, !connected.csrfToken.isEmpty,
               cookies.contains(where: { $0.name == Self.cookieName && $0.isHTTPOnly }) else { throw SupportCenterError.invalidResponse }
         return SupportAccess(userID: identity.userID, csrfToken: connected.csrfToken, cookies: cookies)
@@ -174,12 +147,6 @@ struct SupportCenterService: SupportCenterServing {
         return (value, cookies)
     }
 
-    private func randomValue() throws -> String {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw SupportCenterError.unavailable }
-        return Data(bytes).supportBase64URL
-    }
-    private struct Exchange: Decodable { let ok: Bool; let identityAssertion: String }
     private struct Connected: Decodable {
         let ok: Bool; let user: User; let csrfToken: String
         struct User: Decodable { let userId: String }
@@ -187,9 +154,6 @@ struct SupportCenterService: SupportCenterServing {
     private struct Acknowledgement: Decodable { let ok: Bool }
 }
 
-private extension Data {
-    var supportBase64URL: String { base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
-}
 private final class SupportRedirectPolicy: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }

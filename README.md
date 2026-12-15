@@ -130,6 +130,8 @@ pnpm-lock.yaml          # 所有工作区共用锁文件
 
 ## 📖 文档
 
+iOS 与 macOS 的「关于」页复用 [YunleSupportUI 推荐作品组件](https://github.com/YunLeFun/ylf/blob/main/docs/guide/apple-recommendations.md)，传入 `currentProductID: "yunlefun"` 排除自身。推荐名单、顺序和图标由 [ylf 统一目录](https://github.com/YunLeFun/ylf/blob/main/packages/apple-support/Sources/YunleSupportUI/Resources/recommendations.json) 管理。
+
 完整文档（产品设计、UI 规范、数据库、开发笔记、上架路线图）见：
 
 - **本地预览**：`pnpm docs:dev`

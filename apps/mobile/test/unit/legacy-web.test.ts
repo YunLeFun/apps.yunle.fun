@@ -1,6 +1,6 @@
 import { createApp, createRouter, toWebHandler } from 'h3'
 import { describe, expect, it } from 'vitest'
-import legacyWeb from '../../server/middleware/legacy-web'
+import legacyWeb from '../../server/middleware/00-legacy-web'
 import callback from '../../server/routes/auth/callback.get'
 import workshop from '../../server/routes/w/[id].get'
 
@@ -10,6 +10,13 @@ const serve = toWebHandler(createApp().use(legacyWeb).use(createRouter()
 const get = (path: string) => serve(new Request(`https://apps.yunle.fun${path}`))
 
 describe('retired browser routes', () => {
+  it.each(['GET', 'POST', 'OPTIONS'])('rejects retired ticket requests before the HTML fallback for %s', async (method) => {
+    const response = await serve(new Request('https://apps.yunle.fun/api/auth/sso/resolve?state=secret', { method }))
+    expect(response.status).toBe(404)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toEqual({ error: 'not_found' })
+  })
+
   it('returns only the native callback parameters to the app', async () => {
     const response = await get('/auth/callback?code=a%26b&state=app-123&extra=secret')
     expect(response.headers.get('location')).toBe('yunlefun://auth/callback?code=a%26b&state=app-123')

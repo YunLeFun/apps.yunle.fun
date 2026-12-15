@@ -18,6 +18,9 @@ test('legacy routes redirect without swallowing local services', async ({ reques
     expect(response.status()).toBe(302)
     expect(response.headers().location).toBe(`https://www.yunle.fun${destination}`)
   }
+  const retired = await request.post('/api/auth/sso/resolve', { data: {} })
+  expect(retired.status()).toBe(404)
+  expect(await retired.json()).toEqual({ error: 'not_found' })
   const options = await request.get('/api/login-options')
   expect(await options.json()).toEqual({ weChatLoginVisible: expect.any(Boolean) })
   const workshop = await request.get('/w/abc234')

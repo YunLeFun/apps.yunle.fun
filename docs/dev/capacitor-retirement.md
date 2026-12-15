@@ -71,7 +71,7 @@ Web 类型检查、生产构建、Android 同步与 Debug 整包构建、iOS / m
 
 本次源码移除 Ionic、Konsta、旧路由和组件，保留 Nuxt 与 Nitro。以下行为在部署后生效。
 
-- 旧 Tab、账号、发布与编辑入口由 `server/middleware/legacy-web.ts` 跳转至官网。旧浏览器的本地云居数据不会跨域迁移，也不会被清除。
+- 旧 Tab、账号、发布与编辑入口由 `server/middleware/00-legacy-web.ts` 跳转至官网。旧浏览器的本地云居数据不会跨域迁移，也不会被清除。
 - `/auth/callback` 仅把原生流程的 code 和 state 交回 App。旧浏览器登录需要在官网重新发起。
 - `/w/:id` 提供打开和下载 App 的入口，查看、加入工坊在客户端完成。`/cards/**`、`/boards/**` 继续提供原生分享链接。
 - 下载页、微信确认和回跳页、原生关联文件及 `/api/**` 仍由旧域名提供。原生客户端完成服务迁移前保留部署。

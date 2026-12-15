@@ -1,4 +1,4 @@
-import { defineEventHandler, getRequestURL, sendRedirect, setResponseHeader } from 'h3'
+import { defineEventHandler, getRequestURL, sendRedirect, setResponseHeader, setResponseStatus } from 'h3'
 import { buildWwwAppRedirectUrl } from '../utils/www-redirect'
 
 const destinations = new Map([
@@ -28,10 +28,16 @@ const destinations = new Map([
 ])
 
 export default defineEventHandler((event) => {
+  const path = getRequestURL(event).pathname.replace(/\/$/, '')
+  // Do not let the SPA fallback turn retired authentication calls into HTML successes.
+  if (/^\/(?:api\/)?auth\/sso(?:\/|$)/i.test(path)) {
+    setResponseStatus(event, 404)
+    setResponseHeader(event, 'Cache-Control', 'no-store')
+    return { error: 'not_found' }
+  }
   if (event.method !== 'GET' && event.method !== 'HEAD')
     return
 
-  const path = getRequestURL(event).pathname.replace(/\/$/, '')
   if (path === '/feedback' || path === '/help')
     return sendRedirect(event, 'https://support.yunle.fun/', 302)
 

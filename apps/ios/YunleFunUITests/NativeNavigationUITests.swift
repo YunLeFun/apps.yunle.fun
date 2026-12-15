@@ -23,7 +23,7 @@ final class NativeNavigationUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["我"].waitForExistence(timeout: 10))
         app.tabBars.buttons["我"].tap()
-        XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
         let login = app.buttons["me.login"]
         XCTAssertTrue(login.waitForExistence(timeout: 5))
         XCTAssertTrue(login.label.hasPrefix("登录云乐坊"))
@@ -38,7 +38,7 @@ final class NativeNavigationUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         app.buttons["取消"].tap()
-        XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
     }
 
     func testGuestCanUseHomeOptionsAtLargestTextSize() {
@@ -121,7 +121,7 @@ final class NativeNavigationUITests: XCTestCase {
         let me = app.tabBars.buttons["我"]
         XCTAssertTrue(me.waitForExistence(timeout: 10))
         me.tap()
-        XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
         let login = app.buttons["me.login"]
         XCTAssertTrue(login.waitForExistence(timeout: 5))
         XCTAssertTrue(login.label.contains("继续你的云乐生活"))
@@ -139,7 +139,7 @@ final class NativeNavigationUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         app.buttons["登录云乐坊"].tap()
-        XCTAssertTrue(app.textFields["手机号"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["login.submit"].waitForExistence(timeout: 5))
         app.buttons["取消"].tap()
         XCTAssertTrue(app.navigationBars["云居同步"].waitForExistence(timeout: 5))
         app.navigationBars.buttons["设置"].tap()

@@ -171,7 +171,7 @@ final class FeedbackLoginBenchmarks: XCTestCase {
         let me = app.tabBars.buttons["我"]
         try require(me.waitForExistence(timeout: 10), "Requires the native iPhone tab bar")
         me.tap()
-        try require(app.navigationBars["我"].waitForExistence(timeout: 5), "The Me destination must appear")
+        try require(app.collectionViews["me.root"].waitForExistence(timeout: 5), "The Me destination must appear")
         try require(app.buttons["me.login"].waitForExistence(timeout: 10), "Never run against an existing signed-in account")
         try disappeared(app.progressIndicators["正在检查登录状态"], timeout: 15, message: "Initial restore has not completed")
         return app
@@ -240,7 +240,7 @@ final class FeedbackLoginBenchmarks: XCTestCase {
             try require(back.exists && back.isHittable, "The resumed feedback must have Me as its Back destination")
             back.tap()
         }
-        try require(app.navigationBars["我"].waitForExistence(timeout: 10), "Back must reveal the actual Me root")
+        try require(app.collectionViews["me.root"].waitForExistence(timeout: 10), "Back must reveal the actual Me root")
     }
 
     private func activeIdentity(in app: XCUIApplication) -> XCUIElement {
@@ -298,7 +298,7 @@ final class FeedbackLoginBenchmarks: XCTestCase {
         let confirm = app.buttons["退出并移除"]
         try require(confirm.waitForExistence(timeout: 5) && confirm.isHittable, "Native removal requires its explicit confirmation")
         confirm.tap()
-        try require(app.navigationBars["我"].waitForExistence(timeout: 10)
+        try require(app.collectionViews["me.root"].waitForExistence(timeout: 10)
                     && app.buttons["me.login"].waitForExistence(timeout: 5), "Local identity reset must return to guest Me")
         // Me.id resets before AccountStore.remove finishes its remote request.
         // Observe the existing 30s auth resource timeout plus delivery margin;

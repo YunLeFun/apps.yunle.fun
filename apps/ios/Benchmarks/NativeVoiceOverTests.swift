@@ -222,12 +222,14 @@ final class NativeVoiceOverTests: XCTestCase {
         }
         app.launch()
         try selectTab("我", in: app)
-        XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
         guard app.buttons["me.login"].waitForExistence(timeout: 5) else {
             throw XCTSkip("Use a guest Benchmark app; do not sign out an existing account")
         }
-        if tab != "我" { try selectTab(tab, in: app) }
-        XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 5))
+        if tab != "我" {
+            try selectTab(tab, in: app)
+            XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 5))
+        }
         if tab == "工坊" {
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "全部应用 · ")).firstMatch.waitForExistence(timeout: 15))
         } else if tab == "寻乐" {
@@ -285,7 +287,7 @@ final class NativeVoiceOverTests: XCTestCase {
 
             try seek("我", service: voiceOver, speech: speech, forward: false, labelBoundary: true)
             app.navigationBars["帮助"].buttons.element(boundBy: 0).doubleTap()
-            XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
             expectFocus("使用帮助", service: voiceOver, speech: speech)
         }
     }
@@ -329,7 +331,7 @@ final class NativeVoiceOverTests: XCTestCase {
 
             try seek("我", service: voiceOver, speech: speech, forward: false, labelBoundary: true)
             app.navigationBars["反馈与建议"].buttons.element(boundBy: 0).doubleTap()
-            XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
             expectFocus("反馈与建议", service: voiceOver, speech: speech)
         }
     }
@@ -339,17 +341,15 @@ final class NativeVoiceOverTests: XCTestCase {
         let app = try guestApp(tab: "我", large: large)
         try withVoiceOver(app: app, name: "me-\(large ? "largest" : "standard")") { voiceOver, speech in
             try seek("登录云乐坊", service: voiceOver, speech: speech)
-            for label in ["云居中的应用", "设置"] {
-                try next(label, service: voiceOver, speech: speech)
-            }
+            try next("设置", service: voiceOver, speech: speech)
             app.buttons["设置"].doubleTap()
             XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
             try seek("显示模式", service: voiceOver, speech: speech)
             try seek("我", service: voiceOver, speech: speech, forward: false, labelBoundary: true)
             app.navigationBars["设置"].buttons.element(boundBy: 0).doubleTap()
-            XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
             expectFocus("设置", service: voiceOver, speech: speech)
-            for label in ["关于云乐坊", "支持", "使用帮助", "反馈与建议"] {
+            for label in ["支持", "使用帮助", "反馈与建议", "关于云乐坊"] {
                 try next(label, service: voiceOver, speech: speech)
             }
         }
@@ -371,7 +371,7 @@ final class NativeVoiceOverTests: XCTestCase {
             screenshot.lifetime = .keepAlways; add(screenshot)
             try seek("取消", service: voiceOver, speech: speech, forward: false)
             app.buttons["取消"].doubleTap()
-            XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
             expectFocus("登录云乐坊", service: voiceOver, speech: speech)
         }
     }

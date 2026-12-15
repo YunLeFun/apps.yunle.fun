@@ -2,49 +2,48 @@ import SwiftUI
 import YunleSupportUI
 
 struct MeView: View {
-    @EnvironmentObject private var library: HomeLibrary
     @EnvironmentObject private var accounts: AccountStore
     @EnvironmentObject private var diagnostics: DiagnosticLogStore
     @EnvironmentObject private var runtime: NativeWebRuntime
     let navigateTab: (AppTab) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showLogin = false
+    @State private var selectedShortcut: Shortcut?
     @State private var returningEntry: Entry?
     @AccessibilityFocusState(for: .voiceOver) private var focusedEntry: Entry?
 
-    private enum Entry: Hashable { case profile, login, messages, wallet, membership, applications, workshops, accounts, settings, about, reports, help, feedback }
+    private enum Shortcut: Hashable { case messages, wallet, applications, workshops }
+
+    private enum Entry: Hashable {
+        case profile, login, membership, accounts, settings, about, reports, help, feedback
+        case shortcut(Shortcut)
+    }
 
     var body: some View {
+        if #available(iOS 17, *) {
+            content.listSectionSpacing(16)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         let user = accounts.user
-        List {
+        return List {
             Section {
                 if let user {
-                    NavigationLink { AccountProfileView().onAppear { returningEntry = .profile; focusedEntry = nil } } label: { AccountIdentityLabel(user: user) }
-                        .accessibilityFocused($focusedEntry, equals: .profile)
-                } else {
-                    Button { showLogin = true } label: {
-                        Group {
-                            if dynamicTypeSize.isAccessibilitySize {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    loginIcon
-                                    loginText
-                                }
-                            } else {
-                                // Label centers a large icon in its narrow icon column, pushing it past the row margin.
-                                HStack(spacing: 12) {
-                                    loginIcon
-                                    loginText
-                                }
-                            }
-                        }
-                        .padding(.vertical, 8)
-                        .contentShape(Rectangle())
+                    NavigationLink {
+                        AccountProfileView().onAppear { returningEntry = .profile; focusedEntry = nil }
+                    } label: {
+                        AccountIdentityLabel(user: user, avatarSize: 64)
                     }
-                    .buttonStyle(PressableButtonStyle(pressedScale: 0.98))
-                    .accessibilityIdentifier("me.login")
-                    .accessibilityFocused($focusedEntry, equals: .login)
+                    .accessibilityFocused($focusedEntry, equals: .profile)
+                    .listRowSeparator(.hidden, edges: .bottom)
+                    membershipRow
+                } else {
+                    loginButton
                 }
-                LabeledContent("云居中的应用", value: "\(library.snapshot.configuration.installedApps.count)")
             }
             if accounts.isRestoring && accounts.user == nil { ProgressView("正在检查登录状态") }
             if let notice = accounts.notice {
@@ -53,43 +52,51 @@ struct MeView: View {
                     Button("重试") { Task { await accounts.restore() } }
                 }
             }
-            Section {
-                if user != nil {
-                    navigationRow("消息", systemImage: "tray.fill", color: .blue, entry: .messages) {
-                        RoomInviteInbox(accounts: accounts, service: runtime.roomInviteService)
-                            .id(accounts.identityGeneration)
+            if user != nil {
+                Section {
+                    if dynamicTypeSize < .xxLarge {
+                        HStack(alignment: .top, spacing: 0) { shortcuts }
+                            .listRowInsets(EdgeInsets(top: 16, leading: 8, bottom: 16, trailing: 8))
+                    } else {
+                        shortcuts
                     }
-                    .accessibilityIdentifier("me.messages")
-                    navigationRow("钱包", systemImage: "wallet.pass.fill", color: .green, entry: .wallet) { WalletView() }
-                    navigationRow("云乐坊会员", systemImage: "crown.fill", color: .orange, entry: .membership) { MembershipView() }
-                    navigationRow("我的应用", systemImage: "square.and.pencil", color: .blue, entry: .applications) { MyApplicationsView() }
-                    navigationRow("个人工坊", systemImage: "person.2.crop.square.stack.fill", color: .purple, entry: .workshops) { MyWorkshopsView() }
                 }
-                // A user who removed their active account can still switch to another saved account.
-                if !accounts.overview.users.isEmpty {
-                    navigationRow("账号管理", systemImage: "person.2.fill", color: .teal, entry: .accounts) { AccountManagementView() }
-                }
-                navigationRow("设置", systemImage: "gearshape.fill", color: .gray, entry: .settings) { SettingsView() }
-                navigationRow("关于云乐坊", systemImage: "info", color: .indigo, entry: .about) { AboutView() }
             }
             Section {
-                Text("支持").font(.headline).foregroundStyle(Color.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                if user != nil {
-                    navigationRow("我的举报", systemImage: "flag.fill", color: .red, entry: .reports) { MyReportsView() }
+                // A user who removed their active account can still switch to another saved account.
+                if !accounts.overview.users.isEmpty {
+                    navigationRow("账号管理", systemImage: "person.2", entry: .accounts) { AccountManagementView() }
                 }
-                navigationRow("使用帮助", systemImage: "questionmark", color: .blue, entry: .help) {
+                navigationRow("设置", systemImage: "gearshape", entry: .settings) { SettingsView() }
+            }
+            Section("支持") {
+                navigationRow("使用帮助", systemImage: "questionmark.circle", entry: .help) {
                     HelpView(logs: diagnostics, accounts: accounts, navigateTab: navigateTab)
                 }
                 .accessibilityIdentifier("me.help")
-                navigationRow("反馈与建议", systemImage: "bubble.left.and.bubble.right", color: .green, entry: .feedback) {
+                navigationRow("反馈与建议", systemImage: "bubble.left.and.bubble.right", entry: .feedback) {
                     FeedbackView(logs: diagnostics, accounts: accounts)
                 }
                 .accessibilityIdentifier("me.feedback")
+                if user != nil {
+                    navigationRow("我的举报", systemImage: "flag", entry: .reports) { MyReportsView() }
+                }
+                navigationRow("关于云乐坊", systemImage: "info.circle", entry: .about) { AboutView() }
             }
         }
+        .accessibilityIdentifier("me.root")
+        // Keep the back button label on pushed screens without reserving a title bar here.
         .navigationTitle("我")
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationDestination(isPresented: Binding(
+            get: { selectedShortcut != nil },
+            set: { if !$0 { selectedShortcut = nil } }
+        )) {
+            if let selectedShortcut {
+                shortcutDestination(selectedShortcut)
+                    .onAppear { returningEntry = .shortcut(selectedShortcut); focusedEntry = nil }
+            }
+        }
         .onAppear {
             if let returningEntry { focusedEntry = returningEntry; self.returningEntry = nil }
         }
@@ -98,10 +105,82 @@ struct MeView: View {
         }
     }
 
-    private func navigationRow<Destination: View>(_ title: String, systemImage: String, color: Color, entry: Entry,
+    private var membershipRow: some View {
+        NavigationLink {
+            MembershipView().onAppear { returningEntry = .membership; focusedEntry = nil }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "crown.fill")
+                    .foregroundStyle(Color.orange)
+                    .accessibilityHidden(true)
+                Text("云乐坊会员").font(.subheadline.weight(.medium))
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Spacer()
+                    Text("查看权益").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .foregroundStyle(Color.primary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .listRowBackground(Color.orange.opacity(colorScheme == .dark ? 0.15 : 0.09)
+            .background(Color(uiColor: .secondarySystemGroupedBackground)))
+        .accessibilityFocused($focusedEntry, equals: .membership)
+    }
+
+    @ViewBuilder private func shortcutDestination(_ shortcut: Shortcut) -> some View {
+        switch shortcut {
+        case .messages:
+            RoomInviteInbox(accounts: accounts, service: runtime.roomInviteService)
+                .id(accounts.identityGeneration)
+        case .wallet: WalletView()
+        case .applications: MyApplicationsView()
+        case .workshops: MyWorkshopsView()
+        }
+    }
+
+    @ViewBuilder private var shortcuts: some View {
+        shortcut(.messages, "消息", systemImage: "tray.fill", color: .blue)
+            .accessibilityIdentifier("me.messages")
+        shortcut(.wallet, "钱包", systemImage: "wallet.pass.fill", color: .teal)
+        shortcut(.applications, "我的应用", systemImage: "square.and.pencil", color: .indigo)
+        shortcut(.workshops, "个人工坊", systemImage: "hammer.fill", color: .blue)
+    }
+
+    @ViewBuilder private func shortcut(_ item: Shortcut, _ title: String, systemImage: String, color: Color) -> some View {
+        if dynamicTypeSize >= .xxLarge {
+            NavigationLink {
+                shortcutDestination(item).onAppear { returningEntry = .shortcut(item); focusedEntry = nil }
+            } label: {
+                navigationLabel(title, systemImage: systemImage, color: color)
+            }
+            .accessibilityFocused($focusedEntry, equals: .shortcut(item))
+        } else {
+            // Multiple NavigationLinks in one List row can activate the last destination.
+            Button { selectedShortcut = item } label: {
+                VStack(spacing: 7) {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 23, weight: .medium))
+                        .symbolRenderingMode(.monochrome)
+                        .foregroundStyle(color)
+                        .frame(width: 48, height: 48)
+                        .background(color.opacity(colorScheme == .dark ? 0.2 : 0.1),
+                                    in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .accessibilityHidden(true)
+                    Text(title).font(.footnote).foregroundStyle(Color.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .accessibilityFocused($focusedEntry, equals: .shortcut(item))
+        }
+    }
+
+    private func navigationRow<Destination: View>(_ title: String, systemImage: String, entry: Entry,
                                                   @ViewBuilder destination: @escaping () -> Destination) -> some View {
         NavigationLink { destination().onAppear { returningEntry = entry; focusedEntry = nil } } label: {
-            navigationLabel(title, systemImage: systemImage, color: color)
+            navigationLabel(title, systemImage: systemImage, color: .secondary)
         }
         .accessibilityFocused($focusedEntry, equals: entry)
     }
@@ -113,28 +192,43 @@ struct MeView: View {
             Label {
                 Text(title).font(.body).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
             } icon: {
-                SettingsIcon(systemImage: systemImage, color: color)
+                Image(systemName: systemImage)
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(color)
             }
         }
     }
 
-    private var loginIcon: some View {
-        Image(systemName: "person.fill")
-            .font(.title2)
-            .foregroundStyle(.secondary)
-            .frame(width: 48, height: 48)
-            .background(Color(uiColor: .tertiarySystemFill), in: Circle())
-            .accessibilityHidden(true)
-    }
-
-    private var loginText: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("登录云乐坊").font(.headline).foregroundStyle(Color.primary)
-            Text("继续你的云乐生活").font(.subheadline).foregroundStyle(.secondary)
+    private var loginButton: some View {
+        let layout = dynamicTypeSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return Button { showLogin = true } label: {
+            layout {
+                Image(systemName: "person.fill")
+                    .font(.title)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 64, height: 64)
+                    .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("云乐坊").font(.title3.weight(.semibold)).foregroundStyle(Color.primary)
+                    Text("继续你的云乐生活").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Text("登录").font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 18).padding(.vertical, 8)
+                    .foregroundStyle(.white).background(Color.accentColor, in: Capsule())
+                    .fixedSize()
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+        .buttonStyle(PressableButtonStyle(pressedScale: 0.98))
+        .accessibilityLabel("登录云乐坊，继续你的云乐生活")
+        .accessibilityIdentifier("me.login")
+        .accessibilityFocused($focusedEntry, equals: .login)
     }
 }
 

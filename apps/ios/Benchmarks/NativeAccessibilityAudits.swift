@@ -50,7 +50,8 @@ final class NativeAccessibilityAudits: XCTestCase {
         }
         XCTAssertTrue(app.buttons["me.login"].label.hasPrefix("登录云乐坊"))
         if tab != "我" { app.tabBars.buttons[tab].tap() }
-        XCTAssertTrue(app.navigationBars[tab].waitForExistence(timeout: 5))
+        let root = tab == "我" ? app.collectionViews["me.root"] : app.navigationBars[tab]
+        XCTAssertTrue(root.waitForExistence(timeout: 5))
         if tab == "寻乐" {
             XCTAssertTrue(app.staticTexts["发现一点小乐趣"].waitForExistence(timeout: 15), "Audit the loaded public catalog")
         } else if tab == "工坊" {

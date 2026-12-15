@@ -44,7 +44,7 @@ final class DeveloperProfileBenchmarks: XCTestCase {
         let me = app.tabBars.buttons["我"]
         try require(me.waitForExistence(timeout: 10) && me.isHittable, "Requires the real native iPhone tab bar")
         me.tap()
-        try require(app.navigationBars["我"].waitForExistence(timeout: 5), "The Me page must appear before checking the guest")
+        try require(app.collectionViews["me.root"].waitForExistence(timeout: 5), "The Me page must appear before checking the guest")
         try require(app.buttons["me.login"].waitForExistence(timeout: 10), "Never use an existing signed-in account")
         try waitUntil(timeout: 15, message: "Initial account restoration must finish while remaining a guest") {
             !app.progressIndicators["正在检查登录状态"].exists && app.buttons["me.login"].exists

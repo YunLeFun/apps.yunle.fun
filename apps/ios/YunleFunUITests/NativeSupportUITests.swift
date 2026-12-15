@@ -73,7 +73,7 @@ final class NativeSupportUITests: XCTestCase {
         app.tabBars.buttons["我"].tap()
         XCTAssertTrue(app.navigationBars["帮助"].waitForExistence(timeout: 5))
         app.navigationBars["帮助"].buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
     }
 
     func testGuestFeedbackCanDismissKeyboardAndCancelLoginWithoutLosingDraft() {
@@ -149,7 +149,7 @@ final class NativeSupportUITests: XCTestCase {
     private func openMe(_ app: XCUIApplication) {
         XCTAssertTrue(app.tabBars.buttons["我"].waitForExistence(timeout: 10))
         app.tabBars.buttons["我"].tap()
-        XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
     }
     private func openFeedback(_ app: XCUIApplication) {
         openMe(app)

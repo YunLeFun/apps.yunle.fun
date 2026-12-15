@@ -46,7 +46,7 @@ final class FeedbackScreenshotUITests: XCTestCase {
     private func openMe(_ app: XCUIApplication) {
         XCTAssertTrue(app.tabBars.buttons["我"].waitForExistence(timeout: 10))
         app.tabBars.buttons["我"].tap()
-        XCTAssertTrue(app.navigationBars["我"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
     }
     private func openFeedback(_ app: XCUIApplication) {
         openMe(app)

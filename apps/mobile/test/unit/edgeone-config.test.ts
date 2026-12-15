@@ -26,17 +26,6 @@ describe('edgeOne monorepo build entry', () => {
   })
 })
 
-describe('edgeOne workshop API headers', () => {
-  for (const source of ['/api/workshops', '/api/workshops/*']) {
-    it(`prevents edge caching for ${source}`, () => {
-      const rule = config.headers.find(item => item.source === source)
-      expect(rule).toBeDefined()
-      const headers = Object.fromEntries(
-        rule!.headers.map(header => [header.key.toLowerCase(), header.value]),
-      )
-      expect(headers['cache-control']).toContain('private')
-      expect(headers['cache-control']).toContain('no-store')
-      expect(headers.pragma).toBe('no-cache')
-    })
-  }
+it('does not advertise any business API on the landing host', () => {
+  expect(config.headers.some(rule => rule.source.startsWith('/api/'))).toBe(false)
 })

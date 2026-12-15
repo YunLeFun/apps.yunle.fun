@@ -1,13 +1,9 @@
 import { createRequire } from 'node:module'
-import process from 'node:process'
 import { defineNuxtConfig } from 'nuxt/config'
 
 const appDescription = '让世界有趣多彩'
 
 const configRequire = createRequire(import.meta.url)
-const firstPartySubmitterUids = process.env.NUXT_APP_FIRST_PARTY_SUBMITTER_UIDS
-  || '1978032370372050944'
-
 export default defineNuxtConfig({
   ssr: false,
   srcDir: 'app',
@@ -27,10 +23,7 @@ export default defineNuxtConfig({
     port: 8001,
   },
 
-  modules: ['@nuxt/eslint', 'nuxt-auth-utils'],
-
-  // Only server-side API handlers still use sessions.
-  auth: { loadStrategy: 'none' },
+  modules: ['@nuxt/eslint'],
 
   future: {
     compatibilityVersion: 4,
@@ -90,37 +83,5 @@ export default defineNuxtConfig({
     config: {
       standalone: false,
     },
-  },
-
-  runtimeConfig: {
-    tencentApiSecretId: '',
-    tencentApiSecretKey: '',
-    authUserinfoUrl: process.env.NUXT_AUTH_USERINFO_URL || process.env.AUTH_USERINFO_URL || 'https://auth.yunle.fun/api/auth/oauth2/userinfo',
-    weChatLoginVisible: process.env.NUXT_WECHAT_LOGIN_VISIBLE === 'true',
-    // 第一阶段仅向内部第一方维护者开放；动态集合 app_submitters 优先，此处为迁移/故障兜底。
-    appFirstPartySubmitterUids: firstPartySubmitterUids,
-    // 诊断日志管理 API 独立白名单；默认沿用第一方维护者，可用逗号分隔多个 UID。
-    diagnosticAdminUids: process.env.NUXT_DIAGNOSTIC_ADMIN_UIDS || firstPartySubmitterUids,
-    // Private Apps-to-account-api acquisition credential; never expose it in public runtime config.
-    appsAcquisitionInternalToken: process.env.NUXT_APPS_ACQUISITION_INTERNAL_TOKEN || process.env.APPS_ACQUISITION_INTERNAL_TOKEN || '',
-    accountApiOrigin: process.env.NUXT_ACCOUNT_API_ORIGIN || '',
-    accountApiInternalToken: process.env.NUXT_ACCOUNT_API_INTERNAL_TOKEN || process.env.ACCOUNT_API_INTERNAL_TOKEN || '',
-    // 第三方模型与接口预留，但产品入口默认关闭并展示「敬请期待」。
-    appThirdPartySubmissionsEnabled: process.env.NUXT_APP_THIRD_PARTY_SUBMISSIONS_ENABLED === 'true',
-    // 原生 AI 助手入口灰度：off | members | signedIn | everyone，按账号稳定分桶放量；/api/features 公开下发。
-    assistantAudience: process.env.NUXT_ASSISTANT_AUDIENCE || 'members',
-    assistantRolloutPercent: process.env.NUXT_ASSISTANT_ROLLOUT_PERCENT || '100',
-    tmsRegion: 'ap-guangzhou',
-    tmsBizType: '',
-    webBuildEnabled: false,
-    webBuildCollaborationEnabled: false,
-    webBuildCollaborationTestEnabled: true,
-    webBuildWriteToken: '',
-    webBuildInvitationSource: process.env.NUXT_WEB_BUILD_INVITATION_SOURCE || 'postgres',
-    webBuildInvitationOrigin: process.env.NUXT_WEB_BUILD_INVITATION_ORIGIN || 'https://api.yunle.fun',
-    webBuildInvitationToken: '',
-    webBuildRuntimeOrigin: '',
-    webBuildRuntimeSigningSecret: '',
-    webBuildPilotUid: '',
   },
 })

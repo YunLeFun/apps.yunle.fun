@@ -17,6 +17,12 @@ describe('retired browser routes', () => {
     expect(await response.json()).toEqual({ error: 'not_found' })
   })
 
+  it.each(['/api', '/api/features', '/api/apps/public', '/api/home-screen', '/api/wx/auth/login/ticket', '/api/login', '/api/_auth/session'])('does not handle %s on the landing host', async (path) => {
+    const response = await get(path)
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: 'not_found' })
+  })
+
   it('returns only the native callback parameters to the app', async () => {
     const response = await get('/auth/callback?code=a%26b&state=app-123&extra=secret')
     expect(response.headers.get('location')).toBe('yunlefun://auth/callback?code=a%26b&state=app-123')

@@ -1,6 +1,5 @@
 minimumReleaseAgeExclude:
   - ip-address@10.7.6
-  - tencentcloud-sdk-nodejs-tms@4.1.339
 shamefullyHoist: true
 shellEmulator: true
 

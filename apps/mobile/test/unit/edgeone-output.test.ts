@@ -46,12 +46,12 @@ describe('edgeOne full-stack deployment output', () => {
     await expect(verifyEdgeOneOutput(output, { adapted: true })).rejects.toThrow('full-stack output is incomplete')
   })
 
-  it('accepts the final official handler and page/API route fallback after index cleanup', async () => {
+  it('accepts the final official handler and page and callback routes after index cleanup', async () => {
     const { output } = await fixture({ adapted: true })
     await expect(verifyEdgeOneOutput(output, { adapted: true })).resolves.toBeUndefined()
   })
 
-  it('rejects a static build instead of silently dropping APIs', async () => {
+  it('rejects a static build instead of silently dropping callbacks', async () => {
     const { output } = await fixture()
     await writeFile(join(output, 'nitro.json'), JSON.stringify({ preset: 'static', framework: { name: 'nuxt' } }))
     await expect(verifyEdgeOneOutput(output)).rejects.toThrow('publishing only .output/public')

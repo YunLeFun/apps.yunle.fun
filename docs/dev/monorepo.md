@@ -1,25 +1,24 @@
 # 客户端工作区与部署
 
-更新日期：2026-12-15。仓库根目录管理 pnpm workspace、统一命令、锁文件和依赖安全策略。Nuxt 工程位于 `apps/mobile/`，提供下载页、兼容路由和 API；Android 使用独立的 `apps/android/`；桌面端在 `apps/desktop/` 接入独立 Nuxt 界面和 Electron Host。迁移在 [产品 PR #41](https://github.com/YunLeFun/apps.yunle.fun/pull/41) 中 review。
+更新日期：2026-12-15。仓库根目录管理 pnpm workspace、统一命令、锁文件和依赖安全策略。Nuxt 工程位于 `apps/mobile/`，提供下载页、分享入口和官网跳转；Android 使用独立的 `apps/android/`；桌面端在 `apps/desktop/` 接入独立 Nuxt 界面和 Electron Host。迁移在 [产品 PR #41](https://github.com/YunLeFun/apps.yunle.fun/pull/41) 中 review。
 
 ## 目录与命令
 
-| 内容                | 路径                                        | 说明                                                    |
-| ------------------- | ------------------------------------------- | ------------------------------------------------------- |
-| Web／移动源码和 API | `apps/mobile/app/`、`apps/mobile/server/`   | 微信确认页、下载页、分享链接、回调与 API                |
-| 移动配置与环境文件  | `apps/mobile/nuxt.config.ts`、`.env`        | 私有环境值只保存在本机或 CI Secret                      |
-| 原生工程            | `apps/android/`                             | 独立 Gradle 构建                                        |
-| 移动脚本与测试      | `apps/mobile/scripts/`、`apps/mobile/test/` | 脚本自行定位移动应用根目录                              |
-| 桌面入口            | `apps/desktop/`                             | 独立 renderer、Electron main／preload、Forge 配置和测试 |
-| 公共包              | `packages/`                                 | 按实际消费者提取协议和业务，移动原生插件不引入桌面      |
-| 文档                | `docs/`                                     | 保留现有 VitePress workspace                            |
-| 运营工具            | `scripts/`                                  | CloudBase 集合初始化、规则和索引保留在仓库根            |
+| 内容               | 路径                                        | 说明                                                    |
+| ------------------ | ------------------------------------------- | ------------------------------------------------------- |
+| 下载和分享服务     | `apps/mobile/app/`、`apps/mobile/server/`   | 微信确认页、下载页、分享链接、回调                      |
+| 移动配置与环境文件 | `apps/mobile/nuxt.config.ts`、`.env`        | 私有环境值只保存在本机或 CI Secret                      |
+| 原生工程           | `apps/android/`                             | 独立 Gradle 构建                                        |
+| 移动脚本与测试     | `apps/mobile/scripts/`、`apps/mobile/test/` | 脚本自行定位移动应用根目录                              |
+| 桌面入口           | `apps/desktop/`                             | 独立 renderer、Electron main／preload、Forge 配置和测试 |
+| 公共包             | `packages/`                                 | 按实际消费者提取协议和业务，移动原生插件不引入桌面      |
+| 文档               | `docs/`                                     | 保留现有 VitePress workspace                            |
+| 运营工具           | `scripts/`                                  | CloudBase 集合初始化、规则和索引保留在仓库根            |
 
 所有依赖在仓库根安装，使用 `.node-version` 指定的 Node.js 和根 `package.json` 指定的 pnpm：
 
 ```bash
 pnpm install --frozen-lockfile
-cp -n apps/mobile/.env.example apps/mobile/.env
 pnpm dev
 ```
 
@@ -51,7 +50,7 @@ pnpm make:desktop
 
 实际接入来源为 `vitesse-nuxt-electron` 的 `3821916`，包含开发重建队列和退出治理；产品进一步监听 `shared` 与 `packages/app-core`，保留各应用开发进程的退出清理。
 
-公共包 `packages/app-core` 复用应用记录类型、记录转换、域名与图标处理和内置目录快照，移动原路径通过 re-export 保持兼容。桌面主进程从固定匿名公开 API 获取目录，按公开、审核与发布状态及无需登录／会员／付费的条件决定能否打开应用；离线仅提供显式允许的免费快照应用。目录刷新时，相同 slug 与规范化后的完整 URL 保留正在运行的视图、历史及会话，并同步变化的文档 ID；应用下架、访问门槛或目标 URL 改变才关闭。完整账号、云居同步与宿主 SSO 后续接入。
+公共包 `packages/app-core` 复用应用记录类型、记录转换、域名与图标处理和内置目录快照。桌面主进程从固定匿名公开 API 获取目录，按公开、审核与发布状态及无需登录／会员／付费的条件决定能否打开应用；离线仅提供显式允许的免费快照应用。目录刷新时，相同 slug 与规范化后的完整 URL 保留正在运行的视图、历史及会话，并同步变化的文档 ID；应用下架、访问门槛或目标 URL 改变才关闭。完整账号、云居同步与宿主 SSO 后续接入。
 
 迁移前位于根目录的 `.env` 已随应用移入 `apps/mobile/.env`。根运营脚本使用该文件时应显式设置 `--env-file=apps/mobile/.env`，避免把私有环境复制到多个应用。
 
@@ -94,25 +93,25 @@ release=$(git rev-parse 'refs/tags/web-v1.2.3^{commit}') &&
 | 静态资源目录 | `.edgeone/assets`                            |
 | Node.js      | `24.18.0`，与根 `.node-version` 保持一致     |
 
-根目录由控制台管理；进入 `apps/mobile` 后，平台读取该目录的 `edgeone.json`，其构建、安装和输出目录设置优先于控制台同名配置。应用配置保留 AASA 与工坊 API 的响应头。根 `edgeone.json` 也转发到专用构建入口；如果误用仓库根目录导致自动适配器未启用，构建检查会失败，避免再次发布只有静态资源的版本。
+根目录由控制台管理；进入 `apps/mobile` 后，平台读取该目录的 `edgeone.json`，其构建、安装和输出目录设置优先于控制台同名配置。应用配置保留 AASA 与微信回跳的响应头。根 `edgeone.json` 也转发到专用构建入口；如果误用仓库根目录导致自动适配器未启用，构建检查会失败，避免再次发布只有静态资源的版本。
 
 当前 Nuxt 4.6.2 锁定 Nitro 2.13.5；EdgeOne 部署继续采用平台官方适配器生成 `.edgeone`，不在产品工作区新增适配器 beta 依赖。客户端保持 `ssr: false`；生产仍保留运行 Nitro API 的 Node 服务。
 
-官方适配器先在 Nuxt 配置中注入临时模块，再运行 `build:edgeone`；该命令只执行 Nuxt 构建并检查本阶段的静态资源、Nitro 入口、chunk 和 CloudBase 运行依赖。命令返回后，适配器才生成 `handler.js`、版本 3 的 `config.json`，恢复 Nuxt 配置，并由平台补齐函数启动入口。完成适配后可从仓库根执行 `pnpm check:edgeone-output`，校验函数路由覆盖 `/login`、`/tabs/home` 和应用 API。直接运行普通 Nuxt 构建不会完成平台适配；无适配器预处理的 `build:edgeone` 会报错。
+官方适配器先在 Nuxt 配置中注入临时模块，再运行 `build:edgeone`；该命令只执行 Nuxt 构建并检查本阶段的静态资源、Nitro 入口、chunk 和运行依赖。命令返回后，适配器才生成 `handler.js`、版本 3 的 `config.json`，恢复 Nuxt 配置，并由平台补齐函数启动入口。完成适配后可从仓库根执行 `pnpm check:edgeone-output`，校验函数路由覆盖 `/login`、`/tabs/home` 和应用 API。直接运行普通 Nuxt 构建不会完成平台适配；无适配器预处理的 `build:edgeone` 会报错。
 
 完整部署产物位于 `apps/mobile/.edgeone`：`assets/` 包含浏览器资源，`cloud-functions/ssr-node/` 包含函数 handler、路由配置、Nitro chunk 和运行依赖。`outputDirectory` 只选择静态资源；发布必须同时收集函数目录，不能只上传 `.output/public` 或 `.edgeone/assets`。
 
 专用入口清理旧 `.edgeone`，使用空 dotenv 文件构建，并拒绝应用目录或函数产物中的 `.env`、`.env.production`、`.env.local` 和 `.env.production.local`。请在干净检出中部署，服务端变量通过 EdgeOne 环境设置提供；该限制不影响日常 Web 构建的 `.output` 流程。
 
-Nuxt 生产服务器不自动读取 `.env`；运行时覆盖需要匹配已声明的 `NUXT_*` 配置，例如 `NUXT_TENCENT_API_SECRET_ID`、`NUXT_TENCENT_API_SECRET_KEY` 和 `NUXT_WX_OPEN_APP_SECRET`。私密值不能放入 `runtimeConfig.public`。平台普通 Node 函数的 `context.env` 契约不能直接证明 Nuxt 函数中的 `process.env` 已传入，必须通过实际页面／只读 API 验证变量可用性，不输出变量值。
+下载和分享服务不需要业务凭据。会员、市场、内容审核、网页生成与托管密钥由主 API 或对应服务管理，禁止在旧域名恢复业务代理。
 
 每次发布均应核对以下项目，构建成功不能替代实际请求验收：
 
 1. 控制台使用表中设置，日志确认启用 Nuxt 官方适配器，应用目录中的文件配置生效。
-2. 完整 `.edgeone` 包含静态资源、函数 handler、版本 3 路由和 CloudBase 服务端依赖，产物没有私有环境文件。
+2. 完整 `.edgeone` 包含静态资源、函数 handler、版本 3 路由和服务端依赖，产物没有私有环境文件。
 3. `/` 显示下载页，`/tabs/home`、`/login` 分别跳转官网探索页和登录页；`/.well-known/apple-app-site-association` 保持 JSON 响应头。
-4. 只读 `/api/apps/public` 返回 JSON，匿名 `/api/apps/access`、`/api/workshops/mine` 和 `/api/workshops/joined` 返回预期鉴权 JSON；工坊 API 保持 `private, no-store`。`/api/workshops` 根路由仅定义 POST，不用该路径的 GET 响应判断服务端是否部署成功。
-5. 云端 Secret、CloudBase 环境和允许的 Origin 在运行时可用，响应及浏览器资源不暴露服务端配置。登录回调与原生关联域另行验证。
+4. `apps.yunle.fun/api/**` 返回 404 JSON。目录从 `https://api.yunle.fun/v1/apps/public` 获取，鉴权接口在未登录时应拒绝访问。
+5. 核对登录回调与原生关联域。旧链接不能把授权码或登录状态转发给官网。
 
 参考官方 [Nuxt 支持](https://pages.edgeone.ai/document/framework-nuxt)、[文件配置](https://pages.edgeone.ai/document/edgeone-json)、[构建设置](https://pages.edgeone.ai/document/build-guide)、[构建产物协议](https://pages.edgeone.ai/document/building-output-configuration) 与 [Nuxt 运行时配置](https://nuxt.com/docs/4.x/guide/going-further/runtime-config)。
 

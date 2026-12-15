@@ -57,14 +57,14 @@ export async function verifyEdgeOneOutput(outputDir, { adapted = false } = {}) {
         throw new Error('The EdgeOne function route configuration is incomplete.')
       const filesystem = routes.findIndex(route => route.handle === 'filesystem')
       const functionRoutes = routes.slice(filesystem + 1)
-      for (const route of ['/login', '/tabs/home', '/api/apps/public', '/api/apps/access']) {
+      for (const route of ['/login', '/tabs/home', '/w/ABC234', '/auth/callback', '/api/features']) {
         if (!functionRoutes.some(rule => typeof rule.src === 'string' && new RegExp(rule.src).test(route)))
           throw new Error(`No EdgeOne function route matches ${route}.`)
       }
     }
   }
   catch (cause) {
-    throw new Error('EdgeOne full-stack output is incomplete. Set the project root to apps/mobile and the framework to Nuxt; publishing only .output/public would lose page fallback and APIs.', { cause })
+    throw new Error('EdgeOne full-stack output is incomplete. Set the project root to apps/mobile and the framework to Nuxt; publishing only .output/public would lose native links and callbacks.', { cause })
   }
 }
 

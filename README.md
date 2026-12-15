@@ -6,7 +6,7 @@
 [![Desktop CI](https://github.com/YunLeFun/apps.yunle.fun/actions/workflows/desktop.yml/badge.svg)](https://github.com/YunLeFun/apps.yunle.fun/actions/workflows/desktop.yml)
 [![License](https://img.shields.io/github/license/YunLeFun/apps.yunle.fun)](./LICENSE)
 
-本仓库使用 pnpm workspace。下载页、兼容路由与 API 位于 `apps/mobile/`，继续提供 `apps.yunle.fun`；原生 Android 位于 `apps/android/`，原生 iOS 位于 `apps/ios/`，原生 macOS 位于 `apps/macos/`，Electron 桌面端位于 `apps/desktop/`。公共业务与宿主协议按实际复用需求放入 `packages/`，各端独立构建和发布。
+本仓库使用 pnpm workspace。下载页、分享入口和登录回跳 位于 `apps/mobile/`，继续提供 `apps.yunle.fun`；原生 Android 位于 `apps/android/`，原生 iOS 位于 `apps/ios/`，原生 macOS 位于 `apps/macos/`，Electron 桌面端位于 `apps/desktop/`。公共业务与宿主协议按实际复用需求放入 `packages/`，各端独立构建和发布。
 
 旧 Capacitor 主壳已退出源码和构建流程。Android 的原生目录、详情与云应用容器独立构建；Web 产品入口已迁至 `www.yunle.fun`。见 [退役与迁移方案](./docs/dev/capacitor-retirement.md)。
 
@@ -25,7 +25,7 @@
 | ---------- | ------------------------ | ------------------------------- |
 | Production | <https://apps.yunle.fun> | 合并到 `main` 后由 EdgeOne 发布 |
 
-EdgeOne 使用 Nuxt 框架和 `apps/mobile` 构建目录，通过 `apps/mobile/edgeone.json` 执行 `pnpm --dir ../.. install --frozen-lockfile` 和 `pnpm run build:edgeone`，Node.js 为 24.18.0。平台官方适配器生成完整 `.edgeone` 产物：`.edgeone/assets` 提供浏览器资源，`.edgeone/cloud-functions/ssr-node` 提供 Nitro API 和页面 fallback。每次发布都应按 [仓库迁移与部署](./docs/dev/monorepo.md) 核验实际页面、API 和部署版本。
+EdgeOne 使用 Nuxt 框架和 `apps/mobile` 构建目录，通过 `apps/mobile/edgeone.json` 执行 `pnpm --dir ../.. install --frozen-lockfile` 和 `pnpm run build:edgeone`，Node.js 为 24.18.0。平台官方适配器生成完整 `.edgeone` 产物：`.edgeone/assets` 提供浏览器资源，`.edgeone/cloud-functions/ssr-node` 提供 分享链接和页面跳转。每次发布都应按 [仓库迁移与部署](./docs/dev/monorepo.md) 核验实际页面、跳转和部署版本。
 
 专用 EdgeOne 构建入口要求干净检出，不允许应用目录或函数产物包含私有 `.env` 文件；服务器变量在平台配置。日常 Web 构建继续使用 `.output`。
 
@@ -34,7 +34,6 @@ EdgeOne 使用 Nuxt 框架和 `apps/mobile` 构建目录，通过 `apps/mobile/e
 ```bash
 node --version # 使用 .node-version 指定的 Node.js 24
 pnpm i        # 安装依赖
-cp -n apps/mobile/.env.example apps/mobile/.env # 按本机环境填写
 pnpm dev      # 启动开发服务器（http://localhost:8001）
 ```
 
@@ -48,8 +47,8 @@ pnpm dev      # 启动开发服务器（http://localhost:8001）
 | `pnpm build`                 | 构建 Web 生产版本，输出到 `apps/mobile/.output/` |
 | `pnpm build:edgeone`         | 平台官方 Nuxt 适配器预处理后构建并检查全栈产物   |
 | `pnpm check:edgeone-output`  | 检查完成适配后的 EdgeOne 函数、路由和运行依赖    |
-| `pnpm dev:mobile`            | 显式启动 下载页与 API 服务                       |
-| `pnpm build:mobile`          | 显式构建 下载页与 API 服务                       |
+| `pnpm dev:mobile`            | 显式启动 下载页与分享服务                        |
+| `pnpm build:mobile`          | 显式构建 下载页与分享服务                        |
 | `pnpm lint`                  | ESLint 检查（@antfu + formatters）               |
 | `pnpm typecheck`             | TypeScript 类型检查                              |
 | `pnpm test:unit`             | 运行单元测试（Vitest，单次）                     |
@@ -97,7 +96,7 @@ pnpm verify:desktop-launch    # 实际启动当前平台原生包
 | 移动端          | Kotlin / AndroidX 与 SwiftUI                          |
 | 原生 macOS      | SwiftUI + AppKit + WKWebView（复用 iOS Swift 业务层） |
 | Electron 桌面端 | Electron 44.7.0 + Electron Forge 8.0.1                |
-| 后端            | Nitro Server + 平台 API                               |
+| 后端            | [YunLeFun/api](https://github.com/YunLeFun/api)       |
 | 认证            | 云乐坊账号服务与微信登录                              |
 | 部署            | EdgeOne Pages（Git 集成）                             |
 
@@ -108,9 +107,9 @@ apps/
 ├── ios/                # 独立 SwiftUI 原生客户端（改造进行中）
 ├── macos/              # SwiftUI + WKWebView，共享 iOS 目录与认证源码
 ├── android/            # Kotlin / AndroidX 原生客户端
-├── mobile/             # 下载页、登录回调、分享入口与 Nitro API
+├── mobile/             # 下载页、登录回调、分享入口
 │   ├── app/            # 微信确认页、共享类型和工具
-│   ├── server/         # 云端 Nitro API
+│   ├── server/         # 分享链接、官网跳转和回调
 │   ├── scripts/        # 移动构建、版本同步与发布脚本
 │   ├── test/           # Vitest + Playwright
 │   └── package.json    # Web／移动端依赖和版本
@@ -123,7 +122,7 @@ pnpm-workspace.yaml     # 工作区与依赖安全策略
 pnpm-lock.yaml          # 所有工作区共用锁文件
 ```
 
-过渡 Web 环境文件在 `apps/mobile/.env`；Android 版本在 `apps/android/version.properties`。各应用的 `.nuxt`、`.output`、测试结果和原生构建产物均留在各自目录。
+业务接口统一访问 `https://api.yunle.fun/v1`。Android 版本在 `apps/android/version.properties`。各应用的 `.nuxt`、`.output`、测试结果和原生构建产物均留在各自目录。
 
 ## 📖 文档
 

@@ -29,8 +29,8 @@ const destinations = new Map([
 
 export default defineEventHandler((event) => {
   const path = getRequestURL(event).pathname.replace(/\/$/, '')
-  // Do not let the SPA fallback turn retired authentication calls into HTML successes.
-  if (/^\/(?:api\/)?auth\/sso(?:\/|$)/i.test(path)) {
+  // Do not let the SPA fallback turn retired API calls into HTML successes.
+  if (/^\/(?:api|auth\/sso)(?:\/|$)/i.test(path)) {
     setResponseStatus(event, 404)
     setResponseHeader(event, 'Cache-Control', 'no-store')
     return { error: 'not_found' }

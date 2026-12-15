@@ -19,7 +19,6 @@ cd apps.yunle.fun
 
 ```bash
 pnpm i
-cp -n apps/mobile/.env.example apps/mobile/.env
 ```
 
 ## 启动开发
@@ -32,7 +31,7 @@ pnpm dev
 
 默认运行在 `http://localhost:8001`，自动启用 `--host` 暴露局域网访问。
 
-从仓库根执行命令即可，`pnpm dev` 转发到 `apps/mobile`。该服务保留下载页、分享链接、登录回调和 API，产品页面由 `www.yunle.fun` 提供；桌面使用独立 `apps/desktop` 入口。
+从仓库根执行命令即可，`pnpm dev` 转发到 `apps/mobile`。该服务保留下载页、分享链接、登录回调，产品页面由 `www.yunle.fun` 提供；桌面使用独立 `apps/desktop` 入口。
 
 ### iOS 开发
 
@@ -61,7 +60,7 @@ pnpm start
 # 将验证通过的改动合并到 main，EdgeOne 会自动构建并发布
 ```
 
-Web 产物位于 `apps/mobile/.output/`。部署保留仓库根作为安装和构建入口，静态资源目录为 `apps/mobile/.output/public`，服务端继续使用 Nuxt 全栈适配。首次迁移部署需要核对控制台配置及 `/api` 路由，详见 [客户端工作区与部署](../dev/monorepo.md)。
+Web 产物位于 `apps/mobile/.output/`。生产使用 [EdgeOne Nuxt 适配器](../dev/monorepo.md)，原生业务 API 由 `YunLeFun/api` 提供。
 
 ## 代码质量
 
@@ -95,9 +94,9 @@ pnpm docs:build
 apps/
 ├── ios/                # SwiftUI
 ├── android/            # Kotlin
-├── mobile/             # Nuxt 兼容入口和 API
+├── mobile/             # 下载和分享入口
 │   ├── app/            # 微信确认页、共享类型与工具
-│   ├── server/         # 云端 Nitro API
+│   ├── server/         # 官网跳转和回调
 │   ├── scripts/        # 移动构建和发布
 │   └── test/           # Vitest 与 Playwright
 └── desktop/            # 独立 Nuxt + Electron + Forge

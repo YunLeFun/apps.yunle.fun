@@ -26,10 +26,7 @@
     "publish:ios:testflight": "node scripts/ios-testflight-publish.mjs"
   },
   "dependencies": {
-    "@yunlefun/app-core": "workspace:*",
-    "@yunlefun/types": "^0.2.1",
     "h3": "^1.15.11",
-    "tencentcloud-sdk-nodejs-tms": "^4.1.339",
     "vue": "3.5.44"
   },
   "devDependencies": {
@@ -39,7 +36,6 @@
     "@yunlefun/toolkit": "^0.1.2",
     "eslint": "^10.14.0",
     "nuxt": "^4.6.4",
-    "nuxt-auth-utils": "^0.5.34",
     "typescript": "^5.9.3",
     "vite": "8.3.5",
     "vitest": "^5.1.0",

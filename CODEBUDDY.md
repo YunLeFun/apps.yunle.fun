@@ -22,7 +22,7 @@
 
 Web 产品由 `www.yunle.fun` 承接。此仓库维护独立 iOS、Android、macOS 和 Electron 客户端。
 
-- `apps/mobile/server` 提供 Nitro API、下载页、分享链接、登录回调和官网跳转。
+- `apps/mobile/server` 只提供下载页、分享链接、登录回调和官网跳转。
 - `apps/mobile/app` 保留微信确认页面和服务端使用的类型与工具。
 - `apps/mobile/public` 包含原生链接关联文件和微信回跳页。
 - 目录数据与共享类型见 `packages/app-core`。

@@ -855,7 +855,7 @@ final class FeedbackLoginLiveTests: XCTestCase {
         })
         await accounts.restore()
         logs.record(.info, message: "feedback.validation.started")
-        runtime.configureAuthorization(accounts: accounts)
+        runtime.configureAccounts(accounts)
         let wallet = WalletStore(accounts: accounts)
         let purchases = PurchaseCoordinator(accounts: accounts, wallet: wallet)
         runtime.configureCommerce(wallet: wallet, purchases: purchases)

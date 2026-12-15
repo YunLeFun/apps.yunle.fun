@@ -54,9 +54,6 @@ targets:
       - path: ../ios/YunleFun/Resources/SwiftDraw-LICENSE.txt
         buildPhase: resources
       - path: ../ios/YunleFun/WebRuntime/WebProfileRepository.swift
-      - path: ../ios/YunleFun/Services/HostAuthorizationService.swift
-      - path: ../ios/YunleFun/WebRuntime/NativeAuthorizationBroker.swift
-      - path: ../ios/YunleFun/WebRuntime/HostAuthorizationProtocol.swift
       - path: ../desktop/build/icons/icon.icns
         buildPhase: resources
     info:
@@ -96,9 +93,6 @@ targets:
       - path: ../ios/YunleFunTests/AccountSessionTests.swift
       - path: ../ios/YunleFunTests/AccountInteractiveSignInTests.swift
       - path: ../ios/YunleFunTests/YunleAuthServiceTests.swift
-      - path: ../ios/YunleFunTests/HostAuthorizationServiceTests.swift
-      - path: ../ios/YunleFunTests/NativeAuthorizationBrokerTests.swift
-      - path: ../ios/YunleFunTests/HostAuthorizationProtocolTests.swift
       - path: ../ios/YunleFunTests/WebStoragePageFixture.swift
     dependencies:
       - target: YunleFunMac

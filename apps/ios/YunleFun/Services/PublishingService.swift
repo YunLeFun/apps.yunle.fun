@@ -12,7 +12,7 @@ protocol PublishingServing: Sendable {
 struct PublishingService: PublishingServing {
     let session: URLSession
     let origin: URL
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         self.origin = origin
         if let session { self.session = session }
         else {
@@ -24,10 +24,10 @@ struct PublishingService: PublishingServing {
         }
     }
     func access(identity: AuthorizedAccount) async throws -> PublishingAccess {
-        try await request(origin.appendingPathComponent("api/apps/access"), identity: identity)
+        try await request(origin.appendingPathComponent("v1/apps/access"), identity: identity)
     }
     func applications(identity: AuthorizedAccount) async throws -> [ManagedApplication] {
-        let result: OwnedList = try await request(origin.appendingPathComponent("api/apps/mine"), identity: identity)
+        let result: OwnedList = try await request(origin.appendingPathComponent("v1/apps/mine"), identity: identity)
         guard result.items.count <= 200, Set(result.items.map(\.id)).count == result.items.count else { throw PublishingError.invalidResponse }
         for app in result.items { try app.validate(owner: identity.userID) }
         return result.items.map { record in
@@ -39,7 +39,7 @@ struct PublishingService: PublishingServing {
     func save(id: String?, draft: ApplicationDraft, writeVersion: String? = nil, identity: AuthorizedAccount) async throws -> ManagedApplication {
         if id != nil { guard let writeVersion, PublishingValue.writeVersion(writeVersion) else { throw PublishingError.unsupportedServer } }
         guard draft.isValid else { throw PublishingError.invalidInput }
-        let url = try id.map { try appURL($0).appendingPathComponent("submissions") } ?? origin.appendingPathComponent("api/apps/submissions")
+        let url = try id.map { try appURL($0).appendingPathComponent("submissions") } ?? origin.appendingPathComponent("v1/apps/submissions")
         var body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(draft)) as! [String: Any]
         body["kind"] = "first_party"
         // Projection-only PNG/WebP convenience fields never enter a submission.
@@ -79,7 +79,7 @@ struct PublishingService: PublishingServing {
     }
     func delist(id: String, writeVersion: String, identity: AuthorizedAccount) async throws {
         let receipt: DelistReceipt = try await request(appURL(id), method: "DELETE", writeVersion: writeVersion, identity: identity)
-        guard receipt.success else { throw PublishingError.invalidResponse }
+        guard receipt.ok && receipt.appId == id else { throw PublishingError.invalidResponse }
     }
     func upload(png: Data, role: ApplicationIconRole, identity: AuthorizedAccount) async throws -> String {
         guard png.count >= 24, png.count <= 4 * 1024 * 1024,
@@ -89,7 +89,7 @@ struct PublishingService: PublishingServing {
         var body = Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"assetRole\"\r\n\r\n\(role.rawValue)\r\n".utf8)
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(role.rawValue).png\"\r\nContent-Type: image/png\r\n\r\n".utf8))
         body.append(png); body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-        let receipt: IconReceipt = try await request(origin.appendingPathComponent("api/apps/icon-assets"), method: "POST", rawBody: body,
+        let receipt: IconReceipt = try await request(origin.appendingPathComponent("v1/apps/icon-assets"), method: "POST", rawBody: body,
             contentType: "multipart/form-data; boundary=\(boundary)", identity: identity)
         guard receipt.role == role.rawValue, receipt.width == 1024, receipt.height == 1024,
               PublishingValue.uploadedIconURL(receipt.fileID) else { throw PublishingError.invalidResponse }
@@ -97,7 +97,7 @@ struct PublishingService: PublishingServing {
     }
     private func appURL(_ id: String) throws -> URL {
         guard PublishingValue.identifier(id) else { throw PublishingError.invalidInput }
-        return origin.appendingPathComponent("api/apps").appendingPathComponent(id)
+        return origin.appendingPathComponent("v1/apps").appendingPathComponent(id)
     }
     func request<Value: Decodable>(_ url: URL, method: String = "GET", fields: [String: Any]? = nil,
         rawBody: Data? = nil, contentType: String? = nil, writeVersion: String? = nil, identity: AuthorizedAccount) async throws -> Value {
@@ -121,7 +121,7 @@ struct PublishingService: PublishingServing {
         case 400: throw PublishingError.invalidInput
         case 401: throw PublishingError.unauthorized
         case 403:
-            let code = data.count <= 4096 ? (try? JSONDecoder().decode(AccessError.self, from: data))?.data?.code : nil
+            let code = data.count <= 4096 ? (try? JSONDecoder().decode(AccessError.self, from: data))?.code : nil
             switch code {
             case "MEMBERSHIP_REQUIRED": throw PublishingError.membershipRequired
             case "WEB_BUILD_INVITE_NOT_MUTUAL": throw PublishingError.webBuildInviteNotMutual
@@ -130,7 +130,7 @@ struct PublishingService: PublishingServing {
             }
         case 404: throw PublishingError.notFound
         case 409:
-            let code = data.count <= 4096 ? (try? JSONDecoder().decode(AccessError.self, from: data))?.data?.code : nil
+            let code = data.count <= 4096 ? (try? JSONDecoder().decode(AccessError.self, from: data))?.code : nil
             switch code {
             case "WEB_BUILD_ROOM_FULL": throw PublishingError.webBuildRoomFull
             case "WEB_BUILD_ALREADY_JOINED": throw PublishingError.webBuildAlreadyJoined
@@ -147,11 +147,10 @@ struct PublishingService: PublishingServing {
         return result
     }
     private struct AccessError: Decodable {
-        struct Details: Decodable { let code: String }
-        let data: Details?
+        let code: String
     }
     private struct OwnedList: Decodable { let items: [ManagedApplication] }
-    private struct DelistReceipt: Decodable { let success: Bool }
+    private struct DelistReceipt: Decodable { let ok: Bool; let appId: String }
     private struct IconReceipt: Decodable { let fileID: String; let role: String; let width: Int; let height: Int }
 }
 private final class PublishingRedirectPolicy: NSObject, URLSessionTaskDelegate {

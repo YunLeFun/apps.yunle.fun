@@ -92,7 +92,7 @@ struct WorkshopDiscoveryService: WorkshopDiscoveryServing {
     private let session: URLSession
     private let origin: URL
 
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         self.origin = origin
         if let session { self.session = session } else {
             let configuration = URLSessionConfiguration.ephemeral
@@ -105,7 +105,7 @@ struct WorkshopDiscoveryService: WorkshopDiscoveryServing {
     }
 
     func discovery() async throws -> WorkshopDiscoveryPayload {
-        let url = origin.appendingPathComponent("api/catalog/discovery")
+        let url = origin.appendingPathComponent("v1/catalog/discovery")
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)

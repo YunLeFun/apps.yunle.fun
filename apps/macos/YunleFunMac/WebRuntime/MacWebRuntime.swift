@@ -19,7 +19,6 @@ final class MacWebRuntime: NSObject, ObservableObject {
         var failure: String?
         var window: NSWindow?
         var dialogs: [UUID: () -> Void] = [:]
-        var authorization: MacAuthorizationPage?
 
         init(webView: WKWebView, profileID: UUID, isPopup: Bool = false) {
             self.webView = webView
@@ -47,9 +46,6 @@ final class MacWebRuntime: NSObject, ObservableObject {
     private var pages: [ObjectIdentifier: Page] = [:]
     private var activeProfileID: UUID?
     private var isPresented = false
-    private var authorizationBroker: NativeAuthorizationBroker?
-    private var authorizationPresentation: MacAuthorizationPresenting?
-    private var makeSystemAuthorization: (@MainActor () -> MacSystemAuthorizationLaunching)?
 
     var webView: WKWebView? { activePage?.webView }
     private var activePage: Page? { activeProfileID.flatMap { sessions[$0]?.page } }
@@ -62,24 +58,6 @@ final class MacWebRuntime: NSObject, ObservableObject {
             namespace: YunleAuthService.profileNamespace)
         self.loadRequest = loadRequest
         super.init()
-    }
-
-    func configureAuthorization(accounts: AccountAuthorizing,
-                                service: HostAuthorizationServing = HostAuthorizationService(),
-                                presentation: MacAuthorizationPresenting? = nil,
-                                makeSystemAuthorization: (@MainActor () -> MacSystemAuthorizationLaunching)? = nil) {
-        for page in pages.values { page.authorization?.detach(); page.authorization = nil }
-        authorizationBroker = NativeAuthorizationBroker(accounts: accounts, service: service)
-        self.makeSystemAuthorization = makeSystemAuthorization
-        accountDidChange(accounts.user?.id)
-        if let presentation {
-            authorizationPresentation = presentation
-        } else if let accounts = accounts as? AccountStore {
-            authorizationPresentation = MacAuthorizationUI(accounts: accounts, window: { [weak self] in self?.webView?.window })
-        } else {
-            authorizationPresentation = nil
-        }
-        for session in sessions.values { configureAuthorization(for: session.page, application: session.application) }
     }
 
     /// The caller supplies a current record from CatalogService's public endpoint.
@@ -110,17 +88,13 @@ final class MacWebRuntime: NSObject, ObservableObject {
             hidePopups()
             if var existing = sessions[selected.identifier] {
                 existing.application = application
-                existing.page.authorization?.updateApplication(application)
                 sessions[selected.identifier] = existing
             } else {
                 let configuration = WKWebViewConfiguration()
                 configuration.websiteDataStore = websiteDataStore(for: selected)
-                // WebKit still requires a user gesture for window.open. Only the
-                // narrow SSO bridge is injected; host tokens never reach JS.
                 configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
                 let page = makePage(configuration: configuration, profileID: selected.identifier)
                 sessions[selected.identifier] = Session(application: application, profile: selected, page: page)
-                configureAuthorization(for: page, application: application)
                 loadRequest(page.webView, URLRequest(url: url))
             }
             activeProfileID = selected.identifier
@@ -137,13 +111,12 @@ final class MacWebRuntime: NSObject, ObservableObject {
         }
     }
 
-    /// Refresh authorization metadata without reopening a visible or hidden page.
+    /// Refresh catalogue metadata without reopening a visible or hidden page.
     func updateApplication(_ application: CloudApplication) {
         guard let identifier = activeProfileID, var session = sessions[identifier],
               session.application.id == application.id,
               session.application.launchURL == application.launchURL,
               MacWebNavigationPolicy.launchURL(for: application) != nil else { return }
-        session.page.authorization?.updateApplication(application)
         session.application = application
         sessions[identifier] = session
         self.application = application
@@ -152,7 +125,6 @@ final class MacWebRuntime: NSObject, ObservableObject {
     /// Returning to the native catalogue keeps the live page and its draft state.
     func close() {
         isPresented = false
-        for page in pages.values { page.authorization?.invalidate() }
         hidePopups()
         for page in pages.values {
             let dialogs = Array(page.dialogs.values)
@@ -174,42 +146,9 @@ final class MacWebRuntime: NSObject, ObservableObject {
 
     func accountDidChange(_ uid: String?) {
         guard uid != accountID else { return }
-        let continuation = authorizationBroker?.identityWillChange(to: uid) as? MacAuthorizationPage
-        if accountID == nil, let uid, let continuation, let identifier = activeProfileID,
-           var session = sessions[identifier], session.page.authorization === continuation, isPresented {
-            do {
-                let disposition = try profiles.bindGuestContinuation(session.profile, to: uid)
-                switch disposition {
-                case .adopted(let selected), .retained(let selected, _): session.profile = selected
-                }
-                sessions[identifier] = session
-                // Popups never participate in the accepted login continuation.
-                for page in Array(pages.values) where page !== session.page { discardPage(page) }
-                accountID = uid
-                authorizationBroker?.identityCookiesCleared()
-                return
-            } catch {
-                authorizationBroker?.cancel(page: continuation)
-            }
-        }
         terminate()
         for identifier in Array(sessions.keys) { discardSession(identifier) }
         accountID = uid
-    }
-
-    private func configureAuthorization(for page: Page, application: CloudApplication) {
-        guard !page.isPopup, let broker = authorizationBroker else { return }
-        let authorization = MacAuthorizationPage(application: application, broker: broker,
-                                                presentation: authorizationPresentation,
-                                                isVisible: { [weak self, weak page] in
-            guard let self, let page else { return false }
-            guard let window = page.webView.window else { return false }
-            return self.isPresented && self.activePage === page && window.isVisible
-                && !window.isMiniaturized && !NSApp.isHidden
-        }, documentURL: { [weak page] in page?.webView.url }, window: { [weak page] in page?.webView.window },
-                                                makeSystemAuthorization: makeSystemAuthorization)
-        page.authorization = authorization
-        authorization.attach(to: page.webView)
     }
 
     private func websiteDataStore(for selection: WebProfileRepository.Selection) -> WKWebsiteDataStore {
@@ -287,8 +226,6 @@ final class MacWebRuntime: NSObject, ObservableObject {
     }
 
     private func discardPage(_ page: Page) {
-        page.authorization?.detach()
-        page.authorization = nil
         pages.removeValue(forKey: ObjectIdentifier(page.webView))
         page.observations.removeAll()
         page.webView.navigationDelegate = nil
@@ -355,14 +292,6 @@ extension MacWebRuntime: WKNavigationDelegate {
                                                userInitiated: navigationAction.navigationType == .linkActivated,
                                                allowsBlank: page.isPopup || navigationAction.targetFrame == nil) {
         case .allow:
-            if navigationAction.targetFrame?.isMainFrame == true {
-                if MacWebNavigationPolicy.isFragmentNavigation(from: webView.url, to: navigationAction.request.url,
-                                                               isReload: navigationAction.navigationType == .reload) {
-                    // Fragment navigation keeps the document and has no commit
-                    // callback. Cancel its old request without disabling new ones.
-                    page.authorization?.invalidate()
-                } else { page.authorization?.navigationStarted() }
-            }
             decisionHandler(.allow)
         case .openExternally:
             decisionHandler(.cancel)
@@ -392,7 +321,6 @@ extension MacWebRuntime: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        pages[ObjectIdentifier(webView)]?.authorization?.navigationStarted()
         pages[ObjectIdentifier(webView)]?.failure = nil
         publishState()
     }
@@ -402,7 +330,6 @@ extension MacWebRuntime: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        pages[ObjectIdentifier(webView)]?.authorization?.documentCommitted()
         if let page = pages[ObjectIdentifier(webView)], page.isPopup {
             let host = webView.url?.host ?? "网页"
             page.window?.title = host + " · " + (sessions[page.profileID]?.application.name ?? "云应用")
@@ -421,13 +348,11 @@ extension MacWebRuntime: WKNavigationDelegate {
     private func navigationFailed(_ webView: WKWebView, error: Error) {
         guard let page = pages[ObjectIdentifier(webView)],
               (error as NSError).code != NSURLErrorCancelled else { return }
-        page.authorization?.navigationStarted()
         fail(page, message: "页面加载失败，请检查网络后重新载入。\n" + error.localizedDescription)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard let page = pages[ObjectIdentifier(webView)] else { return }
-        page.authorization?.navigationStarted()
         fail(page, message: "应用页面已停止运行，请重新载入。已保存的登录资料仍保留在本机。")
     }
 }

@@ -28,7 +28,7 @@ final class WebProfileRecoveryLiveTests: XCTestCase {
             AccountCredential(accessToken: "synthetic-a", refreshToken: "synthetic-a", expiresAt: Date().addingTimeInterval(3600)))]
         let accounts = AccountStore(session: AccountSession(api: RecoveryUIAuth(), vault: RecoveryUIVault(try JSONEncoder().encode(state))),
                                     identityDidChange: { runtime.resetIdentity(to: $0) })
-        await accounts.restore(); runtime.configureAuthorization(accounts: accounts)
+        await accounts.restore(); runtime.configureAccounts(accounts)
         let library = HomeLibrary(directory: directory.appendingPathComponent("home"))
         let catalog = CatalogStore(cacheURL: directory.appendingPathComponent("catalog.json"))
         library.add(app)

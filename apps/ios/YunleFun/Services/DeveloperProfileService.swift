@@ -8,7 +8,7 @@ struct DeveloperProfileService: DeveloperProfileServing {
     let session: URLSession
     let origin: URL
 
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         self.origin = origin
         if let session { self.session = session }
         else {
@@ -22,7 +22,7 @@ struct DeveloperProfileService: DeveloperProfileServing {
 
     func profile(login: String) async throws -> DeveloperProfile {
         guard let login = DeveloperProfile.normalizedLogin(login) else { throw DeveloperProfileError.invalidLogin }
-        var request = URLRequest(url: origin.appendingPathComponent("api/markets/personal").appendingPathComponent(login))
+        var request = URLRequest(url: origin.appendingPathComponent("v1/markets/personal").appendingPathComponent(login))
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)

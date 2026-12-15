@@ -29,13 +29,6 @@ class P1QrScannerTest {
             assertEquals(url, ScanResult.Destination(destination), ScanParser.parse(url, ScanPurpose.GENERAL))
         }
 
-        val nonce = "N".repeat(32)
-        val challenge = "A".repeat(43)
-        val authUrl = "https://www.yunle.fun/auth/app?client_id=partner-app" +
-            "&redirect_uri=https%3A%2F%2Fclient.yunle.fun%2Fauth&scope=identity%3Abootstrap" +
-            "&nonce=$nonce&code_challenge=$challenge&code_challenge_method=S256"
-        val request = CrossAppAuthorizationRequest("partner-app", "https://client.yunle.fun/auth", nonce, challenge)
-        assertEquals(ScanResult.Destination(NativeDestination.CrossAppAuth(request)), ScanParser.parse(authUrl, ScanPurpose.GENERAL))
     }
 
     @Test

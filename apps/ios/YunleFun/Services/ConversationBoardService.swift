@@ -11,7 +11,7 @@ struct ConversationBoardService: ConversationBoardServing {
     let session: URLSession
     let origin: URL
 
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         self.origin = origin
         if let session { self.session = session }
         else {
@@ -76,7 +76,7 @@ struct ConversationBoardService: ConversationBoardServing {
 
     private func request(id: String, identity: AuthorizedAccount, events: Bool = false) throws -> URLRequest {
         guard ConversationCard.validInstanceID(id) else { throw ConversationBoardError.invalidCommand }
-        let root = origin.appendingPathComponent("api/boards").appendingPathComponent(id)
+        let root = origin.appendingPathComponent("v1/apps/boards").appendingPathComponent(id)
         let url = events ? root.appendingPathComponent("events") : root
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.setValue("Bearer \(identity.accessToken)", forHTTPHeaderField: "Authorization")

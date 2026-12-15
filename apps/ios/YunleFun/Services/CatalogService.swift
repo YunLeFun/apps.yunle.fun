@@ -33,7 +33,7 @@ struct CatalogService: CatalogServing, ApplicationAvailabilityServing {
     let session: URLSession
     let origin: URL
 
-    init(session: URLSession? = nil, origin: URL = productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         self.origin = origin
         if let session {
             self.session = session
@@ -43,7 +43,7 @@ struct CatalogService: CatalogServing, ApplicationAvailabilityServing {
             config.httpCookieStorage = nil
             config.urlCredentialStorage = nil
             // The public catalog is one response. GitHub's macOS runners often
-            // need more than 20s to receive the first byte from apps.yunle.fun.
+            // need more than 20s to receive the first byte from api.yunle.fun.
             config.timeoutIntervalForRequest = 60
             config.timeoutIntervalForResource = 75
             self.session = URLSession(configuration: config)
@@ -51,7 +51,7 @@ struct CatalogService: CatalogServing, ApplicationAvailabilityServing {
     }
 
     func applications() async throws -> [CloudApplication] {
-        var request = URLRequest(url: origin.appendingPathComponent("api/apps/public"))
+        var request = URLRequest(url: origin.appendingPathComponent("v1/apps/public"))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let (data, response) = try await session.data(for: request)
@@ -67,7 +67,7 @@ struct CatalogService: CatalogServing, ApplicationAvailabilityServing {
     private struct CatalogResponse: Decodable { let items: [CloudApplication] }
 
     func application(reference: String) async throws -> CloudApplication {
-        var request = URLRequest(url: origin.appendingPathComponent("api/apps/public").appendingPathComponent(reference))
+        var request = URLRequest(url: origin.appendingPathComponent("v1/apps/public").appendingPathComponent(reference))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let (data, response) = try await session.data(for: request)

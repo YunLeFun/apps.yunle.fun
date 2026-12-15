@@ -57,7 +57,7 @@ final class ConversationBoardTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? NativeConversationCardError, .unsupported)
         }
-        XCTAssertTrue(fixture.requests.allSatisfy { $0.url?.path == "/api/conversation-cards/team.signup/" + boardID })
+        XCTAssertTrue(fixture.requests.allSatisfy { $0.url?.path == "/v1/apps/conversation-cards/team.signup/" + boardID })
     }
 
     func testShareLinkRoundTripsThroughHTTPSAndBrowserFallback() throws {
@@ -135,7 +135,7 @@ final class ConversationBoardTests: XCTestCase {
         for try await snapshot in stream { results.append(snapshot) }
         XCTAssertEqual(results, [boardFixture(id: boardID, played: true)])
         let request = try XCTUnwrap(fixture.requests.first)
-        XCTAssertEqual(request.url?.path, "/api/boards/" + boardID + "/events")
+        XCTAssertEqual(request.url?.path, "/v1/apps/boards/" + boardID + "/events")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer only-fixture")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "text/event-stream")
 

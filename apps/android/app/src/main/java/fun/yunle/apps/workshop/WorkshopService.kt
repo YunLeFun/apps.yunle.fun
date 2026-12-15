@@ -1,5 +1,6 @@
 package `fun`.yunle.apps.workshop
 
+import `fun`.yunle.apps.account.YunleAuthService
 import `fun`.yunle.apps.CatalogApp
 import `fun`.yunle.apps.WorkshopLink
 import `fun`.yunle.apps.account.AuthorizedAccount
@@ -28,12 +29,12 @@ internal interface WorkshopServing {
 }
 
 internal class WorkshopService(
-    private val origin: String = "https://apps.yunle.fun",
+    private val origin: String = YunleAuthService.PLATFORM_API_ORIGIN,
 ) : WorkshopServing {
     private val baseUrl = origin.trimEnd('/')
 
     override suspend fun mine(identity: AuthorizedAccount): WorkshopManagement? {
-        val json = request("$baseUrl/api/workshops/mine", identity = identity)
+        val json = request("$baseUrl/v1/workshops/mine", identity = identity)
         if (!json.has("management")) throw WorkshopException(WorkshopError.INVALID_RESPONSE)
         if (json.isNull("management")) return null
         val mgmtObj = json.optJSONObject("management") ?: throw WorkshopException(WorkshopError.INVALID_RESPONSE)
@@ -41,7 +42,7 @@ internal class WorkshopService(
     }
 
     override suspend fun joined(identity: AuthorizedAccount): List<PersonalWorkshop> {
-        val json = request("$baseUrl/api/workshops/joined", identity = identity)
+        val json = request("$baseUrl/v1/workshops/joined", identity = identity)
         val arr = json.optJSONArray("items") ?: throw WorkshopException(WorkshopError.INVALID_RESPONSE)
         if (arr.length() > 100) throw WorkshopException(WorkshopError.INVALID_RESPONSE)
         val list = (0 until arr.length()).map { i ->
@@ -56,7 +57,7 @@ internal class WorkshopService(
 
     override suspend fun page(id: String, identity: AuthorizedAccount?): WorkshopPage {
         val normalized = normalizeId(id)
-        val json = request("$baseUrl/api/workshops/$normalized", identity = identity)
+        val json = request("$baseUrl/v1/workshops/$normalized", identity = identity)
         return WorkshopPage.fromJson(json, normalized).also { it.validate(normalized, identity) }
     }
 
@@ -65,7 +66,7 @@ internal class WorkshopService(
         val body = JSONObject()
             .put("name", draft.name.trim())
             .put("description", draft.description.trim())
-        val json = request("$baseUrl/api/workshops", method = "POST", fields = body, identity = identity)
+        val json = request("$baseUrl/v1/workshops", method = "POST", fields = body, identity = identity)
         val obj = json.optJSONObject("workshop") ?: throw WorkshopException(WorkshopError.INVALID_RESPONSE)
         return PersonalWorkshop.fromJson(obj).also {
             it.validate(expectedOwner = identity.userID)
@@ -83,7 +84,7 @@ internal class WorkshopService(
             .put("description", draft.description.trim())
             .put("joinPolicy", draft.joinPolicy.key)
             .put("status", draft.status.key)
-        val json = request("$baseUrl/api/workshops/$normalized", method = "PATCH", fields = body, identity = identity)
+        val json = request("$baseUrl/v1/workshops/$normalized", method = "PATCH", fields = body, identity = identity)
         val obj = json.optJSONObject("workshop") ?: throw WorkshopException(WorkshopError.INVALID_RESPONSE)
         return PersonalWorkshop.fromJson(obj).also {
             it.validate(expectedId = normalized, expectedOwner = identity.userID)
@@ -95,13 +96,13 @@ internal class WorkshopService(
 
     override suspend fun join(id: String, identity: AuthorizedAccount): WorkshopJoinResult {
         val normalized = normalizeId(id)
-        val json = request("$baseUrl/api/workshops/$normalized/join", method = "POST", identity = identity)
+        val json = request("$baseUrl/v1/workshops/$normalized/join", method = "POST", identity = identity)
         return WorkshopJoinResult.fromJson(json).also { it.validate() }
     }
 
     override suspend fun leave(id: String, identity: AuthorizedAccount): WorkshopMembership {
         val normalized = normalizeId(id)
-        val json = request("$baseUrl/api/workshops/$normalized/leave", method = "POST", identity = identity)
+        val json = request("$baseUrl/v1/workshops/$normalized/leave", method = "POST", identity = identity)
         val obj = json.optJSONObject("membership") ?: throw WorkshopException(WorkshopError.INVALID_RESPONSE)
         return WorkshopMembership.fromJson(obj).also {
             it.validate(
@@ -134,7 +135,7 @@ internal class WorkshopService(
         val segment = URLEncoder.encode(uid, Charsets.UTF_8.name()).replace("+", "%20")
         val body = JSONObject().put("action", action.key)
         val json = request(
-            urlString = "$baseUrl/api/workshops/$normalized/members/$segment",
+            urlString = "$baseUrl/v1/workshops/$normalized/members/$segment",
             method = "POST",
             fields = body,
             identity = identity,

@@ -22,7 +22,7 @@ test('catalog uses Chromium proxy routing while omitting cookies and refusing re
       return
     }
     // Direct requests cannot obtain a catalog. The HTTP proxy receives an absolute URL.
-    if (request.url !== `${origin}/api/apps/public`) {
+    if (request.url !== `${origin}/v1/apps/public`) {
       response.writeHead(503)
       response.end('Direct transport unavailable')
       return

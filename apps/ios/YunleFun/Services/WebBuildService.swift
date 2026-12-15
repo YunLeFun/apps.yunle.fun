@@ -157,9 +157,9 @@ protocol WebBuildServing: Sendable {
 
 struct WebBuildService: WebBuildServing {
     private let transport: PublishingService
-    private var endpoint: URL { transport.origin.appendingPathComponent("api/web-builds") }
+    private var endpoint: URL { transport.origin.appendingPathComponent("v1/apps/web-builds") }
 
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         transport = PublishingService(session: session, origin: origin)
     }
 

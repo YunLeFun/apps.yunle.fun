@@ -12,7 +12,7 @@ final class HomeSyncHTTPTests: XCTestCase {
         let write = HomeScreenWrite(baseRevision: nil, mutationId: UUID().uuidString, configuration: HomeConfiguration())
         _ = try await service.save(write, identity: AuthorizedAccount(userID: "test-owner", accessToken: "test-token"))
         let request = try XCTUnwrap(fixture.requests.first)
-        XCTAssertEqual(request.url?.path, "/api/home-screen")
+        XCTAssertEqual(request.url?.path, "/v1/apps/home-screen")
         XCTAssertNil(request.url?.query)
         XCTAssertEqual(request.httpMethod, "PUT")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer test-token")
@@ -44,7 +44,7 @@ final class HomeSyncHTTPTests: XCTestCase {
         let remote = RemoteHomeScreen(revision: String(repeating: "a", count: 64),
                                       configuration: HomeConfiguration(installedApps: [HomeAppReference(appId: "remote")], updatedAt: 100))
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(remote))
-        let payload = try JSONSerialization.data(withJSONObject: ["data": ["code": "HOME_CONFLICT", "current": object]])
+        let payload = try JSONSerialization.data(withJSONObject: ["code": "HOME_CONFLICT", "current": object])
         let (service, _) = service([(409, String(decoding: payload, as: UTF8.self))])
         do { _ = try await service.load(identity: AuthorizedAccount(userID: "test-owner", accessToken: "test-token")); XCTFail() }
         catch HomeSyncError.conflict(let received) { XCTAssertEqual(received, remote) }

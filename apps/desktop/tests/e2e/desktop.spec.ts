@@ -23,7 +23,7 @@ test('shared product catalog, static routes, restricted bridges, application iso
   let firstDocumentId = 'first'
   let origin = ''
   const server = http.createServer((request, response) => {
-    if (request.url === '/api/apps/public') {
+    if (request.url === '/v1/apps/public') {
       response.setHeader('Content-Type', 'application/json')
       response.end(JSON.stringify({ items: published
         ? [

@@ -79,8 +79,6 @@ final class NativeWebRuntime: ObservableObject {
     }
     private var pendingOpen: PendingOpen?
     private var presentationTransition: UUID?
-    private var authorizationPages: [String: NativeAuthorizationPage] = [:]
-    private var authorizationBroker: NativeAuthorizationBroker?
     private weak var accounts: AccountStore?
     private weak var wallet: WalletStore?
     private weak var purchases: PurchaseCoordinator?
@@ -478,26 +476,9 @@ final class NativeWebRuntime: ObservableObject {
         return try? NativeGameRoomIntent(input: confirmed.inviteCode)
     }
 
-    func configureAuthorization(accounts: AccountStore, service: HostAuthorizationServing = HostAuthorizationService()) {
+    func configureAccounts(_ accounts: AccountStore) {
         self.accounts = accounts
-        authorizationBroker = NativeAuthorizationBroker(accounts: accounts, service: service)
         if profileAccountID != accounts.user?.id { resetIdentity(to: accounts.user?.id) }
-    }
-
-    var isAuthorizationBusy: Bool { authorizationBroker?.isBusy == true }
-
-    /// 跨 App 授权与网页内授权共用同一个 broker，互斥并随账号切换一起撤销
-    func beginCrossAppAuthorization(_ page: CrossAppAuthorizationPage) {
-        guard let broker = authorizationBroker else {
-            page.resolve(page.requestID, result: nil, error: HostAuthorizationError.unavailable.code)
-            return
-        }
-        broker.begin(requestID: page.requestID, sourceOrigin: page.request.sourceOrigin,
-                     parameters: page.request.brokerParameters, page: page, requireConsent: true)
-    }
-
-    func cancelCrossAppAuthorization(_ page: CrossAppAuthorizationPage) -> Bool {
-        authorizationBroker?.cancel(page: page) ?? false
     }
 
     func configureCommerce(wallet: WalletStore, purchases: PurchaseCoordinator) {
@@ -659,7 +640,6 @@ final class NativeWebRuntime: ObservableObject {
                 }
             } else {
                 for session in sessions.values where session.presentation.presentingViewController != nil {
-                    if let page = authorizationPages[session.browser.appInfo?.id ?? ""] { authorizationBroker?.cancel(page: page) }
                     session.browser.cancelPendingAuthorizations()
                     session.presentation.prepareDismissTransition()
                 }
@@ -811,17 +791,8 @@ final class NativeWebRuntime: ObservableObject {
             }
             controller.onMinimize = { [weak self, weak controller] in
                 guard let self, let controller, !self.isClearingIdentity, self.sessions[app.id]?.browser === controller else { return }
-                if let page = self.authorizationPages[app.id] { self.authorizationBroker?.cancel(page: page) }
                 controller.cancelPendingAuthorizations()
                 self.markRecent(self.applications.first(where: { $0.id == app.id }) ?? app)
-            }
-            if let accounts {
-                let page = NativeAuthorizationPage(browser: controller, accounts: accounts)
-                authorizationPages[app.id] = page
-                controller.onAuthorizationRequest = { [weak self, weak page] requestID, origin, parameters in
-                    guard let self, let page, let broker = self.authorizationBroker else { return }
-                    broker.begin(requestID: requestID, sourceOrigin: origin, parameters: parameters, page: page)
-                }
             }
             controller.localPageFactory = { [weak self] path, kind, target in
                 guard let self else { return UIViewController() }
@@ -943,46 +914,22 @@ final class NativeWebRuntime: ObservableObject {
         identityReset = reset
         pendingOpen = nil
         isClearingIdentity = true
-        let continuation = authorizationBroker?.identityWillChange(to: id) as? NativeAuthorizationPage
-        var kept = continuation?.browser
-        var profileError: RuntimeIssue?
-        if #available(iOS 17, *), let continuation, let browser = kept {
-            do {
-                guard let id, let key = sessions.first(where: { $0.value.browser === browser })?.key,
-                      let selected = sessions[key]?.profile else { throw WebProfileRepository.Failure.staleSelection }
-                let result = try webProfiles.bindGuestContinuation(selected, to: id)
-                switch result {
-                case .adopted(let profile), .retained(let profile, _): sessions[key]?.profile = profile
-                }
-            } catch {
-                authorizationBroker?.cancel(page: continuation)
-                kept = nil
-                profileError = RuntimeIssue(title: "无法安全切换应用", message: "原有应用数据已保留。请重新打开应用后再试。")
-            }
-        }
-        for session in sessions.values where session.browser !== kept {
+        for session in sessions.values {
             session.browser.cancelPendingAuthorizations()
             session.presentation.presentingViewController?.dismiss(animated: false)
         }
-        sessions = sessions.filter { $0.value.browser === kept }
-        gameContexts = gameContexts.filter { sessions[$0.key] != nil }
-        for key in gameContexts.keys { gameContexts[key]?.identity = reset }
-        let keptGames = Set(gameContexts.values.map(\.gameID))
-        gameSessionStatuses = gameSessionStatuses.filter { keptGames.contains($0.key) }
-        authorizationPages = authorizationPages.filter { kept != nil && $0.value === continuation }
-        for app in applications where sessions[app.id] == nil { applicationCache.sessionEnded(app) }
-        applications = applications.filter { sessions[$0.id] != nil }
-        issue = profileError
+        sessions.removeAll()
+        gameContexts.removeAll()
+        gameSessionStatuses.removeAll()
+        for app in applications { applicationCache.sessionEnded(app) }
+        applications.removeAll()
+        issue = nil
         let complete: () -> Void = { [weak self] in
             guard let self, self.identityReset == reset else { return }
             self.isClearingIdentity = false
-            self.authorizationBroker?.identityCookiesCleared()
             self.drainPendingOpen()
         }
         if #available(iOS 17, *) {
-            // Account stores are disjoint. Only a guest continuation keeps its
-            // old browser, and its store was durably detached from future guests.
-            // Never clear unrelated drafts or adopt the legacy default store.
             complete()
         } else { HostIdentitySessions.clear(completion: complete) }
     }
@@ -990,7 +937,6 @@ final class NativeWebRuntime: ObservableObject {
     private func removeSession(_ app: CloudApplication) {
         if let game = gameContexts.removeValue(forKey: app.id) { gameSessionStatuses[game.gameID] = nil }
         applicationCache.sessionEnded(applications.first(where: { $0.id == app.id }) ?? app)
-        if let page = authorizationPages.removeValue(forKey: app.id) { authorizationBroker?.cancel(page: page) }
         sessions.removeValue(forKey: app.id)?.browser.cancelPendingAuthorizations()
         applications.removeAll { $0.id == app.id }
     }

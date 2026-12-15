@@ -8,9 +8,8 @@ struct AssistantService: AssistantServing {
     static let botID = "app-discovery"
     let session: URLSession
     let apiOrigin: URL
-    let appsOrigin: URL
-    init(session: URLSession? = nil, apiOrigin: URL = YunleAuthService.platformAPIOrigin, appsOrigin: URL = CatalogService.productionOrigin) {
-        self.apiOrigin = apiOrigin; self.appsOrigin = appsOrigin
+    init(session: URLSession? = nil, apiOrigin: URL = YunleAuthService.platformAPIOrigin) {
+        self.apiOrigin = apiOrigin
         if let session { self.session = session }
         else {
             let config = URLSessionConfiguration.ephemeral
@@ -69,14 +68,14 @@ struct AssistantService: AssistantServing {
         }
     }
     func search(query: String, identity: AuthorizedAccount) async throws -> [AssistantAppCard] {
-        var request = authorizedRequest(url: appsOrigin.appendingPathComponent("api/agent/search-apps"), identity: identity)
+        var request = authorizedRequest(url: apiOrigin.appendingPathComponent("v1/apps/search"), identity: identity)
         request.httpBody = try JSONSerialization.data(withJSONObject: ["query": String(query.prefix(120)), "limit": 6])
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw AssistantError.invalidResponse }
         if http.statusCode == 401 { throw AssistantError.unauthorized }
         guard http.statusCode == 200, data.count <= 512 * 1024,
-              let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any], (fields["code"] as? Int) == 0 else { throw AssistantError.unavailable }
-        return try AssistantEvent.extractCards(fields["data"])
+              let fields = try JSONSerialization.jsonObject(with: data) as? [String: Any], fields["apps"] is [Any] else { throw AssistantError.unavailable }
+        return try AssistantEvent.extractCards(fields)
     }
     private func authorizedRequest(url: URL, identity: AuthorizedAccount) -> URLRequest {
         var request = URLRequest(url: url); request.httpMethod = "POST"; request.cachePolicy = .reloadIgnoringLocalCacheData

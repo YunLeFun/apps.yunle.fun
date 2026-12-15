@@ -69,7 +69,7 @@ final class WorkshopServiceTests: XCTestCase {
         XCTAssertEqual(receipt.userUid, uid)
         let request = try XCTUnwrap(fixture.requests.first)
         let parts = try XCTUnwrap(URLComponents(url: XCTUnwrap(request.url), resolvingAgainstBaseURL: false))
-        XCTAssertEqual(parts.percentEncodedPath, "/api/workshops/ABC234/members/member%2F..%2Fother%3Fx%23%E5%B0%BE")
+        XCTAssertEqual(parts.percentEncodedPath, "/v1/workshops/ABC234/members/member%2F..%2Fother%3Fx%23%E5%B0%BE")
         XCTAssertNil(parts.query); XCTAssertNil(parts.fragment)
         XCTAssertEqual(try requestFields(request)["action"] as? String, "approve")
         XCTAssertEqual(try requestFields(request).count, 1)

@@ -1,5 +1,6 @@
 package `fun`.yunle.apps.publishing
 
+import `fun`.yunle.apps.account.YunleAuthService
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -41,17 +42,17 @@ internal interface PublishingServing {
 }
 
 internal class PublishingService(
-    private val origin: String = "https://apps.yunle.fun",
+    private val origin: String = YunleAuthService.PLATFORM_API_ORIGIN,
 ) : PublishingServing {
     private val baseUrl = origin.trimEnd('/')
 
     override suspend fun access(identity: AuthorizedAccount): PublishingAccess {
-        val json = request("$baseUrl/api/apps/access", identity = identity)
+        val json = request("$baseUrl/v1/apps/access", identity = identity)
         return PublishingAccess.fromJson(json)
     }
 
     override suspend fun applications(identity: AuthorizedAccount): List<ManagedApplication> {
-        val json = request("$baseUrl/api/apps/mine", identity = identity)
+        val json = request("$baseUrl/v1/apps/mine", identity = identity)
         val arr = json.optJSONArray("items") ?: throw PublishingException(PublishingError.INVALID_RESPONSE)
         if (arr.length() > 200) throw PublishingException(PublishingError.INVALID_RESPONSE)
         val items = (0 until arr.length()).map { idx ->
@@ -76,9 +77,9 @@ internal class PublishingService(
         if (!draft.isValid) throw PublishingException(PublishingError.INVALID_INPUT)
         val url = if (id != null) {
             val seg = encodeSegment(id)
-            "$baseUrl/api/apps/$seg/submissions"
+            "$baseUrl/v1/apps/$seg/submissions"
         } else {
-            "$baseUrl/api/apps/submissions"
+            "$baseUrl/v1/apps/submissions"
         }
         val bodyBytes = draft.toSubmissionJson().toString().toByteArray(Charsets.UTF_8)
         val json = request(
@@ -133,7 +134,7 @@ internal class PublishingService(
             .toString()
             .toByteArray(Charsets.UTF_8)
         val json = request(
-            urlString = "$baseUrl/api/apps/$seg/public-market",
+            urlString = "$baseUrl/v1/apps/$seg/public-market",
             method = "POST",
             rawBody = body,
             contentType = "application/json",
@@ -152,12 +153,12 @@ internal class PublishingService(
     override suspend fun delist(id: String, writeVersion: String, identity: AuthorizedAccount) {
         val seg = encodeSegment(id)
         val json = request(
-            urlString = "$baseUrl/api/apps/$seg",
+            urlString = "$baseUrl/v1/apps/$seg",
             method = "DELETE",
             writeVersion = writeVersion,
             identity = identity,
         )
-        if (json.opt("success") != true) throw PublishingException(PublishingError.INVALID_RESPONSE)
+        if (json.opt("ok") != true || json.readString("appId") != id) throw PublishingException(PublishingError.INVALID_RESPONSE)
     }
 
     override suspend fun upload(
@@ -176,7 +177,7 @@ internal class PublishingService(
         out.write("\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8))
 
         val json = request(
-            urlString = "$baseUrl/api/apps/icon-assets",
+            urlString = "$baseUrl/v1/apps/icon-assets",
             method = "POST",
             rawBody = out.toByteArray(),
             contentType = "multipart/form-data; boundary=$boundary",
@@ -247,7 +248,7 @@ internal class PublishingService(
                 400 -> throw PublishingException(PublishingError.INVALID_INPUT)
                 401 -> throw PublishingException(PublishingError.UNAUTHORIZED)
                 403 -> {
-                    val c = runCatching { JSONObject(text).optJSONObject("data")?.readString("code") }.getOrNull()
+                    val c = runCatching { JSONObject(text).readString("code") }.getOrNull()
                     throw PublishingException(
                         when (c) {
                             "MEMBERSHIP_REQUIRED" -> PublishingError.MEMBERSHIP_REQUIRED
@@ -259,7 +260,7 @@ internal class PublishingService(
                 }
                 404 -> throw PublishingException(PublishingError.NOT_FOUND)
                 409 -> {
-                    val c = runCatching { JSONObject(text).optJSONObject("data")?.readString("code") }.getOrNull()
+                    val c = runCatching { JSONObject(text).readString("code") }.getOrNull()
                     throw PublishingException(
                         when (c) {
                             "WEB_BUILD_ROOM_FULL" -> PublishingError.WEB_BUILD_ROOM_FULL

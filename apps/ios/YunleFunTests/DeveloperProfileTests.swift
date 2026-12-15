@@ -14,7 +14,7 @@ final class DeveloperProfileServiceTests: XCTestCase {
         XCTAssertEqual(profile.items.first?.personalMarketOwnerLogin, "YunYouJun")
         XCTAssertEqual(profile.displayName, "云游君")
         let request = try XCTUnwrap(fixture.requests.first)
-        XCTAssertEqual(request.url?.path, "/api/markets/personal/YunYouJun")
+        XCTAssertEqual(request.url?.path, "/v1/markets/personal/YunYouJun")
         XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))

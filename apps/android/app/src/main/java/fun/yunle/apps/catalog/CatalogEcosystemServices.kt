@@ -1,5 +1,6 @@
 package `fun`.yunle.apps.catalog
 
+import `fun`.yunle.apps.account.YunleAuthService
 import `fun`.yunle.apps.CatalogApp
 import `fun`.yunle.apps.account.AccountException
 import `fun`.yunle.apps.account.AuthorizedAccount
@@ -125,7 +126,7 @@ internal interface DeveloperProfileServing {
 }
 
 internal class DeveloperProfileService(
-    private val origin: String = "https://apps.yunle.fun",
+    private val origin: String = YunleAuthService.PLATFORM_API_ORIGIN,
 ) : DeveloperProfileServing {
     private val baseUrl = origin.trimEnd('/')
 
@@ -136,7 +137,7 @@ internal class DeveloperProfileService(
         }
         val segment = URLEncoder.encode(normalized, Charsets.UTF_8.name()).replace("+", "%20")
         val json = withContext(Dispatchers.IO) {
-            val conn = (URL("$baseUrl/api/markets/personal/$segment").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("$baseUrl/v1/markets/personal/$segment").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = false
                 useCaches = false
@@ -297,7 +298,7 @@ internal interface ApplicationAcquisitionServing {
 }
 
 internal class ApplicationAcquisitionService(
-    private val origin: String = "https://apps.yunle.fun",
+    private val origin: String = YunleAuthService.PLATFORM_API_ORIGIN,
 ) : ApplicationAcquisitionServing {
     private val baseUrl = origin.trimEnd('/')
 
@@ -341,7 +342,7 @@ internal class ApplicationAcquisitionService(
         body: JSONObject,
         identity: AuthorizedAccount,
     ): ApplicationAcquisitionQuote = withContext(Dispatchers.IO) {
-        val conn = (URL("$baseUrl/api/apps/acquisition").openConnection() as HttpURLConnection).apply {
+        val conn = (URL("$baseUrl/v1/apps/acquisition").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             instanceFollowRedirects = false
             useCaches = false
@@ -547,12 +548,12 @@ internal interface WorkshopDiscoveryServing {
 }
 
 internal class WorkshopDiscoveryService(
-    private val origin: String = "https://apps.yunle.fun",
+    private val origin: String = YunleAuthService.PLATFORM_API_ORIGIN,
 ) : WorkshopDiscoveryServing {
     private val baseUrl = origin.trimEnd('/')
 
     override suspend fun fetch(): WorkshopDiscoveryPayload = withContext(Dispatchers.IO) {
-        val conn = (URL("$baseUrl/api/catalog/discovery").openConnection() as HttpURLConnection).apply {
+        val conn = (URL("$baseUrl/v1/catalog/discovery").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             instanceFollowRedirects = false
             useCaches = false

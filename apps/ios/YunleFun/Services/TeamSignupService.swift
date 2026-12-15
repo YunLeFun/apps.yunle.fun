@@ -75,7 +75,7 @@ struct TeamSignupService: TeamSignupServing {
     let session: URLSession
     let origin: URL
 
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         self.origin = origin
         if let session { self.session = session }
         else {
@@ -107,7 +107,7 @@ struct TeamSignupService: TeamSignupServing {
 
     private func request(id: String, method: String, identity: AuthorizedAccount, body: Data? = nil) async throws -> TeamSignupSnapshot {
         guard TeamSignupCommand.validID(id) else { throw TeamSignupError.invalidCommand }
-        let url = origin.appendingPathComponent("api/team-signups").appendingPathComponent(id)
+        let url = origin.appendingPathComponent("v1/apps/team-signups").appendingPathComponent(id)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = method
         request.httpBody = body

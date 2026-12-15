@@ -7,6 +7,11 @@ import XCTest
 
 @MainActor
 final class NativeWebNavigationTests: XCTestCase {
+    func testHostBridgeOffersExternalSessionsWithoutIssuingCodes() {
+        XCTAssertFalse(YunleHostBridgeScript.source.contains("authorize:"))
+        XCTAssertTrue(YunleHostBridgeScript.source.contains("openAuthSession:"))
+    }
+
     func testGameInteractionSwitchesApplyIndependentlyWithoutReloading() async throws {
         let fixture = try await Fixture(gameInteractions: true)
         defer { fixture.close() }
@@ -230,20 +235,6 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertTrue(fixture.browser.navigationItem.leftBarButtonItems?.contains { $0.accessibilityLabel == "收起应用" } == true)
         XCTAssertEqual(fixture.browser.navigationItem.rightBarButtonItem?.accessibilityLabel, "更多操作")
         capture(fixture, "native-navigation-dark-accessibility")
-    }
-
-    func testAuthorizationCannotAppearWhileNavigationContainerDismisses() async throws {
-        let fixture = try await Fixture()
-        defer { fixture.close() }
-        let accounts = AccountStore(session: AccountSession(vault: BillingMemoryVault()))
-        let page = NativeAuthorizationPage(browser: fixture.browser, accounts: accounts)
-        fixture.root.dismiss(animated: true)
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertTrue(fixture.navigation.isBeingDismissed)
-        XCTAssertNotNil(fixture.browser.viewIfLoaded?.window, "Exercise an in-flight dismissal, before the content leaves the window")
-        XCTAssertFalse(page.showLogin(application: "验证应用", completion: { _ in XCTFail("A closing session must not start authentication") }))
-        XCTAssertNil(fixture.navigation.presentedViewController)
-        try await Task.sleep(nanoseconds: 400_000_000)
     }
 
     func testGameRetryAfterActualWebContentExitRemountsPageAndPreservesStorage() async throws {

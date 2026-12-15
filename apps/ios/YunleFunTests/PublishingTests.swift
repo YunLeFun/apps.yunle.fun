@@ -76,7 +76,7 @@ final class PublishingServiceTests: XCTestCase {
         XCTAssertEqual(app.marketState.label, "尚未投稿"); XCTAssertEqual(app.marketState.action, .submit)
         XCTAssertEqual(app.application.accessOwnerID, "owner")
         let request = try XCTUnwrap(fixture.requests.first), body = try publishingBody(request)
-        XCTAssertEqual(request.httpMethod, "POST"); XCTAssertEqual(request.url?.path, "/api/apps/submissions")
+        XCTAssertEqual(request.httpMethod, "POST"); XCTAssertEqual(request.url?.path, "/v1/apps/submissions")
         XCTAssertEqual(body["kind"] as? String, "first_party")
         XCTAssertEqual(body["audience"] as? String, "public")
         for key in ["ownerUid", "_openid", "submitterUid", "reviewStatus", "publicationStatus", "isOfficial", "coinCost"] { XCTAssertNil(body[key], key) }
@@ -91,7 +91,7 @@ final class PublishingServiceTests: XCTestCase {
     }
     func testMarketSubmissionAndDelistingNeedMatchingPositiveReceipts() async throws {
         let (service, fixture) = service([(200, #"{"appId":"app-one","submissionId":"revision-two","reviewStatus":"pending"}"#),
-            (200, #"{"appId":"different","submissionId":"revision-two","reviewStatus":"pending"}"#), (200, #"{"success":false}"#), (200, #"{"success":true}"#)])
+            (200, #"{"appId":"different","submissionId":"revision-two","reviewStatus":"pending"}"#), (200, #"{"ok":true,"appId":"different"}"#), (200, #"{"ok":true,"appId":"app-one"}"#)])
         let receipt = try await service.submit(id: "app-one", makePublic: true, shortName: "my-app", writeVersion: publishingVersion, identity: identity)
         XCTAssertEqual(receipt.reviewStatus, .pending)
         let body = try publishingBody(XCTUnwrap(fixture.requests.first))
@@ -584,8 +584,8 @@ final class WebBuildTransportTests: XCTestCase {
         try await service.submit(project: published, shortName: "reading-club", identity: identity)
 
         let requests = fixture.requests
-        XCTAssertEqual(requests.first?.url?.path, "/api/web-builds/availability")
-        XCTAssertEqual(requests.dropFirst().compactMap { $0.url?.path }, Array(repeating: "/api/web-builds", count: 4))
+        XCTAssertEqual(requests.first?.url?.path, "/v1/apps/web-builds/availability")
+        XCTAssertEqual(requests.dropFirst().compactMap { $0.url?.path }, Array(repeating: "/v1/apps/web-builds", count: 4))
         XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer web-build-test" })
         let commands = try requests.dropFirst().map(publishingBody)
         XCTAssertNil(commands[0]["id"])
@@ -596,7 +596,7 @@ final class WebBuildTransportTests: XCTestCase {
 
     func testMembershipDenialIsDistinctFromOtherForbiddenResponses() async throws {
         let (service, _) = makeService([
-            (403, #"{"data":{"code":"MEMBERSHIP_REQUIRED"}}"#),
+            (403, #"{"code":"MEMBERSHIP_REQUIRED"}"#),
             (403, #"{"statusCode":403}"#),
         ])
         do {

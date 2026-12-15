@@ -5,7 +5,6 @@ struct AppRootView: View {
     @State private var discoveryPath = NavigationPath()
     @State private var workshopPath = NavigationPath()
     @StateObject private var feedbackLogin = FeedbackLoginCoordinator()
-    @StateObject private var crossAppAuthorization = CrossAppAuthorizationCoordinator()
     @StateObject private var screenshotFeedback = ScreenshotFeedbackCoordinator()
     @StateObject private var gameLogin = NativeGameLoginCoordinator()
     @State private var deferredGameLaunch = NativeGameDeferredLaunchCoordinator()
@@ -87,15 +86,6 @@ struct AppRootView: View {
                     createdRoom = (room, selection.boundary)
                 }
             }
-            .accessibilityHidden(crossAppAuthorization.isChecking)
-            .overlay {
-                if crossAppAuthorization.isChecking {
-                    CrossAppAuthorizationProgressView { crossAppAuthorization.cancelCheck(runtime: runtime) }
-                }
-            }
-            .background(EmptyView().alert(item: $crossAppAuthorization.issue) { issue in
-                Alert(title: Text(issue.title), message: Text(issue.message), dismissButton: .default(Text("好")))
-            })
             .sheet(item: Binding(get: { feedbackLogin.login }, set: { if $0 == nil { feedbackLogin.presentationEnded() } }),
                    onDismiss: {
                 if feedbackLogin.didDismiss(current: accountBoundary, isUsable: accounts.user?.isUsable == true,
@@ -198,11 +188,6 @@ struct AppRootView: View {
     }
 
     private func handleLink(_ url: URL) {
-        // 跨 App 授权入口优先：只弹授权面板，不切换 Tab、不打断当前页面
-        if crossAppAuthorization.handle(url, runtime: runtime, accounts: accounts) {
-            screenshotFeedback.cancelPendingLogin()
-            return
-        }
         if let link = ConversationCardLink.parse(url) {
             screenshotFeedback.cancelPendingLogin()
             let action = NativeGameLaunchIntent.card(link)

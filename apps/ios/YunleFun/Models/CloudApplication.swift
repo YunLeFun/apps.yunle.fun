@@ -110,7 +110,7 @@ struct CloudApplication: Codable, Identifiable, Hashable {
     }
     var runtimeTrustedHosts: [String] {
         // A public personal revision has not necessarily passed market review.
-        // It cannot extend the bridge/SSO host allowlist using its own metadata.
+        // It cannot extend the bridge host allowlist using its own metadata.
         personalMarketOwnerLogin == nil ? trustedHosts ?? [] : []
     }
     var shareURL: URL {

@@ -15,7 +15,7 @@ function fixture() {
   const objects = new Map()
   const env = {
     WEB_BUILD_WRITE_TOKEN: token,
-    APPS_ORIGIN: 'https://apps.yunle.fun',
+    API_ORIGIN: 'https://api.yunle.fun',
     PAGES: {
       async put(key, bytes, options) {
         assert.equal(options.onlyIf.get('if-none-match'), '*')
@@ -61,7 +61,8 @@ it('serves static HTML through both URLs and revokes direct versions when the pr
   await upload(env, next, '<h1>新版</h1>')
   let disabled = false
   vi.stubGlobal('fetch', async (url, options) => {
-    assert.equal(url.origin, env.APPS_ORIGIN)
+    assert.equal(url.origin, env.API_ORIGIN)
+    assert.ok(url.pathname.startsWith(`/v1/apps/web-builds/public/${project}`))
     assert.equal(options.redirect, 'manual')
     assert.equal(options.headers, undefined)
     if (disabled)

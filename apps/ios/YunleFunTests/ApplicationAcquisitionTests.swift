@@ -9,7 +9,7 @@ final class ApplicationAcquisitionServiceTests: XCTestCase {
         _ = try await service.resolve(appID: "paid-app", expectedCoinCost: 10, identity: .init(userID: "alice", accessToken: "fixture-only"))
         let request = try XCTUnwrap(fixture.requests.first)
         let fields = try JSONSerialization.jsonObject(with: walletRequestBody(request)) as! [String: Any]
-        XCTAssertEqual(request.url?.path, "/api/apps/acquisition")
+        XCTAssertEqual(request.url?.path, "/v1/apps/acquisition")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-only")
         XCTAssertEqual(Set(fields.keys), ["appId", "action", "expectedCoinCost"])
         XCTAssertEqual(fields["expectedCoinCost"] as? Int, 10)

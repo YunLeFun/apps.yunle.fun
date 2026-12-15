@@ -14,8 +14,8 @@ struct HomeSyncService: HomeSyncServing {
         components.queryItems = [URLQueryItem(name: "schema", value: String(HomeScreenWrite.schemaVersion))]
         return components.url!
     }
-    init(session: URLSession? = nil, origin: URL = URL(string: "https://apps.yunle.fun")!) {
-        endpoint = origin.appendingPathComponent("api/home-screen")
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
+        endpoint = origin.appendingPathComponent("v1/apps/home-screen")
         if let session { self.session = session }
         else {
             let config = URLSessionConfiguration.ephemeral
@@ -60,7 +60,7 @@ struct HomeSyncService: HomeSyncServing {
         if http.statusCode == 403 { throw HomeSyncError.forbidden }
         if http.statusCode == 409,
            let failure = try? JSONDecoder().decode(Failure.self, from: data) {
-            if failure.data?.code == "HOME_CONFLICT", let remote = failure.data?.current {
+            if failure.code == "HOME_CONFLICT", let remote = failure.current {
                 try remote.validate()
                 throw HomeSyncError.conflict(remote)
             }
@@ -74,8 +74,8 @@ struct HomeSyncService: HomeSyncServing {
         return remote
     }
     private struct Failure: Decodable {
-        let data: Details?
-        struct Details: Decodable { let code: String?; let current: RemoteHomeScreen? }
+        let code: String
+        let current: RemoteHomeScreen?
     }
 }
 

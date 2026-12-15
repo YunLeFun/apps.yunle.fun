@@ -4,8 +4,8 @@ import android.app.Activity
 import android.os.Bundle
 import `fun`.yunle.apps.account.YunleOidcAuthBroker
 
-/** Receives state-bound SSO, OIDC login, or external OAuth results for the active host session. */
-class HostSsoCallbackActivity : Activity() {
+/** Receives state-bound OIDC login, or external OAuth results for the active host session. */
+class OAuthCallbackActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (AndroidPrivacyConsent.isAccepted(this)) {

@@ -254,7 +254,7 @@ final class NativeGameRuntimeTests: XCTestCase {
         accounts.prepareInitialRestore()
         await accounts.consumeInitialRestore()
         XCTAssertEqual(accounts.user, host)
-        fixture.runtime.configureAuthorization(accounts: accounts)
+        fixture.runtime.configureAccounts(accounts)
         try await fixture.wait { !fixture.runtime.isIdentityCleanupPending }
 
         let room = try NativeGameRoomIntent(input: "ABC234")

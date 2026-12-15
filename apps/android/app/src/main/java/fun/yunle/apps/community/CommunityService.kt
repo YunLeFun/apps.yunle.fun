@@ -1,5 +1,6 @@
 package `fun`.yunle.apps.community
 
+import `fun`.yunle.apps.account.YunleAuthService
 import `fun`.yunle.apps.CatalogApp
 import `fun`.yunle.apps.account.AccountException
 import `fun`.yunle.apps.account.AuthorizedAccount
@@ -346,7 +347,7 @@ internal interface CommunityServing {
 }
 
 internal class CommunityService(
-    private val origin: String = "https://apps.yunle.fun",
+    private val origin: String = YunleAuthService.PLATFORM_API_ORIGIN,
 ) : CommunityServing {
     private val baseUrl = origin.trimEnd('/')
 
@@ -354,7 +355,7 @@ internal class CommunityService(
         val key = CommunityValidation.requireIdentifier(appKey)
         val encoded = URLEncoder.encode(key, Charsets.UTF_8.name()).replace("+", "%20")
         val data = requestEnvelopeData(
-            urlString = "$baseUrl/api/reviews?appKey=$encoded",
+            urlString = "$baseUrl/v1/reviews?appKey=$encoded",
             identity = identity,
             requireData = true,
         ) ?: throw CommunityException(CommunityError.INVALID_RESPONSE)
@@ -402,7 +403,7 @@ internal class CommunityService(
             body.put("title", trimmedTitle)
         }
         val data = requestEnvelopeData(
-            urlString = "$baseUrl/api/reviews",
+            urlString = "$baseUrl/v1/reviews",
             method = "POST",
             fields = body,
             identity = identity,
@@ -422,7 +423,7 @@ internal class CommunityService(
         val normalizedId = CommunityValidation.requireIdentifier(id)
         val segment = URLEncoder.encode(normalizedId, Charsets.UTF_8.name()).replace("+", "%20")
         requestEnvelopeData(
-            urlString = "$baseUrl/api/reviews/$segment",
+            urlString = "$baseUrl/v1/reviews/$segment",
             method = "DELETE",
             identity = identity,
             requireData = false,
@@ -448,7 +449,7 @@ internal class CommunityService(
             body.put("detail", detail)
         }
         val data = requestEnvelopeData(
-            urlString = "$baseUrl/api/reports",
+            urlString = "$baseUrl/v1/reports",
             method = "POST",
             fields = body,
             identity = identity,
@@ -459,7 +460,7 @@ internal class CommunityService(
 
     override suspend fun myReports(identity: AuthorizedAccount): List<MyReport> {
         val data = requestEnvelopeData(
-            urlString = "$baseUrl/api/reports",
+            urlString = "$baseUrl/v1/reports",
             identity = identity,
             requireData = true,
         ) ?: throw CommunityException(CommunityError.INVALID_RESPONSE)

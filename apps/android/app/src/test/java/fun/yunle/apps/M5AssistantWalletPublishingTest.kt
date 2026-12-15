@@ -200,7 +200,7 @@ class M5AssistantWalletPublishingTest {
                 else -> StubHttp(status = 404)
             }
         }.use { server ->
-            val service = AssistantService(apiOrigin = server.origin, appsOrigin = server.origin)
+            val service = AssistantService(apiOrigin = server.origin)
             val input = AssistantRunInput(
                 threadId = "t2",
                 runId = "r2",
@@ -378,20 +378,20 @@ class M5AssistantWalletPublishingTest {
 
         LocalStubServer { req ->
             when {
-                req.method == "GET" && req.path == "/api/apps/access" -> StubHttp(
+                req.method == "GET" && req.path == "/v1/apps/access" -> StubHttp(
                     bodyBytes = """{"writePreconditionVersion":1,"canSubmitFirstParty":true,"thirdPartyEnabled":false,"thirdPartyMessage":""}""".toByteArray(Charsets.UTF_8),
                 )
-                req.method == "GET" && req.path == "/api/apps/mine" -> StubHttp(
+                req.method == "GET" && req.path == "/v1/apps/mine" -> StubHttp(
                     bodyBytes = JSONObject().put("items", JSONArray().put(savedAppJson)).toString().toByteArray(Charsets.UTF_8),
                 )
-                req.method == "POST" && req.path == "/api/apps/submissions" -> StubHttp(
+                req.method == "POST" && req.path == "/v1/apps/submissions" -> StubHttp(
                     bodyBytes = JSONObject()
                         .put("app", savedAppJson)
                         .put("submission", savedAppJson.getJSONObject("latestSubmission"))
                         .toString()
                         .toByteArray(Charsets.UTF_8),
                 )
-                req.method == "POST" && req.path == "/api/apps/app_pub_1/submissions" -> if (conflictSave) {
+                req.method == "POST" && req.path == "/v1/apps/app_pub_1/submissions" -> if (conflictSave) {
                     StubHttp(status = 412)
                 } else {
                     StubHttp(
@@ -402,13 +402,13 @@ class M5AssistantWalletPublishingTest {
                             .toByteArray(Charsets.UTF_8),
                     )
                 }
-                req.method == "POST" && req.path == "/api/apps/app_pub_1/public-market" -> StubHttp(
+                req.method == "POST" && req.path == "/v1/apps/app_pub_1/public-market" -> StubHttp(
                     bodyBytes = """{"appId":"app_pub_1","submissionId":"sub_1","reviewStatus":"pending"}""".toByteArray(Charsets.UTF_8),
                 )
-                req.method == "DELETE" && req.path == "/api/apps/app_pub_1" -> StubHttp(
-                    bodyBytes = """{"success":true}""".toByteArray(Charsets.UTF_8),
+                req.method == "DELETE" && req.path == "/v1/apps/app_pub_1" -> StubHttp(
+                    bodyBytes = """{"ok":true,"appId":"app_pub_1"}""".toByteArray(Charsets.UTF_8),
                 )
-                req.method == "POST" && req.path == "/api/apps/icon-assets" -> StubHttp(
+                req.method == "POST" && req.path == "/v1/apps/icon-assets" -> StubHttp(
                     bodyBytes = JSONObject()
                         .put("fileID", "https://cdn.yunle.fun/app-icons/0123456789abcdef/11111111-2222-3333-4444-555555555555.png")
                         .put("role", "app-icon")

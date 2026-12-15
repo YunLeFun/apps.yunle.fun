@@ -52,7 +52,7 @@ struct DiagnosticService: DiagnosticServing {
     let origin: URL
     private let now: @Sendable () -> Date
 
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin,
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin,
          now: @escaping @Sendable () -> Date = { Date() }) {
         self.origin = origin; self.now = now
         // Preserve an injected protocol stack while enforcing the same privacy policy.
@@ -72,7 +72,7 @@ struct DiagnosticService: DiagnosticServing {
         let frozen = try DiagnosticUploadRules.normalize(payload, now: started)
         let body = try DiagnosticUploadRules.encoder().encode(frozen)
         guard body.count <= DiagnosticUploadRules.maximumBodyBytes else { throw DiagnosticError.tooLarge }
-        let url = origin.appendingPathComponent("api/diagnostics/logs")
+        let url = origin.appendingPathComponent("v1/diagnostics/logs")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"; request.httpBody = body
         request.cachePolicy = .reloadIgnoringLocalCacheData

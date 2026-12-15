@@ -10,7 +10,7 @@ protocol CommunityServing: Sendable {
 struct CommunityService: CommunityServing {
     let session: URLSession
     let origin: URL
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         self.origin = origin
         if let session { self.session = session }
         else {
@@ -22,7 +22,7 @@ struct CommunityService: CommunityServing {
         }
     }
     func reviews(appKey: String, identity: AuthorizedAccount?) async throws -> ReviewList {
-        var parts = URLComponents(url: origin.appendingPathComponent("api/reviews"), resolvingAgainstBaseURL: false)!
+        var parts = URLComponents(url: origin.appendingPathComponent("v1/reviews"), resolvingAgainstBaseURL: false)!
         parts.queryItems = [URLQueryItem(name: "appKey", value: appKey)]
         let result: Envelope<ReviewList> = try await request(parts.url!, identity: identity)
         guard let list = result.data else { throw CommunityError.invalidResponse }
@@ -31,7 +31,7 @@ struct CommunityService: CommunityServing {
     }
     func submit(appKey: String, draft: ReviewDraft, identity: AuthorizedAccount) async throws -> ReviewSubmission {
         guard draft.isValid else { throw CommunityError.invalidInput }
-        let result: Envelope<ReviewSubmission> = try await request(origin.appendingPathComponent("api/reviews"), method: "POST",
+        let result: Envelope<ReviewSubmission> = try await request(origin.appendingPathComponent("v1/reviews"), method: "POST",
             fields: ["appKey": appKey, "rating": draft.rating,
                      "title": draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
                      "content": draft.content.trimmingCharacters(in: .whitespacesAndNewlines)], identity: identity)
@@ -41,20 +41,20 @@ struct CommunityService: CommunityServing {
     }
     func delete(reviewID: String, identity: AuthorizedAccount) async throws {
         guard CommunityValue.identifier(reviewID) else { throw CommunityError.invalidInput }
-        let _: Envelope<Empty> = try await request(origin.appendingPathComponent("api/reviews").appendingPathComponent(reviewID),
+        let _: Envelope<Empty> = try await request(origin.appendingPathComponent("v1/reviews").appendingPathComponent(reviewID),
                                                    method: "DELETE", identity: identity)
     }
     func report(target: ReportTarget, reason: ReportReason, detail: String, identity: AuthorizedAccount) async throws {
         guard !target.id.isEmpty, detail.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count <= 500 else {
             throw CommunityError.invalidInput
         }
-        let result: Envelope<ReportReceipt> = try await request(origin.appendingPathComponent("api/reports"), method: "POST",
+        let result: Envelope<ReportReceipt> = try await request(origin.appendingPathComponent("v1/reports"), method: "POST",
             fields: ["targetType": target.type.rawValue, "targetId": target.id, "appKey": target.appKey,
                      "reason": reason.rawValue, "detail": detail.trimmingCharacters(in: .whitespacesAndNewlines)], identity: identity)
         guard let receipt = result.data, CommunityValue.identifier(receipt.id) else { throw CommunityError.invalidResponse }
     }
     func reports(identity: AuthorizedAccount) async throws -> [MyReport] {
-        let result: Envelope<ReportList> = try await request(origin.appendingPathComponent("api/reports"), identity: identity)
+        let result: Envelope<ReportList> = try await request(origin.appendingPathComponent("v1/reports"), identity: identity)
         guard let reports = result.data?.reports, reports.count <= 50,
               Set(reports.map(\.id)).count == reports.count else { throw CommunityError.invalidResponse }
         for report in reports { try report.validate() }

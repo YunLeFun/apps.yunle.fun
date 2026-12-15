@@ -7,8 +7,8 @@ protocol AssistantRolloutServing: Sendable {
 struct AssistantRolloutService: AssistantRolloutServing {
     private let session: URLSession
     private let endpoint: URL
-    init(session: URLSession? = nil, origin: URL = URL(string: "https://apps.yunle.fun")!) {
-        endpoint = origin.appendingPathComponent("api/features")
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
+        endpoint = origin.appendingPathComponent("v1/apps/features")
         if let session { self.session = session }
         else {
             // Public, identity-free request: no cookies, credentials or disk cache.

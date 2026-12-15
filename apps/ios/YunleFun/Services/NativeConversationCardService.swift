@@ -12,7 +12,7 @@ struct NativeConversationCardService: NativeConversationCardServing {
     let session: URLSession
     let origin: URL
 
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         self.origin = origin
         if let session { self.session = session }
         else {
@@ -69,7 +69,7 @@ struct NativeConversationCardService: NativeConversationCardServing {
     }
 
     private func request(_ reference: ConversationCardReference, identity: AuthorizedAccount, streaming: Bool = false) -> URLRequest {
-        let root = origin.appendingPathComponent("api/conversation-cards")
+        let root = origin.appendingPathComponent("v1/apps/conversation-cards")
             .appendingPathComponent(reference.type).appendingPathComponent(reference.instanceId)
         let url = streaming ? root.appendingPathComponent("events") : root
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)

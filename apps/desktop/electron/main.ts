@@ -295,7 +295,7 @@ else {
     const catalogSession = session.fromPartition(CATALOG_NETWORK_PARTITION, { cache: false })
     catalog = new PublicCatalog({
       cacheFile: path.join(app.getPath('userData'), 'public-catalog.json'),
-      endpoint: testOrigin ? `${testOrigin}/api/apps/public` : undefined,
+      endpoint: testOrigin ? `${testOrigin}/v1/apps/public` : undefined,
       testOrigin,
       fetcher: (input, init) => catalogSession.fetch(input instanceof URL ? input.href : input, init),
       onChange(value) {

@@ -104,9 +104,6 @@ import `fun`.yunle.apps.ui.workshop.MyWorkshopsSheet
 import `fun`.yunle.apps.ui.workshop.PublicWorkshopSheet
 import `fun`.yunle.apps.ui.workshop.WorkshopLookupDialog
 import `fun`.yunle.apps.wallet.OnlineWebBillingProvider
-import `fun`.yunle.apps.webruntime.HostAuthorizationError
-import `fun`.yunle.apps.webruntime.HostAuthorizationException
-import `fun`.yunle.apps.webruntime.HostSsoPolicy
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -965,17 +962,9 @@ class MainActivity : ComponentActivity() {
                     linkDialogDestination?.let { destination ->
                         IncomingDestinationDialog(
                             destination = destination,
-                            activeUser = accountOverview.activeUser,
                             onOpenWeb = { url ->
                                 linkDialogDestination = null
                                 openInCustomTab(this@MainActivity, Uri.parse(url))
-                            },
-                            onNavigateToMe = {
-                                linkDialogDestination = null
-                                selectedTab = AppTab.ME
-                            },
-                            onDeliverCrossAppCallback = { callbackUrl ->
-                                openCrossAppCallback(this@MainActivity, callbackUrl)
                             },
                             onDismiss = { linkDialogDestination = null },
                         )
@@ -1189,10 +1178,7 @@ private fun WorkshopTabContent(
 @Composable
 private fun IncomingDestinationDialog(
     destination: NativeDestination,
-    activeUser: AccountUser?,
     onOpenWeb: (String) -> Unit,
-    onNavigateToMe: () -> Unit,
-    onDeliverCrossAppCallback: (String) -> Boolean,
     onDismiss: () -> Unit,
 ) {
     when (destination) {
@@ -1234,260 +1220,7 @@ private fun IncomingDestinationDialog(
             )
         }
 
-        NativeDestination.InvalidCrossAppAuth -> {
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                title = { Text("该授权请求无效") },
-                text = { Text("请回到发起登录的 App 重新尝试。") },
-                confirmButton = {
-                    Button(onClick = onDismiss) {
-                        Text("知道了")
-                    }
-                },
-            )
-        }
-
-        is NativeDestination.CrossAppAuth -> {
-            CrossAppAuthDialog(
-                request = destination.request,
-                activeUser = activeUser,
-                onNavigateToMe = onNavigateToMe,
-                onDeliverCallback = onDeliverCrossAppCallback,
-                onDismiss = onDismiss,
-            )
-        }
     }
-}
-
-@Composable
-private fun CrossAppAuthDialog(
-    request: CrossAppAuthorizationRequest,
-    activeUser: AccountUser?,
-    onNavigateToMe: () -> Unit,
-    onDeliverCallback: (String) -> Boolean,
-    onDismiss: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var policy by remember(request) { mutableStateOf<HostSsoPolicy?>(null) }
-    var issueTitle by remember(request) { mutableStateOf<String?>(null) }
-    var issueMessage by remember(request) { mutableStateOf<String?>(null) }
-    var isResolving by remember(request) { mutableStateOf(true) }
-    var isIssuing by remember(request) { mutableStateOf(false) }
-
-    LaunchedEffect(request) {
-        isResolving = true
-        issueTitle = null
-        issueMessage = null
-        policy = null
-        runCatching {
-            YunleContainer.hostAuthService.resolve(request.toHostSsoRequest())
-        }.fold(
-            onSuccess = {
-                policy = it
-                isResolving = false
-            },
-            onFailure = { error ->
-                isResolving = false
-                val authError = (error as? HostAuthorizationException)?.error
-                if (authError == HostAuthorizationError.INVALID_REQUEST) {
-                    issueTitle = "该授权请求无效"
-                    issueMessage = "请回到发起登录的 App 重新尝试。"
-                } else {
-                    issueTitle = "暂时无法验证登录请求"
-                    issueMessage = "请回到发起登录的 App 重试。"
-                }
-            },
-        )
-    }
-
-    val currentPolicy = policy
-    when {
-        isResolving -> {
-            AlertDialog(
-                onDismissRequest = {},
-                title = { Text("正在验证登录请求…") },
-                text = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator()
-                        Text("正在确认请求来源与权限范围", style = MaterialTheme.typography.bodyMedium)
-                    }
-                },
-                confirmButton = {},
-                dismissButton = {
-                    TextButton(onClick = onDismiss) {
-                        Text("取消")
-                    }
-                },
-            )
-        }
-
-        issueTitle != null || currentPolicy == null -> {
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                title = { Text(issueTitle ?: "暂时无法验证登录请求") },
-                text = { Text(issueMessage ?: "请回到发起登录的 App 重试。") },
-                confirmButton = {
-                    Button(onClick = onDismiss) {
-                        Text("知道了")
-                    }
-                },
-            )
-        }
-
-        activeUser?.isUsable != true -> {
-            AlertDialog(
-                onDismissRequest = {
-                    CrossAppRedirect.Denied.callbackUrl(request)?.let(onDeliverCallback)
-                    onDismiss()
-                },
-                title = { Text("${currentPolicy.applicationName} 申请使用你的云乐坊账号") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("来源：${currentPolicy.applicationOrigin}", style = MaterialTheme.typography.bodySmall)
-                        Text("请先登录云乐坊账号后再确认授权。")
-                    }
-                },
-                confirmButton = {
-                    Button(onClick = onNavigateToMe) {
-                        Text("去登录")
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        onClick = {
-                            CrossAppRedirect.Denied.callbackUrl(request)?.let(onDeliverCallback)
-                            onDismiss()
-                        },
-                    ) {
-                        Text("取消")
-                    }
-                },
-            )
-        }
-
-        else -> {
-            AlertDialog(
-                onDismissRequest = {
-                    if (!isIssuing) {
-                        CrossAppRedirect.Denied.callbackUrl(request)?.let(onDeliverCallback)
-                        onDismiss()
-                    }
-                },
-                title = { Text("${currentPolicy.applicationName} 申请使用你的云乐坊账号") },
-                text = {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = "来源：${currentPolicy.applicationOrigin}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = "授权权限：${currentPolicy.permissionDescription}",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = "当前账号：${activeUser.displayName}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        enabled = !isIssuing,
-                        onClick = {
-                            val expectedUid = activeUser.id
-                            val expectedGen = YunleContainer.accounts.identityGeneration.value
-                            isIssuing = true
-                            scope.launch {
-                                val result = runCatching {
-                                    val identity = YunleContainer.accounts.authorization(forceRefresh = false)
-                                    if (YunleContainer.accounts.identityGeneration.value != expectedGen ||
-                                        YunleContainer.accounts.user?.id != expectedUid
-                                    ) {
-                                        error("account changed")
-                                    }
-                                    val issued = YunleContainer.hostAuthService.issue(
-                                        request = request.toHostSsoRequest(),
-                                        identity = identity,
-                                    )
-                                    if (YunleContainer.accounts.identityGeneration.value != expectedGen ||
-                                        YunleContainer.accounts.user?.id != expectedUid
-                                    ) {
-                                        error("account changed")
-                                    }
-                                    issued
-                                }
-                                isIssuing = false
-                                result.fold(
-                                    onSuccess = { issued ->
-                                        val callbackUrl = CrossAppRedirect.Approved(issued.code).callbackUrl(request)
-                                        if (callbackUrl != null && onDeliverCallback(callbackUrl)) {
-                                            onDismiss()
-                                        } else {
-                                            issueTitle = "无法返回${currentPolicy.applicationName}"
-                                            issueMessage = "请更新${currentPolicy.applicationName}后重试。本次授权已作废。"
-                                        }
-                                    },
-                                    onFailure = {
-                                        issueTitle = "暂时无法完成授权"
-                                        issueMessage = "账号状态已变化或服务暂不可用，请重试。"
-                                    },
-                                )
-                            }
-                        },
-                    ) {
-                        if (isIssuing) {
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("授权中…")
-                        } else {
-                            Text("确认授权")
-                        }
-                    }
-                },
-                dismissButton = {
-                    TextButton(
-                        enabled = !isIssuing,
-                        onClick = {
-                            CrossAppRedirect.Denied.callbackUrl(request)?.let(onDeliverCallback)
-                            onDismiss()
-                        },
-                    ) {
-                        Text("取消")
-                    }
-                },
-            )
-        }
-    }
-}
-
-private fun openCrossAppCallback(activity: ComponentActivity, callbackUrl: String): Boolean {
-    val uri = runCatching { Uri.parse(callbackUrl) }.getOrNull() ?: return false
-    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-        addCategory(Intent.CATEGORY_BROWSABLE)
-        if (Build.VERSION.SDK_INT >= 30) {
-            addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
-        }
-    }
-    val resolved = activity.packageManager.resolveActivity(intent, 0)
-    if (resolved?.activityInfo?.packageName == activity.packageName) return false
-    if (Build.VERSION.SDK_INT < 30) {
-        val targetPackage = resolved?.activityInfo?.packageName ?: return false
-        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).addCategory(Intent.CATEGORY_BROWSABLE)
-        val browserPackages = activity.packageManager.queryIntentActivities(probe, 0)
-            .mapNotNullTo(mutableSetOf()) { it.activityInfo?.packageName }
-        if (browserPackages.contains(targetPackage)) return false
-    }
-    return runCatching {
-        activity.startActivity(intent)
-        true
-    }.getOrDefault(false)
 }
 
 internal fun openInCustomTab(context: Context, uri: Uri) {

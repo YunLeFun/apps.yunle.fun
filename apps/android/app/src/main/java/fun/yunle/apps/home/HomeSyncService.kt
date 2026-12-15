@@ -1,5 +1,6 @@
 package `fun`.yunle.apps.home
 
+import `fun`.yunle.apps.account.YunleAuthService
 import `fun`.yunle.apps.account.AuthorizedAccount
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,7 +18,7 @@ internal interface HomeSyncServing {
 internal class HomeSyncService(
     private val origin: String = DEFAULT_ORIGIN,
 ) : HomeSyncServing {
-    private val endpoint: String = "${origin.trimEnd('/')}/api/home-screen"
+    private val endpoint: String = "${origin.trimEnd('/')}/v1/apps/home-screen"
     private val readEndpoint: String = "$endpoint?schema=${HomeScreenWrite.SCHEMA_VERSION}"
 
     override suspend fun load(identity: AuthorizedAccount): RemoteHomeScreen =
@@ -81,9 +82,8 @@ internal class HomeSyncService(
                 ?: throw HomeSyncException(HomeSyncError.INVALID_RESPONSE)
 
             if (status == 409) {
-                val data = json.optJSONObject("data")
-                val code = data?.optString("code")
-                val currentJson = data?.optJSONObject("current")
+                val code = json.optString("code")
+                val currentJson = json.optJSONObject("current")
                 if (code == "HOME_CONFLICT" && currentJson != null) {
                     val remote = RemoteHomeScreen.fromJson(currentJson)
                     throw HomeSyncException(HomeSyncError.CONFLICT, remoteConflict = remote)
@@ -120,7 +120,7 @@ internal class HomeSyncService(
     }
 
     companion object {
-        const val DEFAULT_ORIGIN = "https://apps.yunle.fun"
+        const val DEFAULT_ORIGIN = YunleAuthService.PLATFORM_API_ORIGIN
         private const val MAXIMUM_RESPONSE_BYTES = 2 * 1024 * 1024
     }
 }

@@ -37,7 +37,6 @@ import `fun`.yunle.apps.publishing.PublishingServing
 import `fun`.yunle.apps.wallet.PurchaseOwnershipJournal
 import `fun`.yunle.apps.wallet.WalletService
 import `fun`.yunle.apps.wallet.WalletServing
-import `fun`.yunle.apps.webruntime.HostAuthorizationService
 import `fun`.yunle.apps.webruntime.WebProfileRepository
 import `fun`.yunle.apps.workshop.WorkshopService
 import `fun`.yunle.apps.workshop.WorkshopServing
@@ -172,7 +171,6 @@ object YunleContainer {
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
     )
 
-    val hostAuthService: HostAuthorizationService = HostAuthorizationService()
     internal val workshopService: WorkshopServing = WorkshopService()
     internal val communityService: CommunityServing = CommunityService()
     internal val developerProfileService: DeveloperProfileServing = DeveloperProfileService()

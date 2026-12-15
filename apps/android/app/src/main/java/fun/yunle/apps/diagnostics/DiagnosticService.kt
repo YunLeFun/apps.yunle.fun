@@ -1,5 +1,6 @@
 package `fun`.yunle.apps.diagnostics
 
+import `fun`.yunle.apps.account.YunleAuthService
 import `fun`.yunle.apps.account.AccountError
 import `fun`.yunle.apps.account.AccountException
 import `fun`.yunle.apps.account.AccountRequestBoundary
@@ -542,7 +543,7 @@ internal class DiagnosticService(
     }
 
     companion object {
-        const val DEFAULT_ENDPOINT = "https://www.yunle.fun/api/diagnostics/logs"
+        const val DEFAULT_ENDPOINT = "${YunleAuthService.PLATFORM_API_ORIGIN}/v1/diagnostics/logs"
     }
 }
 

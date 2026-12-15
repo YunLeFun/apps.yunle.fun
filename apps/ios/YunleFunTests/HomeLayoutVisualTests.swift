@@ -690,7 +690,7 @@ private final class HomeStateFixture {
         animationsWereEnabled = UIView.areAnimationsEnabled
         UIView.setAnimationsEnabled(false)
         window.rootViewController = controller; window.makeKeyAndVisible()
-        runtime.configureAuthorization(accounts: accounts)
+        runtime.configureAccounts(accounts)
         runtime.anchor = controller
     }
 

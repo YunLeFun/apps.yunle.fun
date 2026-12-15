@@ -47,7 +47,7 @@ protocol ApplicationAcquisitionServing: Sendable {
 struct ApplicationAcquisitionService: ApplicationAcquisitionServing {
     let session: URLSession
     let origin: URL
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         self.origin = origin
         if let session { self.session = session }
         else {
@@ -60,7 +60,7 @@ struct ApplicationAcquisitionService: ApplicationAcquisitionServing {
     func resolve(appID: String, expectedCoinCost: Int?, identity: AuthorizedAccount) async throws -> ApplicationAcquisitionQuote {
         guard appID.range(of: #"^[\w-]{1,128}$"#, options: .regularExpression) != nil,
               expectedCoinCost.map({ $0 > 0 && $0 <= 9_007_199_254_740_991 }) ?? true else { throw ApplicationAcquisitionError.invalidResponse }
-        var request = URLRequest(url: origin.appendingPathComponent("api/apps/acquisition"))
+        var request = URLRequest(url: origin.appendingPathComponent("v1/apps/acquisition"))
         request.httpMethod = "POST"; request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(identity.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

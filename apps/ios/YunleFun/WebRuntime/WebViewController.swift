@@ -97,8 +97,6 @@ class WebViewController: UIViewController {
     var onMinimize: (() -> Void)?
     /// 用户点击「查看详情与评价」，由插件层通知 JS 跳转站内详情页
     var onDetail: ((String) -> Void)?
-    /// 可信页面请求宿主代为签发一次性 SSO code；宿主不会向页面暴露自身 token。
-    var onAuthorizationRequest: ((String, String, [String: Any]) -> Void)?
     /// Optional narrow lifecycle channel for the native game host. The host
     /// binds each message to its own launch ID, game, mode and account boundary.
     var onGameLifecycleMessage: (([String: Any], URL) -> Void)?
@@ -230,7 +228,6 @@ class WebViewController: UIViewController {
     }
     private var pendingAuthorizations: [String: PendingAuthorization] = [:]
     private var systemAuthenticationSession: ASWebAuthenticationSession?
-    private var systemAuthorization: NativeSsoSystemAuthorization?
     private var systemExternalAuthorization: NativeExternalSystemAuthorization?
 
     /// 标题栏内容区高度（safe-area 顶部以下）
@@ -1621,11 +1618,6 @@ class WebViewController: UIViewController {
             return false
         }
         pending.timeout.cancel()
-        if systemAuthorization?.requestId == requestId {
-            systemAuthenticationSession?.cancel()
-            systemAuthenticationSession = nil
-            systemAuthorization = nil
-        }
         if systemExternalAuthorization?.requestId == requestId {
             systemAuthenticationSession?.cancel()
             systemAuthenticationSession = nil
@@ -1637,131 +1629,6 @@ class WebViewController: UIViewController {
         else {
             pending.reply(result ?? [:], nil)
         }
-        return true
-    }
-
-    /// The consent sheet has its own user-controlled dwell time. Pause the
-    /// page request deadline while it is visible, then restart the 30 s broker
-    /// deadline only after the user has made a choice.
-    @discardableResult
-    func pauseAuthorizationTimeout(requestId: String) -> Bool {
-        guard let pending = pendingAuthorizations[requestId] else { return false }
-        pending.timeout.cancel()
-        let timeout = DispatchWorkItem { [weak self] in
-            _ = self?.resolveAuthorization(
-                requestId: requestId,
-                result: nil,
-                error: "authorization timed out")
-        }
-        pendingAuthorizations[requestId] = PendingAuthorization(
-            reply: pending.reply,
-            timeout: timeout,
-            request: pending.request,
-            sourceOrigin: pending.sourceOrigin)
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + Self.authorizationConsentTimeoutSeconds,
-            execute: timeout)
-        return true
-    }
-
-    @discardableResult
-    func resumeAuthorizationTimeout(requestId: String) -> Bool {
-        guard let pending = pendingAuthorizations[requestId] else { return false }
-        pending.timeout.cancel()
-        let timeout = DispatchWorkItem { [weak self] in
-            _ = self?.resolveAuthorization(
-                requestId: requestId,
-                result: nil,
-                error: "authorization timed out")
-        }
-        pendingAuthorizations[requestId] = PendingAuthorization(
-            reply: pending.reply,
-            timeout: timeout,
-            request: pending.request,
-            sourceOrigin: pending.sourceOrigin)
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + Self.authorizationTimeoutSeconds,
-            execute: timeout)
-        return true
-    }
-
-    @discardableResult
-    func beginOtherAccountAuthorization(requestId: String) -> Bool {
-        guard systemAuthenticationSession == nil,
-              let pending = pendingAuthorizations[requestId],
-              let request = NativeSsoProtocol.readRequest(pending.request),
-              let state = NativeSsoProtocol.randomState(),
-              let authorizationURL = NativeSsoProtocol.authorizationURL(
-                  request: request,
-                  state: state)
-        else {
-            return false
-        }
-
-        let session = ASWebAuthenticationSession(
-            url: authorizationURL,
-            callbackURLScheme: "yunlefun"
-        ) { [weak self] callbackURL, error in
-            DispatchQueue.main.async {
-                guard let self = self,
-                      self.systemAuthorization?.requestId == requestId
-                else {
-                    return
-                }
-                self.systemAuthenticationSession = nil
-                self.systemAuthorization = nil
-                if let callbackURL = callbackURL,
-                   let result = NativeSsoProtocol.readCallback(
-                       callbackURL,
-                       expectedState: state,
-                       request: request) {
-                    switch result {
-                    case let .success(code, issuer):
-                        _ = self.resolveAuthorization(
-                            requestId: requestId,
-                            result: ["ok": true, "code": code, "issuer": issuer],
-                            error: nil)
-                    case .denied:
-                        _ = self.resolveAuthorization(
-                            requestId: requestId,
-                            result: nil,
-                            error: "HOST_AUTH_DENIED")
-                    }
-                }
-                else {
-                    let code = (error as? ASWebAuthenticationSessionError)?.code
-                    _ = self.resolveAuthorization(
-                        requestId: requestId,
-                        result: nil,
-                        error: code == .canceledLogin
-                            ? "HOST_AUTH_DENIED"
-                            : "HOST_AUTH_FAILED")
-                }
-            }
-        }
-        session.presentationContextProvider = self
-        guard session.start() else {
-            return false
-        }
-
-        pending.timeout.cancel()
-        let timeout = DispatchWorkItem { [weak self] in
-            _ = self?.resolveAuthorization(
-                requestId: requestId,
-                result: nil,
-                error: "HOST_AUTH_FAILED")
-        }
-        pendingAuthorizations[requestId] = PendingAuthorization(
-            reply: pending.reply,
-            timeout: timeout,
-            request: pending.request,
-            sourceOrigin: pending.sourceOrigin)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 300, execute: timeout)
-        systemAuthorization = NativeSsoSystemAuthorization(
-            requestId: requestId,
-            state: state,
-            request: request)
-        systemAuthenticationSession = session
         return true
     }
 
@@ -1850,16 +1717,6 @@ class WebViewController: UIViewController {
         rejectPendingAuthorizations("browser closed")
     }
 
-    func authorizationEvent(requestId: String) -> [String: Any]? {
-        guard let pending = pendingAuthorizations[requestId] else { return nil }
-        return [
-            "requestId": requestId,
-            "sourceOrigin": pending.sourceOrigin,
-            "appId": appInfo?.id ?? "",
-            "request": pending.request,
-        ]
-    }
-
     func notifyHostIdentityChanged() {
         webView?.evaluateJavaScript(
             "window.dispatchEvent(new CustomEvent('ylf:host-identity-changed'));"
@@ -1869,7 +1726,6 @@ class WebViewController: UIViewController {
     private func rejectPendingAuthorizations(_ reason: String) {
         systemAuthenticationSession?.cancel()
         systemAuthenticationSession = nil
-        systemAuthorization = nil
         systemExternalAuthorization = nil
         let pending = pendingAuthorizations
         pendingAuthorizations.removeAll()
@@ -1990,12 +1846,6 @@ private enum NativeExternalAuthorizationProtocol {
     }
 }
 
-private struct NativeSsoSystemAuthorization {
-    let requestId: String
-    let state: String
-    let request: NativeSsoRequest
-}
-
 // MARK: - 页面 JSAPI 分发与鉴权
 
 /// JSAPI 权限级别
@@ -2016,7 +1866,6 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
             "setTitleBarVisible": .open,
             "close": .open,
             "openPaperStarHostMenu": .open,
-            "authorize": .trusted,
             "openAuthSession": .trusted,
             "haptic": .trusted,
             "setClipboard": .trusted,
@@ -2129,30 +1978,6 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
             moreTapped()
             reply(nil, nil)
 
-        case "authorize":
-            guard let sourceOrigin = sourceOrigin,
-                  let onAuthorizationRequest = onAuthorizationRequest
-            else {
-                reply(nil, "authorization broker unavailable")
-                return
-            }
-            let requestId = UUID().uuidString.lowercased()
-            let timeout = DispatchWorkItem { [weak self] in
-                _ = self?.resolveAuthorization(
-                    requestId: requestId,
-                    result: nil,
-                    error: "authorization timed out")
-            }
-            pendingAuthorizations[requestId] = PendingAuthorization(
-                reply: reply,
-                timeout: timeout,
-                request: params,
-                sourceOrigin: sourceOrigin)
-            DispatchQueue.main.asyncAfter(
-                deadline: .now() + Self.authorizationTimeoutSeconds,
-                execute: timeout)
-            onAuthorizationRequest(requestId, sourceOrigin, params)
-
         case "openAuthSession":
             guard let sourceOrigin = sourceOrigin else {
                 reply(nil, "authorization broker unavailable")
@@ -2243,8 +2068,6 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
         return ["x": rect.minX, "y": rect.minY, "width": rect.width, "height": rect.height]
     }
 
-    private static let authorizationTimeoutSeconds: TimeInterval = 30
-    private static let authorizationConsentTimeoutSeconds: TimeInterval = 5 * 60
     private static let externalAuthorizationTimeoutSeconds: TimeInterval = 5 * 60
 }
 

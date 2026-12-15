@@ -519,7 +519,7 @@ class M6SupportDiagnosticsTest {
             var badCode = false
             LocalStubHttp { req ->
                 assertEquals("POST", req.method)
-                assertEquals("/api/diagnostics/logs", req.path)
+                assertEquals("/v1/diagnostics/logs", req.path)
                 assertEquals("Bearer tok_diag", req.headers["authorization"])
                 val body = JSONObject(req.body)
                 assertEquals(1, body.getJSONArray("logs").length())
@@ -539,7 +539,7 @@ class M6SupportDiagnosticsTest {
                 )
             }.use { server ->
                 val diagService = DiagnosticService(
-                    endpoint = "${server.origin}/api/diagnostics/logs",
+                    endpoint = "${server.origin}/v1/diagnostics/logs",
                     nowMillis = { currentTime },
                 )
                 val receipt = diagService.upload(

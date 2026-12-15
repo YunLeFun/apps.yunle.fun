@@ -194,6 +194,13 @@ final class AssistantServiceTests: XCTestCase {
         let input = try JSONSerialization.jsonObject(with: walletRequestBody(request)) as! [String: Any]
         XCTAssertNil(input["userId"]); XCTAssertNil(input["apiKey"]); XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
     }
+    func testSearchReadsThePublicCatalogResponse() async throws {
+        let (service, fixture) = service(status: 200, body: #"{"apps":[]}"#, type: "application/json")
+        let cards = try await service.search(query: "clock", identity: .init(userID: "alice", accessToken: "fixture-only"))
+        XCTAssertTrue(cards.isEmpty)
+        XCTAssertEqual(fixture.requests.first?.url?.path, "/v1/apps/search")
+    }
+
     func testMemberRestrictionQuotaAndAccountOutageAreDistinct() async throws {
         for (status, body, expected) in [
             (401, "{}", AssistantError.unauthorized), (403, #"{"code":"MEMBERSHIP_REQUIRED"}"#, .membershipRequired),

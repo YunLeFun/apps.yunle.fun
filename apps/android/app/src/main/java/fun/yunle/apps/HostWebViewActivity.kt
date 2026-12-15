@@ -57,14 +57,9 @@ import `fun`.yunle.apps.diagnostics.DiagnosticLogLevel
 import `fun`.yunle.apps.games.NativeGameLaunchContext
 import `fun`.yunle.apps.games.NativeGameLaunchUrl
 import `fun`.yunle.apps.games.NativeGameLifecycleEvent
-import `fun`.yunle.apps.webruntime.HostAuthorizationException
-import `fun`.yunle.apps.webruntime.HostSsoRequest
-import `fun`.yunle.apps.webruntime.NativeAuthorizationSheet
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.FileInputStream
-import java.security.SecureRandom
-import java.util.Base64
 import java.util.UUID
 
 /** Android's platform-native WebView adapter for HostRuntime. */
@@ -108,7 +103,6 @@ class HostWebViewActivity : AppCompatActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pendingAuthorizations = mutableMapOf<String, PendingAuthorization>()
-    private var systemAuthorization: SystemAuthorization? = null
     private var systemExternalAuthorization: SystemExternalAuthorization? = null
     private var systemAuthorizationWasPaused = false
 
@@ -229,41 +223,12 @@ class HostWebViewActivity : AppCompatActivity() {
     ): Boolean {
         val pending = pendingAuthorizations.remove(requestId) ?: return false
         mainHandler.removeCallbacks(pending.timeout)
-        if (systemAuthorization?.requestId == requestId) systemAuthorization = null
         if (systemExternalAuthorization?.requestId == requestId) systemExternalAuthorization = null
         if (error != null) {
             replyError(pending.messageId, pending.replyProxy, error)
         } else {
             replySuccess(pending.messageId, pending.replyProxy, result ?: JSONObject())
         }
-        return true
-    }
-
-    private fun beginSystemAuthorization(requestId: String): Boolean {
-        if (systemAuthorization != null || systemExternalAuthorization != null) return false
-        val pending = pendingAuthorizations[requestId] ?: return false
-        val request = readSystemAuthorizationRequest(pending.request) ?: return false
-        val state = randomBase64Url()
-        val authorizationUrl = runCatching {
-            Uri.parse(HostSsoProtocol.buildAuthorizationUrl(request, state))
-        }.getOrNull() ?: return false
-
-        val launched = runCatching {
-            CustomTabsIntent.Builder()
-                .setShowTitle(true)
-                .build()
-                .launchUrl(this, authorizationUrl)
-        }.isSuccess
-        if (!launched) return false
-
-        mainHandler.removeCallbacks(pending.timeout)
-        val timeout = Runnable {
-            resolveAuthorization(requestId, null, "HOST_AUTH_FAILED")
-        }
-        pendingAuthorizations[requestId] = pending.copy(timeout = timeout)
-        mainHandler.postDelayed(timeout, SYSTEM_AUTHORIZATION_TIMEOUT_MS)
-        systemAuthorization = SystemAuthorization(requestId, state, request)
-        systemAuthorizationWasPaused = false
         return true
     }
 
@@ -283,20 +248,6 @@ class HostWebViewActivity : AppCompatActivity() {
                 null -> return
             }
             return
-        }
-        val active = systemAuthorization ?: return
-        when (val result = HostSsoProtocol.readCallback(uri.toString(), active.state, active.request)) {
-            is HostSsoProtocol.Result.Success -> resolveAuthorization(
-                active.requestId,
-                JSONObject()
-                    .put("ok", true)
-                    .put("code", result.code)
-                    .put("issuer", result.issuer),
-                null,
-            )
-            HostSsoProtocol.Result.Denied ->
-                resolveAuthorization(active.requestId, null, "HOST_AUTH_DENIED")
-            null -> return
         }
     }
 
@@ -972,7 +923,6 @@ class HostWebViewActivity : AppCompatActivity() {
                     replySuccess(messageId, replyProxy, JSONObject.NULL)
                 }
             }
-            "authorize" -> beginAuthorization(messageId, replyProxy, sourceOrigin, params)
             "openAuthSession" -> beginExternalAuthorization(messageId, replyProxy, sourceOrigin, params)
             "reportGameLifecycle" -> {
                 val ctx = gameContext
@@ -1014,7 +964,7 @@ class HostWebViewActivity : AppCompatActivity() {
         sourceOrigin: Uri,
         input: JSONObject,
     ) {
-        if (systemAuthorization != null || systemExternalAuthorization != null) {
+        if (systemExternalAuthorization != null) {
             replyError(messageId, replyProxy, "EXTERNAL_AUTH_UNAVAILABLE")
             return
         }
@@ -1047,97 +997,6 @@ class HostWebViewActivity : AppCompatActivity() {
         mainHandler.postDelayed(timeout, SYSTEM_AUTHORIZATION_TIMEOUT_MS)
         systemExternalAuthorization = SystemExternalAuthorization(requestId, request.state)
         systemAuthorizationWasPaused = false
-    }
-
-    private fun beginAuthorization(
-        messageId: String,
-        replyProxy: JavaScriptReplyProxy,
-        sourceOrigin: Uri,
-        request: JSONObject,
-    ) {
-        val redirect = request.readString("redirectUri")?.let(Uri::parse)
-        if (redirect == null || exactOrigin(redirect) != exactOrigin(sourceOrigin)) {
-            replyError(messageId, replyProxy, "HOST_AUTH_INVALID_REQUEST")
-            return
-        }
-        val requestId = UUID.randomUUID().toString().lowercase()
-        val timeout = Runnable {
-            resolveAuthorization(requestId, null, "authorization timed out")
-        }
-        pendingAuthorizations[requestId] = PendingAuthorization(
-            messageId,
-            replyProxy,
-            timeout,
-            request,
-            exactOrigin(sourceOrigin),
-        )
-        mainHandler.postDelayed(timeout, AUTHORIZATION_TIMEOUT_MS)
-        YunleContainer.ensureInitialized(this)
-        val activeUser = YunleContainer.accounts.user?.takeIf { it.isUsable }
-        val originStr = exactOrigin(sourceOrigin)
-        if (activeUser != null) {
-            val ssoRequest = try {
-                HostSsoRequest.parse(originStr, request)
-            } catch (e: HostAuthorizationException) {
-                resolveAuthorization(requestId, null, e.error.code)
-                return
-            }
-            val boundGeneration = YunleContainer.accounts.identityGeneration.value
-            lifecycleScope.launch {
-                val policy = try {
-                    YunleContainer.hostAuthService.resolve(ssoRequest)
-                } catch (e: HostAuthorizationException) {
-                    if (!pendingAuthorizations.containsKey(requestId)) return@launch
-                    resolveAuthorization(requestId, null, e.error.code)
-                    return@launch
-                }
-                if (!pendingAuthorizations.containsKey(requestId) || isFinishing || isDestroyed) return@launch
-                val currentUser = YunleContainer.accounts.user?.takeIf { it.isUsable }
-                if (currentUser == null ||
-                    currentUser.id != activeUser.id ||
-                    YunleContainer.accounts.identityGeneration.value != boundGeneration
-                ) {
-                    resolveAuthorization(requestId, null, "HOST_AUTH_FAILED")
-                    return@launch
-                }
-                NativeAuthorizationSheet.show(
-                    activity = this@HostWebViewActivity,
-                    policy = policy,
-                    user = currentUser,
-                    onConfirm = {
-                        lifecycleScope.launch {
-                            try {
-                                if (YunleContainer.accounts.identityGeneration.value != boundGeneration ||
-                                    YunleContainer.accounts.user?.id != currentUser.id
-                                ) {
-                                    resolveAuthorization(requestId, null, "HOST_AUTH_FAILED")
-                                    return@launch
-                                }
-                                val identity = YunleContainer.accounts.authorization(forceRefresh = false)
-                                val issued = YunleContainer.hostAuthService.issue(ssoRequest, identity)
-                                resolveAuthorization(requestId, issued.toPageResult(), null)
-                            } catch (e: HostAuthorizationException) {
-                                resolveAuthorization(requestId, null, e.error.code)
-                            } catch (_: Throwable) {
-                                resolveAuthorization(requestId, null, "HOST_AUTH_FAILED")
-                            }
-                        }
-                    },
-                    onSwitchViaBrowser = {
-                        if (!beginSystemAuthorization(requestId)) {
-                            resolveAuthorization(requestId, null, "HOST_AUTH_FAILED")
-                        }
-                    },
-                    onCancel = {
-                        resolveAuthorization(requestId, null, "HOST_AUTH_DENIED")
-                    },
-                )
-            }
-            return
-        }
-        if (!beginSystemAuthorization(requestId)) {
-            resolveAuthorization(requestId, null, "HOST_AUTH_FAILED")
-        }
     }
 
     private fun isTrustedOrigin(origin: Uri): Boolean {
@@ -1202,7 +1061,6 @@ class HostWebViewActivity : AppCompatActivity() {
     }
 
     private fun cancelPendingAuthorizations(reason: String) {
-        systemAuthorization = null
         systemExternalAuthorization = null
         val pending = pendingAuthorizations.values.toList()
         pendingAuthorizations.clear()
@@ -1294,7 +1152,7 @@ class HostWebViewActivity : AppCompatActivity() {
 
     override fun onPause() {
         webView?.onPause()
-        if (systemAuthorization != null || systemExternalAuthorization != null) {
+        if (systemExternalAuthorization != null) {
             systemAuthorizationWasPaused = true
         }
         super.onPause()
@@ -1304,14 +1162,10 @@ class HostWebViewActivity : AppCompatActivity() {
         super.onResume()
         webView?.onResume()
         localPageLaunchPending = false
-        val active = systemAuthorization
         val external = systemExternalAuthorization
-        if ((active != null || external != null) && systemAuthorizationWasPaused) {
+        if (external != null && systemAuthorizationWasPaused) {
             mainHandler.postDelayed({
-                if (active != null && systemAuthorization === active) {
-                    resolveAuthorization(active.requestId, null, "HOST_AUTH_DENIED")
-                }
-                if (external != null && systemExternalAuthorization === external) {
+                if (systemExternalAuthorization === external) {
                     resolveAuthorization(external.requestId, null, "EXTERNAL_AUTH_CANCELLED")
                 }
             }, SYSTEM_AUTHORIZATION_RETURN_GRACE_MS)
@@ -1338,12 +1192,6 @@ class HostWebViewActivity : AppCompatActivity() {
         val sourceOrigin: String,
     )
 
-    private data class SystemAuthorization(
-        val requestId: String,
-        val state: String,
-        val request: HostSsoProtocol.Request,
-    )
-
     private data class SystemExternalAuthorization(
         val requestId: String,
         val state: String,
@@ -1353,7 +1201,6 @@ class HostWebViewActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_OPTIONS = "fun.yunle.apps.host_runtime_options"
-        private const val AUTHORIZATION_TIMEOUT_MS = 30_000L
         private const val SYSTEM_AUTHORIZATION_TIMEOUT_MS = 5 * 60_000L
         private const val SYSTEM_AUTHORIZATION_RETURN_GRACE_MS = 750L
 
@@ -1369,7 +1216,6 @@ class HostWebViewActivity : AppCompatActivity() {
             "setCapsuleVisible" to JsapiAccess.OPEN,
             "setTitleBarVisible" to JsapiAccess.OPEN,
             "close" to JsapiAccess.OPEN,
-            "authorize" to JsapiAccess.TRUSTED,
             "openAuthSession" to JsapiAccess.TRUSTED,
             "haptic" to JsapiAccess.TRUSTED,
             "setClipboard" to JsapiAccess.TRUSTED,
@@ -1406,7 +1252,6 @@ class HostWebViewActivity : AppCompatActivity() {
                 inYunleApp: true,
                 invoke: invoke,
                 canIUse: function (method) { return invoke('canIUse', { method: method }) },
-                authorize: function (params) { return invoke('authorize', params) },
                 openAuthSession: function (params) { return invoke('openAuthSession', params) },
                 getEnv: function () { return invoke('getEnv') },
                 hideCapsule: function () { return invoke('setCapsuleVisible', { visible: false }) },
@@ -1425,23 +1270,4 @@ class HostWebViewActivity : AppCompatActivity() {
             HostNavigationPolicy.isSupportedUrl(raw, allowLocalHttp)
     }
 
-    private fun readSystemAuthorizationRequest(request: JSONObject): HostSsoProtocol.Request? {
-        if (request.readString("codeChallengeMethod") != "S256") return null
-        val scopes = request.optJSONArray("scope") ?: return null
-        if (scopes.length() != 1) return null
-        return HostSsoProtocol.Request(
-            clientId = request.readString("clientId") ?: return null,
-            codeChallenge = request.readString("codeChallenge") ?: return null,
-            nonce = request.readString("nonce") ?: return null,
-            redirectUri = request.readString("redirectUri") ?: return null,
-            scope = scopes.optString(0),
-            acquisitionJSON = HostSsoProtocol.readAcquisitionJson(request.opt("acquisition")),
-        )
-    }
-
-    private fun randomBase64Url(): String {
-        val bytes = ByteArray(32)
-        SecureRandom().nextBytes(bytes)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
-    }
 }

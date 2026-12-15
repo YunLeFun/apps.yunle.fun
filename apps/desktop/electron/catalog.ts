@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { GENERATED_APPS, recordToAppInfo, withCanonicalAppDomain, withCanonicalAppIcon } from '@yunlefun/app-core'
 
-export const CATALOG_ENDPOINT = 'https://apps.yunle.fun/api/apps/public'
+export const CATALOG_ENDPOINT = 'https://api.yunle.fun/v1/apps/public'
 export const CATALOG_NETWORK_PARTITION = 'yunle-public-catalog'
 
 const ERROR_NAMES = new Set(['Error', 'TypeError', 'SyntaxError', 'ReferenceError', 'RangeError', 'AbortError', 'TimeoutError'])

@@ -1,6 +1,5 @@
 package `fun`.yunle.apps.scanner
 
-import `fun`.yunle.apps.CrossAppAuthorizationLink
 import `fun`.yunle.apps.NativeDeepLinkRouter
 import `fun`.yunle.apps.NativeDestination
 import `fun`.yunle.apps.WorkshopLink
@@ -27,8 +26,6 @@ internal data class ScanCandidate(val payload: String, val result: ScanResult) {
                 is NativeDestination.Workshop -> "个人工坊"
                 is NativeDestination.Application -> "云应用"
                 is NativeDestination.Developer -> "作者主页"
-                is NativeDestination.CrossAppAuth -> "跨应用授权"
-                NativeDestination.InvalidCrossAppAuth -> "无法打开此链接"
             }
             is ScanResult.Website -> URI(result.url).host ?: "网址"
             is ScanResult.Text -> "文本"
@@ -47,7 +44,7 @@ internal class ScanImageException(val error: ScanImageError) : Exception(error.m
 
 internal object ScanParser {
     private val schemePrefix = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
-    private val firstPartyHosts = setOf("apps.yunle.fun", CrossAppAuthorizationLink.HOST)
+    private val firstPartyHosts = setOf("apps.yunle.fun", "www.yunle.fun")
 
     fun parse(payload: String, purpose: ScanPurpose): ScanResult {
         val value = payload.trim()
@@ -63,11 +60,7 @@ internal object ScanParser {
         }
 
         NativeDeepLinkRouter.parse(value)?.let { destination ->
-            return if (destination == NativeDestination.InvalidCrossAppAuth) {
-                ScanResult.UnsupportedLink
-            } else {
-                ScanResult.Destination(destination)
-            }
+            return ScanResult.Destination(destination)
         }
         if (!schemePrefix.containsMatchIn(value)) return ScanResult.Text(value)
 

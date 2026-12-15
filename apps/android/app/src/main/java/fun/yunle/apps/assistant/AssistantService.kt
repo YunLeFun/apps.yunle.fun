@@ -31,10 +31,8 @@ internal interface AssistantServing {
 
 internal class AssistantService(
     private val apiOrigin: String = YunleAuthService.PLATFORM_API_ORIGIN,
-    private val appsOrigin: String = "https://apps.yunle.fun",
 ) : AssistantServing {
     private val baseApi = apiOrigin.trimEnd('/')
-    private val baseApps = appsOrigin.trimEnd('/')
 
     override fun streamEvents(input: AssistantRunInput, identity: AuthorizedAccount): Flow<AssistantEvent> = flow {
         val bodyBytes = input.toJsonBytes()
@@ -110,7 +108,7 @@ internal class AssistantService(
 
     override suspend fun search(query: String, identity: AuthorizedAccount): List<AssistantAppCard> =
         withContext(Dispatchers.IO) {
-            val conn = (URL("$baseApps/api/agent/search-apps").openConnection() as HttpURLConnection).apply {
+            val conn = (URL("$baseApi/v1/apps/search").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 instanceFollowRedirects = false
                 useCaches = false
@@ -142,8 +140,8 @@ internal class AssistantService(
                     }
                 }
                 val json = JSONObject(out.toString(Charsets.UTF_8.name()))
-                if (json.optInt("code", -1) != 0) throw AssistantException(AssistantError.UNAVAILABLE)
-                AssistantEvent.extractCards(json.opt("data"))
+                if (json.optJSONArray("apps") == null) throw AssistantException(AssistantError.UNAVAILABLE)
+                AssistantEvent.extractCards(json)
             } catch (e: AssistantException) {
                 throw e
             } catch (t: Throwable) {

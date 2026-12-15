@@ -13,7 +13,7 @@ protocol WorkshopServing: Sendable {
 struct WorkshopService: WorkshopServing {
     let session: URLSession
     let origin: URL
-    init(session: URLSession? = nil, origin: URL = CatalogService.productionOrigin) {
+    init(session: URLSession? = nil, origin: URL = YunleAuthService.platformAPIOrigin) {
         self.origin = origin
         if let session { self.session = session }
         else {
@@ -25,12 +25,12 @@ struct WorkshopService: WorkshopServing {
         }
     }
     func mine(identity: AuthorizedAccount) async throws -> WorkshopManagement? {
-        let result: Mine = try await request(origin.appendingPathComponent("api/workshops/mine"), identity: identity)
+        let result: Mine = try await request(origin.appendingPathComponent("v1/workshops/mine"), identity: identity)
         try result.management?.validate(owner: identity.userID)
         return result.management
     }
     func joined(identity: AuthorizedAccount) async throws -> [PersonalWorkshop] {
-        let result: Joined = try await request(origin.appendingPathComponent("api/workshops/joined"), identity: identity)
+        let result: Joined = try await request(origin.appendingPathComponent("v1/workshops/joined"), identity: identity)
         guard result.items.count <= 100, Set(result.items.map(\.id)).count == result.items.count else { throw WorkshopError.invalidResponse }
         for item in result.items { try item.validate() }
         return result.items
@@ -43,7 +43,7 @@ struct WorkshopService: WorkshopServing {
     }
     func create(draft: WorkshopDraft, identity: AuthorizedAccount) async throws -> PersonalWorkshop {
         guard draft.isValid else { throw WorkshopError.invalidInput }
-        let result: Owned = try await request(origin.appendingPathComponent("api/workshops"), method: "POST",
+        let result: Owned = try await request(origin.appendingPathComponent("v1/workshops"), method: "POST",
             fields: ["name": draft.name.trimmingCharacters(in: .whitespacesAndNewlines),
                      "description": draft.description.trimmingCharacters(in: .whitespacesAndNewlines)], identity: identity)
         try result.workshop.validate(owner: identity.userID)
@@ -83,7 +83,7 @@ struct WorkshopService: WorkshopServing {
     }
     private func path(_ id: String) throws -> URL {
         guard WorkshopLink.normalize(id) == id else { throw WorkshopError.invalidInput }
-        return origin.appendingPathComponent("api/workshops").appendingPathComponent(id)
+        return origin.appendingPathComponent("v1/workshops").appendingPathComponent(id)
     }
     private func request<Value: Decodable>(_ url: URL, method: String = "GET", fields: [String: Any]? = nil,
                                            identity: AuthorizedAccount?) async throws -> Value {

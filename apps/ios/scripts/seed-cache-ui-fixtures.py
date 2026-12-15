@@ -21,7 +21,7 @@ directory = pathlib.Path(container) / "Library/Caches/CloudApplicationDownloads"
 if list(directory.glob("*.cache")):
     raise SystemExit("Use an empty guest test simulator; existing downloads will not be changed.")
 if args.automatic:
-    with urllib.request.urlopen("https://apps.yunle.fun/api/apps/public", timeout=20) as response:
+    with urllib.request.urlopen("https://api.yunle.fun/v1/apps/public", timeout=20) as response:
         catalog = json.load(response)
     applications = catalog["items"]
     applications = [app for app in applications if app["_id"] == "3b49fbed6a2707b9000a533e02729196"]

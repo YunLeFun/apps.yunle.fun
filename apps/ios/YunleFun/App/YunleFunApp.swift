@@ -74,7 +74,7 @@ struct YunleFunApp: App {
         accounts.prepareInitialRestore(preloadedOverview: localOverview)
         _catalog = StateObject(wrappedValue: catalog)
         _accounts = StateObject(wrappedValue: accounts)
-        runtime.configureAuthorization(accounts: accounts)
+        runtime.configureAccounts(accounts)
         _homeSync = StateObject(wrappedValue: HomeSyncCoordinator(accounts: accounts, library: library, iCloud: HomeICloudSync(), lastSyncedDefaults: .standard))
         let billingEnvironment = WalletEnvironment.forLaunch()
         let billingService = WalletService(environment: billingEnvironment)

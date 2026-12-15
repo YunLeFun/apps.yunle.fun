@@ -112,7 +112,7 @@ final class CatalogTests: XCTestCase {
                 XCTAssertFalse(value.message.contains("private notes"))
             }
             let request = try XCTUnwrap(fixture.requests.first)
-            XCTAssertEqual(request.url?.path, "/api/apps/public/legacy-key")
+            XCTAssertEqual(request.url?.path, "/v1/apps/public/legacy-key")
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
             XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
         }

@@ -11,7 +11,7 @@ struct AssistantRollout: Equatable, Sendable {
     init(audience: Audience, percent: Int) {
         self.audience = audience; self.percent = min(100, max(0, percent))
     }
-    /// Parses the public `/api/features` payload; unknown audiences fall back to members like the server does.
+    /// Parses the public `/v1/apps/features` payload; unknown audiences fall back to members like the server does.
     init(features data: Data) throws {
         struct Payload: Decodable {
             struct Assistant: Decodable { let audience: String?; let percent: Double? }

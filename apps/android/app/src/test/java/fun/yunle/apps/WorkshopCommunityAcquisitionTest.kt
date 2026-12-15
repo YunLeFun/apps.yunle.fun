@@ -199,7 +199,7 @@ class WorkshopCommunityAcquisitionTest {
         val guest = AuthorizedAccount("guest_1", "tok_guest")
         LocalStubServer { req ->
             when {
-                req.method == "GET" && req.path == "/api/workshops/mine" -> StubResponse(
+                req.method == "GET" && req.path == "/v1/workshops/mine" -> StubResponse(
                     jsonBody = JSONObject().put(
                         "management",
                         JSONObject()
@@ -209,19 +209,19 @@ class WorkshopCommunityAcquisitionTest {
                             .put("blocked", JSONArray()),
                     ).toString(),
                 )
-                req.method == "POST" && req.path == "/api/workshops" -> StubResponse(
+                req.method == "POST" && req.path == "/v1/workshops" -> StubResponse(
                     jsonBody = JSONObject().put("workshop", workshopJson()).toString(),
                 )
-                req.method == "POST" && req.path == "/api/workshops/2345AB/join" -> StubResponse(
+                req.method == "POST" && req.path == "/v1/workshops/2345AB/join" -> StubResponse(
                     jsonBody = JSONObject().put("status", "pending").put("joined", false).toString(),
                 )
-                req.method == "POST" && req.path == "/api/workshops/2345AB/members/guest_1" -> StubResponse(
+                req.method == "POST" && req.path == "/v1/workshops/2345AB/members/guest_1" -> StubResponse(
                     jsonBody = JSONObject().put("membership", membershipJson(status = "active")).toString(),
                 )
-                req.method == "POST" && req.path == "/api/workshops/2345AB/leave" -> StubResponse(
+                req.method == "POST" && req.path == "/v1/workshops/2345AB/leave" -> StubResponse(
                     jsonBody = JSONObject().put("membership", membershipJson(status = "left")).toString(),
                 )
-                req.method == "GET" && req.path == "/api/workshops/2345AB" -> StubResponse(
+                req.method == "GET" && req.path == "/v1/workshops/2345AB" -> StubResponse(
                     jsonBody = JSONObject()
                         .put("surface", "workshop")
                         .put("access", "active")
@@ -280,7 +280,7 @@ class WorkshopCommunityAcquisitionTest {
 
         LocalStubServer { req ->
             when {
-                req.method == "GET" && req.path == "/api/reviews?appKey=market-short" -> StubResponse(
+                req.method == "GET" && req.path == "/v1/reviews?appKey=market-short" -> StubResponse(
                     jsonBody = JSONObject()
                         .put("code", 0)
                         .put(
@@ -319,7 +319,7 @@ class WorkshopCommunityAcquisitionTest {
                         )
                         .toString(),
                 )
-                req.method == "POST" && req.path == "/api/reviews" -> StubResponse(
+                req.method == "POST" && req.path == "/v1/reviews" -> StubResponse(
                     jsonBody = JSONObject()
                         .put("code", 0)
                         .put(
@@ -343,14 +343,14 @@ class WorkshopCommunityAcquisitionTest {
                         )
                         .toString(),
                 )
-                req.method == "DELETE" && req.path == "/api/reviews/rev_2" -> StubResponse(
+                req.method == "DELETE" && req.path == "/v1/reviews/rev_2" -> StubResponse(
                     jsonBody = JSONObject().put("code", 0).toString(),
                 )
-                req.method == "POST" && req.path == "/api/reports" -> StubResponse(
+                req.method == "POST" && req.path == "/v1/reports" -> StubResponse(
                     status = 409,
                     jsonBody = JSONObject().put("message", "你已举报过该内容").toString(),
                 )
-                req.method == "GET" && req.path == "/api/reports" -> StubResponse(
+                req.method == "GET" && req.path == "/v1/reports" -> StubResponse(
                     jsonBody = JSONObject()
                         .put("code", 0)
                         .put(
@@ -415,7 +415,7 @@ class WorkshopCommunityAcquisitionTest {
 
         LocalStubServer { req ->
             when {
-                req.method == "GET" && req.path == "/api/markets/personal/alice" -> {
+                req.method == "GET" && req.path == "/v1/markets/personal/alice" -> {
                     val item = if (rejectScopedItem) {
                         scopedAppJson(id = "bad_scoped", audience = "workshop")
                     } else {
@@ -428,7 +428,7 @@ class WorkshopCommunityAcquisitionTest {
                             .toString(),
                     )
                 }
-                req.method == "POST" && req.path == "/api/apps/acquisition" -> when (acquisitionScenario) {
+                req.method == "POST" && req.path == "/v1/apps/acquisition" -> when (acquisitionScenario) {
                     "check_purchase" -> StubResponse(
                         jsonBody = JSONObject()
                             .put("userId", "u_buyer")
@@ -453,11 +453,11 @@ class WorkshopCommunityAcquisitionTest {
                         status = 409,
                         jsonBody = JSONObject()
                             .put("message", "应用价格已变化")
-                            .put("data", JSONObject().put("code", "APP_PRICE_CHANGED"))
+                            .put("code", "APP_PRICE_CHANGED")
                             .toString(),
                     )
                 }
-                req.method == "GET" && req.path == "/api/catalog/discovery" -> StubResponse(
+                req.method == "GET" && req.path == "/v1/catalog/discovery" -> StubResponse(
                     jsonBody = JSONObject()
                         .put("schemaVersion", 1)
                         .put("generatedAt", nowMillis)

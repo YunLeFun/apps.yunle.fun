@@ -1,7 +1,7 @@
 import Foundation
 
 /// Navigation and native authorization use separate permissions. HTTPS pages can
-/// navigate in their isolated profile; only trusted main documents get SSO.
+/// navigate in their isolated profile without host credentials.
 enum MacWebNavigationPolicy {
     enum Decision: Equatable { case allow, openExternally, cancel }
 

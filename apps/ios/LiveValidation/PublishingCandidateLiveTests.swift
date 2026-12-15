@@ -60,7 +60,7 @@ final class PublishingCandidateLiveTests: XCTestCase {
             library.setAutoSyncEnabled(false)
             let catalog = CatalogStore(cacheURL: directory.appendingPathComponent("catalog.json"))
             let runtime = NativeWebRuntime(webProfiles: WebProfileRepository(fileURL: directory.appendingPathComponent("profiles.json"), namespace: keychain), publishingService: service)
-            runtime.configureAuthorization(accounts: accounts)
+            runtime.configureAccounts(accounts)
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             let window = try XCTUnwrap(scene.windows.first(where: \.isKeyWindow)), previous = window.rootViewController
             let controller = UIHostingController(rootView: NavigationStack { MyApplicationsView(service: service) }

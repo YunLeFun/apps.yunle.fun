@@ -2,8 +2,6 @@ package `fun`.yunle.apps.webruntime
 
 import `fun`.yunle.apps.CatalogApp
 import java.io.File
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -76,41 +74,4 @@ class WebProfileRepositoryTest {
         assertEquals(2, repo.retained(WebProfileRepository.Principal.Account("alice"), cookApp).size)
     }
 
-    @Test
-    fun `parses SSO request, policy, and code contracts`() {
-        val rawRequest = JSONObject()
-            .put("clientId", "cook-web")
-            .put("redirectUri", "https://cook.yunle.fun/callback")
-            .put("nonce", "n".repeat(48))
-            .put("codeChallenge", "c".repeat(43))
-            .put("codeChallengeMethod", "S256")
-            .put("scope", JSONArray().put("identity:bootstrap"))
-
-        val parsed = HostSsoRequest.parse("https://cook.yunle.fun", rawRequest)
-        assertEquals("cook-web", parsed.clientID)
-
-        val policyResponse = JSONObject()
-            .put("ok", true)
-            .put("issuer", HostSsoPolicy.ISSUER)
-            .put("policyVersion", "v1")
-            .put("registrationFingerprint", "a".repeat(64))
-            .put("request", parsed.protocolFields())
-            .put(
-                "presentation",
-                JSONObject()
-                    .put("appId", "app-cook")
-                    .put("applicationName", "今天来做菜")
-                    .put("applicationOrigin", "https://cook.yunle.fun")
-                    .put("permissionDescription", "账号标识、昵称和头像")
-                    .put("consent", "explicit")
-                    .put("prompt", "consent"),
-            )
-
-        val policy = HostSsoPolicy.parse(policyResponse, parsed)
-        assertEquals("今天来做菜", policy.applicationName)
-
-        val code = HostSsoCode.parse(JSONObject().put("ok", true).put("code", "x".repeat(43)).put("expiresAt", 123456))
-        assertEquals("x".repeat(43), code.code)
-        assertEquals(123456L, code.expiresAt)
-    }
 }

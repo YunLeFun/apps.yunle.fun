@@ -13,7 +13,7 @@ final class DiagnosticServiceTests: XCTestCase {
         let receipt = try await service.upload(payload, identity: identity)
         XCTAssertEqual(receipt.supportCode, "ABCDEF012345")
         let request = try XCTUnwrap(fixture.requests.first)
-        XCTAssertEqual(request.url?.path, "/api/diagnostics/logs")
+        XCTAssertEqual(request.url?.path, "/v1/diagnostics/logs")
         XCTAssertEqual(request.httpMethod, "POST")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-only")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
@@ -37,7 +37,7 @@ final class DiagnosticServiceTests: XCTestCase {
         XCTAssertNil(configuration.urlCache)
         XCTAssertEqual(configuration.requestCachePolicy, .reloadIgnoringLocalCacheData)
         let delegate = try XCTUnwrap(service.session.delegate as? URLSessionTaskDelegate)
-        let url = URL(string: "https://redirect.invalid/api/diagnostics/logs")!
+        let url = URL(string: "https://redirect.invalid/v1/diagnostics/logs")!
         let task = service.session.dataTask(with: url)
         defer { task.cancel() }
         let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: nil,

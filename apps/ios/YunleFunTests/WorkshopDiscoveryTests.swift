@@ -74,7 +74,7 @@ final class WorkshopDiscoveryTests: XCTestCase {
         do { _ = try await service.discovery(); XCTFail("Unknown discovery schema must fail closed") }
         catch CatalogError.invalidResponse { }
         let request = try XCTUnwrap(fixture.requests.first)
-        XCTAssertEqual(request.url?.path, "/api/catalog/discovery")
+        XCTAssertEqual(request.url?.path, "/v1/catalog/discovery")
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
     }

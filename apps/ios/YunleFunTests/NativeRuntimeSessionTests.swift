@@ -463,7 +463,7 @@ final class NativeRuntimeSessionTests: XCTestCase {
             library = HomeLibrary(directory: directory.appendingPathComponent("home"))
             catalog = CatalogStore(cacheURL: directory.appendingPathComponent("catalog.json"))
             library.add(application)
-            runtime.configureAuthorization(accounts: self.accounts)
+            runtime.configureAccounts(self.accounts)
             window.rootViewController = root; window.makeKeyAndVisible()
             runtime.anchor = root
             // Run after the test's async frame releases local browser references.

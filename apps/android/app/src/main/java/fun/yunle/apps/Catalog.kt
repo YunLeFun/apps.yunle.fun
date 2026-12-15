@@ -1,5 +1,6 @@
 package `fun`.yunle.apps
 
+import `fun`.yunle.apps.account.YunleAuthService
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -187,7 +188,7 @@ internal fun interface CatalogDataSource {
 }
 
 internal object CatalogRepository : CatalogDataSource {
-    private const val ENDPOINT = "https://apps.yunle.fun/api/apps/public"
+    private const val ENDPOINT = "${YunleAuthService.PLATFORM_API_ORIGIN}/v1/apps/public"
     private const val MAXIMUM_BYTES = 2 * 1024 * 1024
 
     @Volatile

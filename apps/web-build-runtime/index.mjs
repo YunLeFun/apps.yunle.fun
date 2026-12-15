@@ -83,8 +83,8 @@ async function upload(request, env, id, release) {
 }
 
 async function serve(request, env, id, version) {
-  const path = `/api/web-builds/public/${id}${version ? `/${version}` : ''}`
-  const response = await fetch(new URL(path, env.APPS_ORIGIN), {
+  const path = `/v1/apps/web-builds/public/${id}${version ? `/${version}` : ''}`
+  const response = await fetch(new URL(path, env.API_ORIGIN), {
     redirect: 'manual',
     cache: 'no-store',
     signal: AbortSignal.timeout(manifestTimeoutMs),

@@ -27,7 +27,7 @@ final class MacWorkspace: ObservableObject {
             accountWillRemove: { try profiles.retire($0) },
             identityDidChange: { [weak runtime] uid in runtime?.accountDidChange(uid) }
         )
-        runtime.configureAuthorization(accounts: accounts)
+        runtime.accountDidChange(accounts.user?.id)
     }
 
     func start() async {

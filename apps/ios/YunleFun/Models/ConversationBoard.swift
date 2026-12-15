@@ -115,7 +115,7 @@ struct ConversationBoardLink: Hashable {
     }
 
     var url: URL {
-        CatalogService.productionOrigin.appendingPathComponent("boards").appendingPathComponent(boardID)
+        CatalogService.shareLinkOrigin.appendingPathComponent("boards").appendingPathComponent(boardID)
     }
 
     static func parse(_ url: URL) -> Self? {

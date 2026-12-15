@@ -46,7 +46,7 @@ struct PersonalWorkshop: Codable, Identifiable, Equatable {
     let status: WorkshopStatus
     let ownerUid: String?
     enum CodingKeys: String, CodingKey { case id = "_id"; case ownerName, ownerAvatar, name, description, joinPolicy, status, ownerUid }
-    var shareURL: URL { CatalogService.productionOrigin.appendingPathComponent("w/\(id)") }
+    var shareURL: URL { CatalogService.shareLinkOrigin.appendingPathComponent("w/\(id)") }
     func validate(id: String? = nil, owner: String? = nil) throws {
         guard WorkshopLink.normalize(self.id) == self.id, id == nil || self.id == id,
               !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.utf16.count <= 200,

@@ -382,7 +382,7 @@ final class HomeSyncLiveTests: XCTestCase {
                 return XCTFail("Production validation requires the owned simulator and managed identities")
             }
         }
-        let serviceOrigin = try pool.target?.validatedOrigin() ?? (production ? CatalogService.productionOrigin : URL(string: "http://127.0.0.1:18746")!)
+        let serviceOrigin = try pool.target?.validatedOrigin() ?? (production ? YunleAuthService.platformAPIOrigin : URL(string: "http://127.0.0.1:18746")!)
         let previewSession = try pool.target?.makeSession()
         defer { previewSession?.invalidateAndCancel() }
         let service = HomeSyncService(session: previewSession, origin: serviceOrigin)

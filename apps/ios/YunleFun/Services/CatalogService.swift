@@ -29,7 +29,7 @@ enum ApplicationUnavailableReason: String, Decodable, Error {
 }
 
 struct CatalogService: CatalogServing, ApplicationAvailabilityServing {
-    static let productionOrigin = URL(string: "https://apps.yunle.fun")!
+    static let shareLinkOrigin = URL(string: "https://apps.yunle.fun")!
     let session: URLSession
     let origin: URL
 

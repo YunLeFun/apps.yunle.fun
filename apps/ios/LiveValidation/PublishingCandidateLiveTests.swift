@@ -108,9 +108,9 @@ private final class CandidatePublishingHTTP: URLProtocol, @unchecked Sendable {
         Self.lock.lock()
         let isRead = request.httpMethod == "GET"
         if !isRead { Self.writes += 1 }
-        let data = request.url?.path == "/api/apps/mine" ? Self.records : Data(#"{"writePreconditionVersion":1,"canSubmitFirstParty":true,"thirdPartyEnabled":false,"thirdPartyMessage":"回归样例，不执行远端写入"}"#.utf8)
+        let data = request.url?.path == "/v1/apps/mine" ? Self.records : Data(#"{"writePreconditionVersion":1,"canSubmitFirstParty":true,"thirdPartyEnabled":false,"thirdPartyMessage":"回归样例，不执行远端写入"}"#.utf8)
         Self.lock.unlock()
-        guard isRead, ["/api/apps/mine", "/api/apps/access"].contains(request.url?.path ?? "") else { client?.urlProtocol(self, didFailWithError: URLError(.noPermissionsToReadFile)); return }
+        guard isRead, ["/v1/apps/mine", "/v1/apps/access"].contains(request.url?.path ?? "") else { client?.urlProtocol(self, didFailWithError: URLError(.noPermissionsToReadFile)); return }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data); client?.urlProtocolDidFinishLoading(self)
     }

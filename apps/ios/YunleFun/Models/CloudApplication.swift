@@ -115,10 +115,10 @@ struct CloudApplication: Codable, Identifiable, Hashable {
     }
     var shareURL: URL {
         if let login = personalMarketOwnerLogin, DeveloperProfile.normalizedLogin(login) == login {
-            return CatalogService.productionOrigin.appendingPathComponent("developer").appendingPathComponent(login)
+            return CatalogService.shareLinkOrigin.appendingPathComponent("developer").appendingPathComponent(login)
         }
-        return accessWorkshopID.map { CatalogService.productionOrigin.appendingPathComponent("w/\($0)") }
-            ?? CatalogService.productionOrigin.appendingPathComponent("app/\(publicKey)")
+        return accessWorkshopID.map { CatalogService.shareLinkOrigin.appendingPathComponent("w/\($0)") }
+            ?? CatalogService.shareLinkOrigin.appendingPathComponent("app/\(publicKey)")
     }
     /// The QR contract uses websiteUrl verbatim, independent of launch aliases.
     var shareWebsitePayload: String? {

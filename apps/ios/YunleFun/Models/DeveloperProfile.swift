@@ -28,7 +28,7 @@ struct DeveloperProfile: Decodable, Equatable {
         return login
     }
 
-    var shareURL: URL { CatalogService.productionOrigin.appendingPathComponent("developer").appendingPathComponent(ownerLogin) }
+    var shareURL: URL { CatalogService.shareLinkOrigin.appendingPathComponent("developer").appendingPathComponent(ownerLogin) }
     var githubURL: URL { URL(string: "https://github.com")!.appendingPathComponent(ownerLogin) }
 
     func validated(for requestedLogin: String) throws -> Self {

@@ -29,7 +29,7 @@ struct ConversationCardLink: Hashable {
     let reference: ConversationCardReference
 
     var url: URL {
-        CatalogService.productionOrigin.appendingPathComponent("cards")
+        CatalogService.shareLinkOrigin.appendingPathComponent("cards")
             .appendingPathComponent(reference.type).appendingPathComponent(reference.instanceId)
     }
 

@@ -28,24 +28,82 @@ struct AccountSecurityView: View {
     let user: AccountUser
     @EnvironmentObject private var accounts: AccountStore
 
+    @State private var contactsReady: Bool?
+    @State private var securityReady: Bool?
+    @State private var failed = false
+    @State private var center: SecurityPage?
+
+    private func loadAvailability() async {
+        failed = false
+        let session = YunleAuthService().session
+        async let contacts = try? SettingsGrant.contacts.registered(session: session)
+        async let security = try? SettingsGrant.security.registered(session: session)
+        let result = await (contacts, security)
+        guard !Task.isCancelled else { return }
+        contactsReady = result.0
+        securityReady = result.1
+        failed = contactsReady == nil || securityReady == nil
+    }
+
     var body: some View {
         Form {
             Section { AccountIdentityLabel(user: user) }
             Section {
-                row(.phone, value: user.phoneNumber?.nilIfEmpty ?? "去绑定")
-                row(.email, value: user.email?.nilIfEmpty ?? "去绑定")
-                row(.password)
-                row(.keys)
-                row(.identities)
+                if let contactsReady {
+                    if contactsReady {
+                        row(.phone, value: user.phoneNumber?.nilIfEmpty ?? "去绑定")
+                        row(.email, value: user.email?.nilIfEmpty ?? "去绑定")
+                    } else {
+                        centerRow(.phone, title: "管理手机号")
+                        centerRow(.email, title: "管理邮箱")
+                    }
+                }
+                if let securityReady {
+                    if securityReady {
+                        row(.password)
+                        row(.keys)
+                        row(.identities)
+                    } else {
+                        centerRow(.password, title: "密码与通行密钥")
+                    }
+                }
+                if failed {
+                    Button("重新检查登录方式") { Task { await loadAvailability() } }
+                } else if contactsReady == nil || securityReady == nil {
+                    ProgressView("正在检查登录方式…")
+                }
             } header: { Text("登录方式") } footer: {
-                Text("敏感操作需通过系统授权窗口确认当前账号。请使用同一账号完成验证。")
+                if contactsReady == false || securityReady == false {
+                    Text("标有外链图标的操作将在云乐坊账号中心完成。请核对登录账号。")
+                } else {
+                    Text("敏感操作需通过系统授权窗口确认当前账号。")
+                }
             }
-            Section { row(.devices) }
+            if securityReady == true { Section { row(.devices) } }
             Section { row(.deletion) }
             if let notice = accounts.notice { Section { Text(notice).foregroundStyle(.secondary) } }
         }
         .navigationTitle("账号与安全")
-        .refreshable { await accounts.restore() }
+        .task(id: user.id) { await loadAvailability() }
+        .refreshable { await accounts.restore(); await loadAvailability() }
+        .onChange(of: accounts.identityGeneration) { _ in center = nil }
+        .sheet(item: $center, onDismiss: { Task { await accounts.restore() } }) { page in
+            if let url = page == .password
+                ? YunleAuthService.authOrigin.appendingPathComponent("account/security")
+                : SettingsGrant.contactCenter(userID: user.id, phone: page == .phone) {
+                SafariView(url: url).ignoresSafeArea()
+            }
+        }
+    }
+
+    private func centerRow(_ page: SecurityPage, title: String) -> some View {
+        Button { center = page } label: {
+            HStack {
+                Label(title, systemImage: page.icon).foregroundStyle(.primary)
+                Spacer()
+                Image(systemName: "arrow.up.right.square").accessibilityLabel("云乐坊账号中心")
+            }
+        }
     }
 
     private func row(_ page: SecurityPage, value: String? = nil) -> some View {

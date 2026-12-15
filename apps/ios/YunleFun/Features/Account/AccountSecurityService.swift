@@ -245,3 +245,32 @@ struct IdentityStatus: Decodable {
 }
 
 struct AppleChallenge: Decodable { let nonce: String }
+
+// The website and native OAuth clients can roll out independently. Probe without
+// cookies or credentials and never reuse this PKCE challenge for real authorization.
+extension SettingsGrant {
+    func registered(session: URLSession) async throws -> Bool {
+        let url = try authorizeURL(YunleAuthService.makePKCEChallenge())
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        request.setValue("text/html", forHTTPHeaderField: "Accept")
+        let (_, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw AccountError.invalidResponse }
+        if http.statusCode == 400 { return false }
+        guard (300..<400).contains(http.statusCode),
+              let location = http.value(forHTTPHeaderField: "Location"),
+              let target = URL(string: location, relativeTo: url)?.absoluteURL,
+              target.scheme == "https", target.host == YunleAuthService.authOrigin.host,
+              target.path == "/login" else { throw AccountError.unavailable }
+        return true
+    }
+
+    static func contactCenter(userID: String, phone: Bool) -> URL? {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        guard !userID.isEmpty, userID.utf16.count <= 256,
+              let uid = userID.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        var components = URLComponents(url: YunleAuthService.authOrigin, resolvingAgainstBaseURL: false)
+        components?.path = "/account/contacts"
+        components?.percentEncodedFragment = "uid=" + uid + "&channel=" + (phone ? "phone" : "email")
+        return components?.url
+    }
+}

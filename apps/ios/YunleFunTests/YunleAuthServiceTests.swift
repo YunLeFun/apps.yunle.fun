@@ -235,8 +235,10 @@ final class AuthHTTPProtocol: URLProtocol {
         case .success(let reply): (status, body) = reply
         case .failure(let error): client?.urlProtocol(self, didFailWithError: error); return
         }
+        var headers = ["Content-Type": fixture.contentType]
+        if status == 302 { headers["Location"] = body }
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil,
-                                                            headerFields: ["Content-Type": fixture.contentType])!, cacheStoragePolicy: .notAllowed)
+                                                            headerFields: headers)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
@@ -312,3 +314,23 @@ extension YunleAuthServiceTests {
     }
     #endif
 }
+
+#if os(iOS)
+extension YunleAuthServiceTests {
+    func testSettingsRolloutUsesIndependentClientsAndEscapesContactFragment() async throws {
+        let (auth, fixture) = service([(400, #"{"error":"invalid_request"}"#), (302, "https://auth.yunle.fun/login?state=example")])
+        let host = try XCTUnwrap(YunleAuthService.authOrigin.host)
+        AuthHTTPProtocol.register(host, fixture: fixture)
+        defer { AuthHTTPProtocol.unregister(host) }
+        let ready = try await SettingsGrant.contacts.registered(session: auth.session)
+        XCTAssertFalse(ready)
+        let enabled = try await SettingsGrant.security.registered(session: auth.session)
+        XCTAssertTrue(enabled)
+        XCTAssertEqual(fixture.requests.first?.value(forHTTPHeaderField: "Accept"), "text/html")
+        XCTAssertNil(fixture.requests.first?.value(forHTTPHeaderField: "Authorization"))
+        let url = try XCTUnwrap(SettingsGrant.contactCenter(userID: "id&channel=phone", phone: false))
+        XCTAssertEqual(url.absoluteString, "https://auth.yunle.fun/account/contacts#uid=id%26channel%3Dphone&channel=email")
+        XCTAssertNil(SettingsGrant.contactCenter(userID: "", phone: true))
+    }
+}
+#endif

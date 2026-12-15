@@ -242,3 +242,15 @@ final class AuthHTTPProtocol: URLProtocol {
     }
     override func stopLoading() {}
 }
+
+extension YunleAuthServiceTests {
+    func testContactSettingsUseAuthOriginAndOneFragmentChannel() throws {
+        XCTAssertEqual(AccountContact.phone.settingsURL(userID: "123")?.absoluteString,
+                       "https://auth.yunle.fun/account/contacts#uid=123&channel=phone")
+        let url = try XCTUnwrap(AccountContact.email.settingsURL(userID: "a+b&channel=phone#"))
+        XCTAssertNil(url.query)
+        XCTAssertEqual(url.absoluteString, "https://auth.yunle.fun/account/contacts#uid=a%2Bb%26channel%3Dphone%23&channel=email")
+        XCTAssertNil(AccountContact.email.settingsURL(userID: ""))
+        XCTAssertNil(AccountContact.phone.settingsURL(userID: String(repeating: "a", count: 257)))
+    }
+}

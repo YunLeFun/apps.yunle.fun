@@ -356,3 +356,19 @@ extension YunleAuthService: AccountProfileServing {
                                   accessToken: accessToken, deviceID: deviceID)
     }
 }
+
+enum AccountContact: String, Identifiable {
+    case phone, email
+    var id: String { rawValue }
+
+    func settingsURL(userID: String) -> URL? {
+        guard !userID.isEmpty, userID.utf16.count <= 256 else { return nil }
+        var components = URLComponents(url: YunleAuthService.authOrigin, resolvingAgainstBaseURL: false)
+        components?.path = "/account/contacts"
+        // Match the website's fragment contract. The browser authorizes independently.
+        let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        guard let encoded = userID.addingPercentEncoding(withAllowedCharacters: safe) else { return nil }
+        components?.percentEncodedFragment = "uid=\(encoded)&channel=\(rawValue)"
+        return components?.url
+    }
+}

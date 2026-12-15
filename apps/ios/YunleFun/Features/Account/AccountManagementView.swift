@@ -92,6 +92,8 @@ struct AccountIdentityLabel: View {
 struct AccountProfileView: View {
     @EnvironmentObject private var accounts: AccountStore
 
+    @State private var contact: AccountContact?
+
     var body: some View {
         Form {
             if let user = accounts.user {
@@ -101,15 +103,59 @@ struct AccountProfileView: View {
                     if let description = user.description, !description.isEmpty { Text(description) }
                     NavigationLink { ProfileEditView(user: user).id(user.id) } label: { Label("编辑资料", systemImage: "pencil") }
                 }
-                Section("账号") {
-                    if let username = user.username, !username.isEmpty { LabeledContent("用户名", value: username) }
-                    if let phone = user.phoneNumber, !phone.isEmpty { LabeledContent("手机号", value: phone) }
-                    if let email = user.email, !email.isEmpty { LabeledContent("邮箱", value: email) }
-                    NavigationLink("账号管理") { AccountManagementView() }
+                Section {
+                    if user.canSetLogin {
+                        NavigationLink { ProfileEditView(user: user).id(user.id) } label: {
+                            Label("设置用户名", systemImage: "at")
+                        }
+                    } else if let username = user.username {
+                        LabeledContent("用户名", value: "@\(username)")
+                    }
+                } footer: {
+                    Text(user.canSetLogin ? "用户名仅可设置一次。" : "用户名已固定。想更改显示名称，请编辑昵称。")
                 }
+                Section {
+                    contactRow(.phone, title: "手机号", icon: "phone", value: user.phoneNumber)
+                    contactRow(.email, title: "邮箱", icon: "envelope", value: user.email)
+                } header: { Text("登录与安全") } footer: {
+                    Text("在云乐坊账号中心验证身份后绑定或换绑。换绑后可能需要重新登录。")
+                }
+                Section {
+                    NavigationLink { AccountManagementView() } label: {
+                        Label("账号管理", systemImage: "person.2")
+                    }
+                }
+                if let notice = accounts.notice { Section { Text(notice).foregroundStyle(.secondary) } }
             }
         }
         .navigationTitle("个人资料")
+        .refreshable { await accounts.restore() }
+        .onChange(of: accounts.identityGeneration) { _ in contact = nil }
+        .sheet(item: $contact, onDismiss: { Task { await accounts.restore() } }) { channel in
+            if let id = accounts.user?.id, let url = channel.settingsURL(userID: id) {
+                SafariView(url: url).ignoresSafeArea()
+            }
+        }
+    }
+
+    private func contactRow(_ channel: AccountContact, title: String, icon: String, value: String?) -> some View {
+        Button { contact = channel } label: {
+            LabeledContent {
+                Text(value?.nilIfEmpty ?? "去绑定").multilineTextAlignment(.trailing)
+                Image(systemName: "arrow.up.right.square").accessibilityHidden(true)
+            } label: {
+                Label(title, systemImage: icon).foregroundStyle(.primary)
+            }
+        }
+        .accessibilityHint("在云乐坊账号中心管理" + title)
+        .accessibilityIdentifier("profile." + channel.rawValue)
+    }
+}
+
+private extension AccountUser {
+    var canSetLogin: Bool {
+        guard let current = username?.nilIfEmpty else { return true }
+        return ProfileChanges.temporary(current)
     }
 }
 
@@ -132,15 +178,10 @@ private struct ProfileEditView: View {
         _description = State(initialValue: user.description ?? "")
     }
 
-    private var canSetLogin: Bool {
-        guard let current = user.username?.nilIfEmpty else { return true }
-        return ProfileChanges.temporary(current)
-    }
-
     private var changes: ProfileChanges {
         ProfileChanges(nickname: name.trimmed == (user.name ?? "").trimmed ? nil : name.trimmed,
                        description: description.trimmed == (user.description ?? "").trimmed ? nil : description.trimmed,
-                       login: canSetLogin ? login.trimmed.lowercased().nilIfEmpty : nil)
+                       login: user.canSetLogin ? login.trimmed.lowercased().nilIfEmpty : nil)
     }
 
     private var canSave: Bool {
@@ -156,7 +197,7 @@ private struct ProfileEditView: View {
             Section {
                 TextField("昵称", text: $name).textContentType(.nickname).accessibilityIdentifier("profile.name")
             } header: { Text("昵称") } footer: { counter(name, limit: 40) }
-            if canSetLogin {
+            if user.canSetLogin {
                 Section {
                     TextField("设置用户名（可选）", text: $login)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()

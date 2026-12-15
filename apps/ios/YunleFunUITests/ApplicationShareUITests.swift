@@ -25,11 +25,39 @@ final class ApplicationShareUITests: XCTestCase {
         XCTAssertTrue(ready.waitForExistence(timeout: 90))
         XCTAssertEqual(ready.label, "已生成 1 张卡片")
         app.buttons["share.catalog.save"].tap()
-        let save = localFilesSaveButton(in: app)
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let (picker, save) = try XCTUnwrap(localFilesSaveButton(in: app), "The system file picker must offer a save action")
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = "share-directory-system-picker"; attachment.lifetime = .keepAlways; add(attachment)
+        if picker.textFields["DOCPicker.filenameTextField"].exists {
+            let filename = XCTAttachment(string: picker.textFields["DOCPicker.filenameTextField"].value as? String ?? "")
+            filename.name = "share-directory-exported-name"; filename.lifetime = .keepAlways; add(filename)
+        }
         save.tap()
         XCTAssertTrue(app.staticTexts["目录已存储"].waitForExistence(timeout: 20), "The Files copy must finish successfully")
+    }
+
+    private typealias PickerAction = (picker: XCUIApplication, save: XCUIElement)
+
+    private func systemPickerAction(in app: XCUIApplication) -> PickerAction? {
+        let save = app.buttons["DOCPicker.actionButton"]
+        if save.waitForExistence(timeout: 10) { return (app, save) }
+
+        // Some OS versions expose the picker in a separate accessibility tree.
+        let services = ["com.apple.DocumentManagerUICore.Service", "com.apple.DocumentManager.Service"]
+        let predicate = NSPredicate(format: "label IN %@", ["保存", "Save"])
+        let candidates = services.map { id -> PickerAction in
+            let picker = XCUIApplication(bundleIdentifier: id)
+            return (picker, picker.buttons.matching(predicate).firstMatch)
+        }
+        let deadline = Date().addingTimeInterval(15)
+        repeat {
+            if save.exists { return (app, save) }
+            if let action = candidates.first(where: { $0.picker.state != .notRunning && $0.save.exists }) {
+                return action
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        } while Date() < deadline
+        return nil
     }
 
     /// The export sheet is the system Files picker. Its copy follows the simulator
@@ -38,13 +66,12 @@ final class ApplicationShareUITests: XCTestCase {
     /// 「我的iPhone」 on a Chinese simulator, 「On My iPhone」 on the English CI image.
     private let localFilesProviderTitles = ["我的iPhone", "On My iPhone"]
 
-    private func localFilesSaveButton(in app: XCUIApplication) -> XCUIElement {
-        let save = app.buttons["DOCPicker.actionButton"]
-        XCTAssertTrue(save.waitForExistence(timeout: 10))
-        if !showingLocalFilesProvider(in: app) { openLocalFilesProvider(in: app) }
-        XCTAssertTrue(showingLocalFilesProvider(in: app), "Use the local Files provider for this export. \(documentPickerState(app))")
-        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10), "The local Files save action must be enabled. \(documentPickerState(app))")
-        return save
+    private func localFilesSaveButton(in app: XCUIApplication) -> PickerAction? {
+        guard let (picker, save) = systemPickerAction(in: app) else { return nil }
+        if !showingLocalFilesProvider(in: picker) { openLocalFilesProvider(in: picker) }
+        XCTAssertTrue(showingLocalFilesProvider(in: picker), "Use the local Files provider for this export. \(documentPickerState(picker))")
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10), "The local Files save action must be enabled. \(documentPickerState(picker))")
+        return (picker, save)
     }
 
     private func showingLocalFilesProvider(in app: XCUIApplication) -> Bool {

@@ -246,8 +246,18 @@ struct GamesView: View {
             let layout = dynamicTypeSize >= .xxLarge
                 ? AnyLayout(VStackLayout(spacing: 10))
                 : AnyLayout(HStackLayout(spacing: 12))
-            layout { roomActions }
-            .buttonStyle(.borderless)
+            Group {
+                if #available(iOS 26, *) {
+                    GlassEffectContainer(spacing: 8) {
+                        layout { roomActions }.buttonStyle(.glass)
+                    }
+                } else {
+                    layout { roomActions }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .tint(.primary)
+                }
+            }
             .disabled(accounts.isRestoring || accounts.isInitialRestorePending)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
@@ -274,10 +284,8 @@ struct GamesView: View {
         Label(title, systemImage: systemImage)
             .font(.subheadline.weight(.semibold))
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            .foregroundStyle(Color.primary)
+            .frame(maxWidth: .infinity, minHeight: 36)
             .contentShape(Rectangle())
     }
 
@@ -475,8 +483,8 @@ struct GamesView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .foregroundStyle(active ? Color.white : Color.primary)
-        .background(active ? Color.accentColor : Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .foregroundStyle(active ? Color(uiColor: .systemBackground) : Color.primary)
+        .background(active ? Color.primary : Color(uiColor: .tertiarySystemFill), in: Capsule())
     }
 
     private func resetFilters() {
@@ -541,25 +549,17 @@ struct GamesView: View {
     }
 
     private func compactModeButton(game: NativeGame, mode: NativeGameMode, isPrimary: Bool) -> some View {
-        let button = Button { launchGame(game, mode: mode) } label: {
+        Button { launchGame(game, mode: mode) } label: {
             Text(mode.title)
-                .font(.caption.weight(.semibold))
-                .fixedSize(horizontal: true, vertical: false)
+                .modifier(GameModePill(isPrimary: isPrimary))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
-        .controlSize(.small)
-        .buttonBorderShape(.capsule)
+        .buttonStyle(PressableButtonStyle())
         .disabled(accounts.isRestoring || !game.isPlayable || !mode.available)
         .accessibilityLabel("\(game.name)，\(mode.title)")
         .accessibilityHint(mode.available ? (mode.requiresLogin ? "联网玩法，进入时确认登录。" : "直接进入这个玩法。") : "当前客户端暂未提供这个玩法，可在 Play 中查看。")
         .accessibilityIdentifier("games.launch.\(game.gameId).\(mode.id)")
-
-        return Group {
-            if isPrimary {
-                button.buttonStyle(.borderedProminent)
-            } else {
-                button.buttonStyle(.bordered)
-            }
-        }
     }
 
     private func gameSummary(_ game: NativeGame, subtitle: String, systemImage: String) -> some View {
@@ -592,6 +592,21 @@ struct GamesView: View {
     private func launchGame(_ game: NativeGame, mode: NativeGameMode) {
         if mode.id == "online", let createRoom { createRoom(game.gameId) }
         else { open(game, mode) }
+    }
+}
+
+private struct GameModePill: ViewModifier {
+    let isPrimary: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    func body(content: Content) -> some View {
+        content
+            .font(.footnote.weight(.semibold))
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .foregroundStyle(enabled ? (isPrimary ? Color.accentColor : Color.primary) : Color.secondary)
+            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
     }
 }
 
@@ -725,16 +740,7 @@ private struct GameDetailSheet: View {
                                 }
                                 Spacer()
                                 Text(mode.available ? "开始" : "暂未开放")
-                                    .font(.subheadline.weight(.semibold))
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .foregroundStyle(mode.id == game.availableModes.first?.id && mode.available ? Color.white : Color.accentColor)
-                                    .background(
-                                        mode.id == game.availableModes.first?.id && mode.available
-                                            ? Color.accentColor
-                                            : Color.accentColor.opacity(0.12),
-                                        in: Capsule()
-                                    )
+                                    .modifier(GameModePill(isPrimary: mode.id == game.availableModes.first?.id))
                             }
                             .padding(.vertical, 4)
                         }

@@ -35,16 +35,16 @@ struct FilterChipBar<ID: Hashable>: View {
                                 if let count = option.count {
                                     Text("\(count)")
                                         .font(.caption.monospacedDigit().weight(.medium))
-                                        .foregroundStyle(isSelected ? Color.white.opacity(0.86) : Color.secondary)
+                                        .foregroundStyle(isSelected ? Color(uiColor: .systemBackground).opacity(0.9) : Color.secondary)
                                 }
                             }
                             .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
-                            .foregroundStyle(isSelected ? Color.white : Color.primary)
+                            .foregroundStyle(isSelected ? Color(uiColor: .systemBackground) : Color.primary)
                             .background {
                                 Capsule(style: .continuous)
-                                    .fill(isSelected ? Color.accentColor : Color(uiColor: .secondarySystemGroupedBackground))
+                                    .fill(isSelected ? Color.primary : Color(uiColor: .secondarySystemGroupedBackground))
                             }
                             .overlay {
                                 if !isSelected {
@@ -52,9 +52,11 @@ struct FilterChipBar<ID: Hashable>: View {
                                         .strokeBorder(Color(uiColor: .separator).opacity(0.4), lineWidth: 0.75)
                                 }
                             }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                         .animation(reduceMotion ? nil : Motion.fade, value: isSelected)
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                         .id(option.id)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
                         .accessibilityLabel(accessibilityText(for: option))

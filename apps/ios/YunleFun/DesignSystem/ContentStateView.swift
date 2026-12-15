@@ -53,7 +53,7 @@ struct ContentStateView: View {
                 Text(message)
             } actions: {
                 if let actionTitle, let action {
-                    Button(actionTitle, action: action).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                    actionButton(actionTitle, action)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 220)
@@ -62,13 +62,27 @@ struct ContentStateView: View {
         }
     }
 
+    private func actionButton(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .background(Color.primary, in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle())
+    }
+
     private var legacy: some View {
         VStack(spacing: 16) {
             Image(systemName: systemImage).font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
             Text(title).font(.title3.bold())
             Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if let actionTitle, let action {
-                Button(actionTitle, action: action).buttonStyle(.borderedProminent)
+                actionButton(actionTitle, action)
             }
         }
         .padding(32)

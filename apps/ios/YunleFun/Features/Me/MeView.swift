@@ -38,11 +38,13 @@ struct MeView: View {
                             }
                         }
                         .padding(.vertical, 8)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(PressableButtonStyle(pressedScale: 0.98))
                     .accessibilityIdentifier("me.login")
                     .accessibilityFocused($focusedEntry, equals: .login)
                 }
-                LabeledContent("云居中的应用", value: "\(library.snapshot.applications.count)")
+                LabeledContent("云居中的应用", value: "\(library.snapshot.configuration.installedApps.count)")
             }
             if accounts.isRestoring && accounts.user == nil { ProgressView("正在检查登录状态") }
             if let notice = accounts.notice {
@@ -117,13 +119,18 @@ struct MeView: View {
     }
 
     private var loginIcon: some View {
-        Image(systemName: "person.crop.circle").font(.largeTitle).accessibilityHidden(true)
+        Image(systemName: "person.fill")
+            .font(.title2)
+            .foregroundStyle(.secondary)
+            .frame(width: 48, height: 48)
+            .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+            .accessibilityHidden(true)
     }
 
     private var loginText: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("登录云乐坊").font(.headline).foregroundStyle(Color.primary)
-            Text("继续你的云乐生活").font(.subheadline).foregroundStyle(Color.primary)
+            Text("继续你的云乐生活").font(.subheadline).foregroundStyle(.secondary)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)

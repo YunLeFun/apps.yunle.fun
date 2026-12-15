@@ -8,21 +8,16 @@ struct WorkshopDiscoverySections: View {
     var body: some View {
         let selection = payload?.selection(from: applications)
         let eligible = WorkshopDiscoveryPayload.publicApplications(applications)
-        let official = eligible.filter { $0.isOfficial == true }
         let featured = selection?.featured.first
         if let featured {
             Section {
                 featuredLink(featured)
             } header: { Text("编辑精选").foregroundStyle(Color.primary) }
         }
-        let fallback = featured == nil ? official.first : nil
-        let otherOfficial = official.filter { $0.id != (featured?.id ?? fallback?.id) }
-        if fallback != nil || !otherOfficial.isEmpty {
+        let official = eligible.filter { $0.isOfficial == true && $0.id != featured?.id }
+        if !official.isEmpty {
             Section {
-                if let fallback {
-                    featuredLink(.init(application: fallback, title: nil, subtitle: nil))
-                }
-                ForEach(otherOfficial.prefix(5)) { app in
+                ForEach(official.prefix(featured == nil ? 6 : 5)) { app in
                     NavigationLink(value: app) { ApplicationRow(application: app) }
                         .accessibilityIdentifier("catalog.official.\(app.id)")
                 }
@@ -83,7 +78,7 @@ struct WorkshopDiscoverySections: View {
             if let title = item.title, title != item.application.name {
                 Text(item.application.name).font(.subheadline).foregroundStyle(.secondary)
             }
-            Text(item.subtitle ?? item.application.summary).font(.subheadline).foregroundStyle(.secondary)
+            ApplicationSummaryText(text: item.subtitle?.trimmed.nilIfEmpty ?? item.application.listSummary)
         }
         .fixedSize(horizontal: false, vertical: true)
     }

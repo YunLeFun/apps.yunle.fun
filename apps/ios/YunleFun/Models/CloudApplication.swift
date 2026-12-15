@@ -5,6 +5,7 @@ struct CloudApplication: Codable, Identifiable, Hashable {
     var name: String
     var slug: String?
     var marketShortName: String?
+    var tagline: String?
     var description: String?
     var websiteUrl: String?
     var logo: String?
@@ -44,7 +45,7 @@ struct CloudApplication: Codable, Identifiable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id = "_id"
-        case name, slug, marketShortName, description, websiteUrl, logo, emoji
+        case name, slug, marketShortName, tagline, description, websiteUrl, logo, emoji
         case themeColor, category, tags, ownerLogin, developerName, rating, ratingCount
         case screenshots, iconAssets, isOfficial, accessMode, coinCost, requiresMembership, trustedHosts
         case audience, isPublic, accessWorkshopID, accessOwnerID, homeReference, isUnavailable, personalMarketOwnerLogin
@@ -63,7 +64,8 @@ struct CloudApplication: Codable, Identifiable, Hashable {
 
     var publicKey: String { marketShortName ?? id }
     var author: String { developerName?.nilIfEmpty ?? ownerLogin?.nilIfEmpty ?? "独立开发者" }
-    var summary: String { description?.nilIfEmpty ?? "在云乐坊发现并使用这个应用。" }
+    var listSummary: String { tagline?.trimmed.nilIfEmpty ?? summary }
+    var summary: String { description?.trimmed.nilIfEmpty ?? tagline?.trimmed.nilIfEmpty ?? "在云乐坊发现并使用这个应用。" }
 
     var iconURL: URL? {
         iconCandidates(dark: false).first?.url
@@ -169,7 +171,7 @@ struct CloudApplication: Codable, Identifiable, Hashable {
 
     func matches(_ query: String) -> Bool {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty || [name, summary, browseCategory, author, (tags ?? []).joined(separator: " ")]
+        return query.isEmpty || [name, tagline ?? "", summary, browseCategory, author, (tags ?? []).joined(separator: " ")]
             .contains { $0.localizedStandardContains(query) }
     }
 }

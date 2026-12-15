@@ -96,6 +96,21 @@ struct ApplicationAssetThumbnail: View {
     }
 }
 
+struct ApplicationSummaryText: View {
+    let text: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(Color(uiColor: .secondaryLabel))
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            .truncationMode(.tail)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(Text(text))
+    }
+}
+
 struct ApplicationRow: View {
     let application: CloudApplication
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -123,11 +138,7 @@ struct ApplicationRow: View {
     private var description: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(application.name).font(.headline).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
-            // Two lines keep long catalogs scannable; the detail page and
-            // VoiceOver still get the full summary. Accessibility sizes stay unclamped.
-            Text(application.summary).font(.subheadline).foregroundStyle(Color.primary)
-                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-                .fixedSize(horizontal: false, vertical: true)
+            ApplicationSummaryText(text: application.listSummary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -44,7 +44,7 @@ export default defineConfig({
         text: 'UI 设计',
         collapsed: false,
         items: [
-          { text: 'Ionic + Konsta UI 实践', link: '/ui/' },
+          { text: '原生界面与交互', link: '/ui/' },
           { text: 'iOS 原生 UI', link: '/ui/ios-native' },
           { text: '原生应用授权面板', link: '/ui/native-authorization-sheet' },
         ],

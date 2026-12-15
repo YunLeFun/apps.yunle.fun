@@ -21,13 +21,10 @@
 
 ## 技术栈
 
-| 层级     | 技术选型                          |
-| -------- | --------------------------------- |
-| 前端框架 | Nuxt 4 (CSR 模式) + Vue 3         |
-| UI 框架  | Ionic Vue + Konsta UI             |
-| 样式     | Tailwind CSS 4 + UnoCSS (仅图标)  |
-| 状态管理 | Pinia                             |
-| 移动端   | Capacitor 8 (iOS)                 |
-| 后端     | Nitro Server API + 腾讯 CloudBase |
-| 认证     | CloudBase Auth + 微信登录         |
-| 部署     | EdgeOne Pages（Git 集成）         |
+| 层级     | 技术选型                                    |
+| -------- | ------------------------------------------- |
+| Web 入口 | [云乐坊官网](https://www.yunle.fun/explore) |
+| 移动端   | SwiftUI 与 Kotlin                           |
+| 后端     | Nitro Server 与平台 API                     |
+| 认证     | 云乐坊账号服务与微信登录                    |
+| 部署     | EdgeOne Pages（Git 集成）                   |

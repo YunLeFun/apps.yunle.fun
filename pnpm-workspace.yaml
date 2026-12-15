@@ -42,7 +42,7 @@ overrides:
   flatted: ^3.4.4 # 原型污染 / DoS（eslint flat-cache）
   follow-redirects: ^1.16.2 # 跨域 header 泄露（axios）
   form-data@>=3.0.0 <3.0.5: ^3.0.5 # multipart 字段名 CRLF 注入（腾讯云 SDK）
-  form-data@>=4.0.0 <4.0.6: ^4.0.6 # multipart 字段名 CRLF 注入（CloudBase / Ionic）
+  form-data@>=4.0.0 <4.0.6: ^4.0.6 # multipart 字段名 CRLF 注入
   get-uri@6.0.5>basic-ftp: 6.2.3 # FTP 响应 header 注入；保留 Client API 并限制跨 host 传输
   glob@>=9.0.0 <14.0.6: ^14.0.6 # AbortSignal 取消后立即结束遍历
   h3@>=1.0.0 <1.15.11: ^1.15.11 # 仅修复 H3 1；保留 devframe 所需的 H3 2
@@ -72,7 +72,7 @@ overrides:
   tinypool@>=2.0.0 <2.1.2: ^2.2.0 # oxfmt worker options 原型污染 RCE
   tmp: ^0.2.7 # 路径穿越
   undici@>=7.0.0 <7.29.1: ^7.30.1 # TLS / WebSocket / header 处理（jsdom 测试链）
-  unhead@>=2.0.0 <2.1.15: ^2.1.17 # 修复 Ionic 的旧版依赖，同时保留 Nuxt 4.6 所需的 Unhead 3
+  unhead@>=2.0.0 <2.1.15: ^2.1.17
   uuid@<11.1.1: ^11.1.1 # v3/v5/v6 buffer 越界（腾讯云 SDK）
   valibot: ^1.5.0 # issue path 继承属性导致 flatten 崩溃（Nuxt ESLint）
   vitepress@1.6.4>vite: 6.4.5 # 稳定版 VitePress 的 plugin-vue 5 支持 Vite 6

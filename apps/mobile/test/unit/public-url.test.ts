@@ -27,7 +27,6 @@ describe('public workshop URL', () => {
 
   it.each([
     'capacitor://localhost',
-    'ionic://localhost',
     'http://localhost:8001',
     'not a url',
   ])('never exposes a non-public origin: %s', (origin) => {

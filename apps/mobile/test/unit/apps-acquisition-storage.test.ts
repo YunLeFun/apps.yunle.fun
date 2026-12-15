@@ -48,7 +48,7 @@ describe('apps direct acquisition storage', () => {
     expect(attempt.context?.registerTouch).toMatchObject({ utmSource: 'weixin', referrerHost: '', landingPath: '/tabs/discovery' })
   })
 
-  it('freezes OAuth context across document callback and ignores an imported SSO context', () => {
+  it('freezes OAuth context across document callback and ignores a foreign context', () => {
     const store = createStore()
     const foreign = JSON.stringify({ version: 1, entryAppId: 'cook', firstTouch: {}, registerTouch: {} })
     store.captureEntry(new URL(`https://apps.yunle.fun/?utm_source=launch&acquisition=${encodeURIComponent(foreign)}`))
@@ -61,23 +61,11 @@ describe('apps direct acquisition storage', () => {
     expect(store.readAttempt()).toBeNull()
   })
 
-  it('does not begin attribution from an unsolicited OAuth callback or an SSO request', () => {
+  it('does not begin attribution from an unsolicited OAuth callback', () => {
     const store = createStore()
     store.captureEntry(new URL('https://apps.yunle.fun/auth/callback?state=app-github_x'), 'https://github.com/')
     expect(store.completeAuthentication('uid-1', 'app-github_x')).toBeNull()
-    store.captureEntry(new URL('https://apps.yunle.fun/auth/sso?client_id=cook-web&acquisition=anything'))
     expect(store.beginAuthentication('phone_otp').context).toBeNull()
-  })
-
-  it('lets the Registry SSO writer own host login initiated by another app, even after the native request marker is cleared', () => {
-    const store = createStore()
-    store.captureEntry(new URL('https://apps.yunle.fun/?utm_source=apps-promotion'))
-    const attempt = store.beginAuthentication('phone_otp', undefined, true)
-    expect(attempt.delegatedSso).toBe(true)
-    expect(attempt.context).toBeNull()
-    // Native login success resumes the requesting WebView and clears its marker before this hook.
-    expect(store.completeAuthentication('uid-1')).toBeNull()
-    expect(store.readPending()).toBeNull()
   })
 
   it('keeps a frozen pending context while another landing/attempt appears and cannot clear that new task', () => {

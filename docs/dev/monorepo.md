@@ -1,12 +1,12 @@
 # 客户端工作区与部署
 
-更新日期：2026-11-13。仓库根目录管理 pnpm workspace、统一命令、锁文件和依赖安全策略。Nuxt / Ionic 工程位于 `apps/mobile/`，继续提供过渡 Web 和 API；Android 使用独立的 `apps/android/`；桌面端在 `apps/desktop/` 接入独立 Nuxt 界面和 Electron Host。迁移在 [产品 PR #41](https://github.com/YunLeFun/apps.yunle.fun/pull/41) 中 review。
+更新日期：2026-12-15。仓库根目录管理 pnpm workspace、统一命令、锁文件和依赖安全策略。Nuxt 工程位于 `apps/mobile/`，提供下载页、兼容路由和 API；Android 使用独立的 `apps/android/`；桌面端在 `apps/desktop/` 接入独立 Nuxt 界面和 Electron Host。迁移在 [产品 PR #41](https://github.com/YunLeFun/apps.yunle.fun/pull/41) 中 review。
 
 ## 目录与命令
 
 | 内容                | 路径                                        | 说明                                                    |
 | ------------------- | ------------------------------------------- | ------------------------------------------------------- |
-| Web／移动源码和 API | `apps/mobile/app/`、`apps/mobile/server/`   | 保留原有页面、Ionic 导航和云端 API                      |
+| Web／移动源码和 API | `apps/mobile/app/`、`apps/mobile/server/`   | 微信确认页、下载页、分享链接、回调与 API                |
 | 移动配置与环境文件  | `apps/mobile/nuxt.config.ts`、`.env`        | 私有环境值只保存在本机或 CI Secret                      |
 | 原生工程            | `apps/android/`                             | 独立 Gradle 构建                                        |
 | 移动脚本与测试      | `apps/mobile/scripts/`、`apps/mobile/test/` | 脚本自行定位移动应用根目录                              |
@@ -57,9 +57,9 @@ pnpm make:desktop
 
 ## 应用目录的生成来源
 
-内置应用快照的 producer 位于相邻 `admin` 仓库：`admin/scripts/gen-app-snapshot.ts` 输出本仓库的 `packages/app-core/src/catalog/generated.ts`，Web／移动与桌面从公共包消费。生成文件应通过 producer 更新，避免两端分别维护目录副本。
+内置应用快照的 producer 位于相邻 `admin` 仓库：`admin/scripts/gen-app-snapshot.ts` 输出本仓库的 `packages/app-core/src/catalog/generated.ts`，桌面从公共包消费。生成文件应通过 producer 更新，避免两端分别维护目录副本。
 
-`admin/scripts/migrate-builtin-apps.ts` 的既有源码读取路径同步为 `apps/mobile/app/constants/apps/index.ts`。配套 [admin PR #41](https://github.com/YunLeFun/admin/pull/41) 优先使用迁移后的目录，并保留对旧布局的兼容，可先于产品迁移合并。本次改造只更新跨仓库路径，没有运行数据库迁移或重新生成线上快照；后台工具执行和数据发布仍按各自原有流程验收。
+旧浏览器目录源码已移除。历史迁移脚本如需读取旧目录，请使用退役前的版本。
 
 ## EdgeOne 生产部署
 
@@ -110,7 +110,7 @@ Nuxt 生产服务器不自动读取 `.env`；运行时覆盖需要匹配已声�
 
 1. 控制台使用表中设置，日志确认启用 Nuxt 官方适配器，应用目录中的文件配置生效。
 2. 完整 `.edgeone` 包含静态资源、函数 handler、版本 3 路由和 CloudBase 服务端依赖，产物没有私有环境文件。
-3. `/`、`/tabs/home`、`/login` 可直接打开和刷新，Nuxt JavaScript／CSS 可加载；`/.well-known/apple-app-site-association` 保持 JSON 响应头。
+3. `/` 显示下载页，`/tabs/home`、`/login` 分别跳转官网探索页和登录页；`/.well-known/apple-app-site-association` 保持 JSON 响应头。
 4. 只读 `/api/apps/public` 返回 JSON，匿名 `/api/apps/access`、`/api/workshops/mine` 和 `/api/workshops/joined` 返回预期鉴权 JSON；工坊 API 保持 `private, no-store`。`/api/workshops` 根路由仅定义 POST，不用该路径的 GET 响应判断服务端是否部署成功。
 5. 云端 Secret、CloudBase 环境和允许的 Origin 在运行时可用，响应及浏览器资源不暴露服务端配置。登录回调与原生关联域另行验证。
 

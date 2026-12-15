@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { isInWxBrowser } from '@yunlefun/toolkit'
-import consola from 'consola'
+import { generateUserAuthLink } from '~/utils/wx/auth'
 
 const route = useRoute()
 
@@ -19,10 +19,6 @@ useHead({
       href: 'https://res.wx.qq.com/t/wx_fed/weui-source/res/2.6.16/weui.min.css',
     },
   ],
-})
-
-definePageMeta({
-  layout: 'fullscreen',
 })
 
 const pageStatus = ref<'' | 'canceled' | 'confirmed' | 'notInWx'>('')
@@ -61,7 +57,6 @@ function confirm() {
  * 取消登录
  */
 function cancel() {
-  consola.info('canceled')
   pageStatus.value = 'canceled'
 }
 

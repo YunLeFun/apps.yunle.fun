@@ -54,9 +54,6 @@ jobs:
       - name: Unit tests
         run: pnpm run test:unit
 
-      - name: Nuxt tests
-        run: pnpm run test:nuxt
-
   e2e:
     name: Chromium smoke tests
     runs-on: ubuntu-24.04

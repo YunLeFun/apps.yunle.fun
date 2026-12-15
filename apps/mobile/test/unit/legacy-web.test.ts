@@ -1,0 +1,43 @@
+import { createApp, createRouter, toWebHandler } from 'h3'
+import { describe, expect, it } from 'vitest'
+import legacyWeb from '../../server/middleware/legacy-web'
+import callback from '../../server/routes/auth/callback.get'
+import workshop from '../../server/routes/w/[id].get'
+
+const serve = toWebHandler(createApp().use(legacyWeb).use(createRouter()
+  .get('/auth/callback', callback)
+  .get('/w/:id', workshop)))
+const get = (path: string) => serve(new Request(`https://apps.yunle.fun${path}`))
+
+describe('retired browser routes', () => {
+  it('returns only the native callback parameters to the app', async () => {
+    const response = await get('/auth/callback?code=a%26b&state=app-123&extra=secret')
+    expect(response.headers.get('location')).toBe('yunlefun://auth/callback?code=a%26b&state=app-123')
+    expect(response.headers.get('cache-control')).toContain('no-store')
+  })
+
+  it.each(['code=x&state=web', 'code=x&code=y&state=app-123', 'error=denied'])('restarts login without leaking %s', async (query) => {
+    const response = await get(`/auth/callback?${query}`)
+    expect(response.headers.get('location')).toBe('https://www.yunle.fun/login')
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+  })
+
+  it('keeps the feedback entry connected to support', async () => {
+    expect((await get('/feedback')).headers.get('location')).toBe('https://support.yunle.fun/')
+  })
+
+  it('validates workshop identifiers before embedding a native link', async () => {
+    expect(await (await get('/w/abc234')).text()).toContain('yunlefun://workshop/ABC234')
+    expect((await get('/w/invalid')).status).toBe(404)
+  })
+
+  it.each([
+    ['/tabs/apps/', '/apps'],
+    ['/workshop/new', '/apps/new'],
+    ['/workshop/card/edit', '/apps/card/edit'],
+    ['/workshop/bad%2Fslug/edit', '/explore'],
+    ['/login?redirect=https://example.com', '/login'],
+  ])('maps %s to the official site', async (path, target) => {
+    expect((await get(path)).headers.get('location')).toBe(`https://www.yunle.fun${target}`)
+  })
+})

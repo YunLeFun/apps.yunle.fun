@@ -66,3 +66,30 @@ Web 类型检查、生产构建、Android 同步与 Debug 整包构建、iOS / m
 - `apps/mobile/server/routes/developer/[login].get.ts`：将公开开发者主页 `/developer/:login` 永久重定向（`301`）至 `https://www.yunle.fun/u/:login`。
 - `apps/mobile/server/assets/app-landing.html`：将首屏、底部及页脚的网页版主入口切换至 `https://www.yunle.fun/explore` 与 `https://www.yunle.fun/apps`，下载入口继续指向 `https://www.yunle.fun/download`。
 - **继续保留的原生依赖边界**：`/api/**`、`/.well-known/**`（AASA / `assetlinks.json`）、`/auth/wechat/**`、`/w/**`、`/cards/**`、`/boards/**` 均保持原样服务，待原生 iOS / Android / macOS / Electron 客户端完成 API 域名迁移后再进入 `apps/mobile` 整包下线。
+
+## 2026-12-15：移除旧 Web 前端
+
+本次源码移除 Ionic、Konsta、旧路由和组件，保留 Nuxt 与 Nitro。以下行为在部署后生效。
+
+- 旧 Tab、账号、发布与编辑入口由 `server/middleware/legacy-web.ts` 跳转至官网。旧浏览器的本地云居数据不会跨域迁移，也不会被清除。
+- `/auth/callback` 仅把原生流程的 code 和 state 交回 App。旧浏览器登录需要在官网重新发起。
+- `/w/:id` 提供打开和下载 App 的入口，查看、加入工坊在客户端完成。`/cards/**`、`/boards/**` 继续提供原生分享链接。
+- 下载页、微信确认和回跳页、原生关联文件及 `/api/**` 仍由旧域名提供。原生客户端完成服务迁移前保留部署。
+
+## 2026-12-15 原生业务 API 迁移
+
+新客户端直接访问 `https://api.yunle.fun`，接口实现在 `YunLeFun/api` 的 main-api。公开网页由 `www.yunle.fun` 承接。发布前按 API 仓库的 `docs/services/apps-runtime.md` 核对配置和数据。
+
+| 调用方                        | 服务入口                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| iOS、macOS、Android、Electron | 按各端功能使用 `/v1/apps` 下的应用目录、搜索、获取、发布、云居、工坊和会话资源 |
+| 原生评价、举报和日志          | 主 API 现有的评价、举报与诊断路由                                              |
+| iOS 网页工坊与作品 Worker     | [网页编辑与发布](./web-build.md)，Worker 只读取公开版本清单                    |
+
+先部署主 API，验收购买幂等、云居版本冲突、事件流、网页发布与撤回，再切换 Worker 和各端。已安装版本仍会访问旧 `/api/**`。按路径监测流量，满足退役窗口后再移除相应处理器。保留分享、微信回跳、应用关联文件和下载入口。
+
+### 宿主授权退役
+
+iOS、Android 和 macOS 移除宿主签票、授权面板和跨应用授权回调。旧站不再提供 `/api/auth/sso/resolve`。应用应通过能力检测处理 `ylf.authorize` 不存在的情况，使用自己注册的客户端和回调地址发起登录。宿主令牌不进入网页。
+
+原生主账号沿用系统浏览器中的 OIDC 授权码流程和 PKCE。保留微信回跳及受信页面独立的外部授权会话。账号切换结束原网页会话，按账号重新选择数据仓。详见 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) 和 [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700)。

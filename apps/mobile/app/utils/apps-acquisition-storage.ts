@@ -9,7 +9,6 @@ export interface AppsAcquisitionAttempt {
   context: AcquisitionContext | null
   authMethod: AppsAcquisitionAuthMethod
   oauthState?: string
-  delegatedSso?: true
 }
 
 export interface AppsAcquisitionPending extends AppsAcquisitionAttempt {
@@ -41,7 +40,7 @@ const METHODS = new Set<AppsAcquisitionAuthMethod>(['phone_otp', 'email_otp', 'g
 const CONTROL_RE = /[\u0000-\u001F\u007F-\u009F]/
 const UTM_RE = /^[\p{L}\p{N}\p{M} ._/-]*$/u
 
-/** Separate Apps storage never reads a third-party SSO acquisition query or broker request. */
+/** Only the current application can supply attribution. */
 export function createAppsAcquisitionStorage(options: {
   local?: AcquisitionStorage
   session?: AcquisitionStorage
@@ -137,7 +136,6 @@ export function createAppsAcquisitionStorage(options: {
       context: captured,
       authMethod: value.authMethod as AppsAcquisitionAuthMethod,
       ...(typeof value.oauthState === 'string' ? { oauthState: value.oauthState } : {}),
-      ...(value.delegatedSso === true ? { delegatedSso: true } : {}),
     }
   }
 
@@ -192,15 +190,14 @@ export function createAppsAcquisitionStorage(options: {
     write(APPS_ACQUISITION_KEYS.entry, { version: 1, firstTouch: first, registerTouch: touch }, options.session)
   }
 
-  function beginAuthentication(authMethod: AppsAcquisitionAuthMethod, oauthState?: string, delegatedSso = false) {
+  function beginAuthentication(authMethod: AppsAcquisitionAuthMethod, oauthState?: string) {
     remove(APPS_ACQUISITION_KEYS.callback, options.session)
     const attempt: AppsAcquisitionAttempt = {
       id: createId(),
       createdAt: now(),
-      context: delegatedSso ? null : context(read(APPS_ACQUISITION_KEYS.entry, options.session)),
+      context: context(read(APPS_ACQUISITION_KEYS.entry, options.session)),
       authMethod,
       ...(oauthState ? { oauthState } : {}),
-      ...(delegatedSso ? { delegatedSso: true } : {}),
     }
     write(APPS_ACQUISITION_KEYS.attempt, attempt, options.session)
     return attempt
@@ -215,11 +212,6 @@ export function createAppsAcquisitionStorage(options: {
   /** Freeze the original identity and context once; subsequent landings never mutate a retry. */
   function completeAuthentication(userId: string, oauthState?: string): AppsAcquisitionPending | null {
     const attempt = readAttempt()
-    if (attempt?.delegatedSso) {
-      remove(APPS_ACQUISITION_KEYS.attempt, options.session)
-      remove(APPS_ACQUISITION_KEYS.callback, options.session)
-      return null
-    }
     const callback = read(APPS_ACQUISITION_KEYS.callback, options.session)
     const rememberedState = attempt?.oauthState && isRecord(callback) && callback.id === attempt.id
       && callback.state === attempt.oauthState && typeof callback.createdAt === 'number' && recent(callback.createdAt, APPS_ACQUISITION_WINDOW_MS)
@@ -270,7 +262,7 @@ export function createAppsAcquisitionStorage(options: {
 export type AppsAcquisitionStorage = ReturnType<typeof createAppsAcquisitionStorage>
 
 export function captureAppsAcquisitionTouch(url: URL, referrer: string, now: number): AcquisitionTouch | null {
-  const nativeLocal = (['capacitor:', 'ionic:'].includes(url.protocol) && url.hostname === 'localhost')
+  const nativeLocal = (url.protocol === 'capacitor:' && url.hostname === 'localhost')
     || (url.protocol === 'https:' && url.hostname === 'localhost')
   const web = ['http:', 'https:'].includes(url.protocol)
     && (url.hostname === 'apps.yunle.fun' || ['localhost', '127.0.0.1'].includes(url.hostname))
@@ -334,7 +326,7 @@ function isAppsInternalHost(host: string, landingHost: string) {
 }
 
 function isAcquisitionCallback(path: string) {
-  return /^\/auth\/(?:callback|sso)(?:\/|$)/.test(path)
+  return /^\/auth\/callback(?:\/|$)/.test(path)
 }
 
 function readUtm(value: string | null) {

@@ -10,10 +10,10 @@ export function conversationInvitePage(event: H3Event, appUrl: string | null, in
   })
   if (!appUrl)
     setResponseStatus(event, 404)
-  const title = appUrl ? inviteTitle : '卡片链接有误'
-  const description = appUrl ? inviteDescription : '请向分享者索取完整的卡片链接。'
+  const title = appUrl ? inviteTitle : '分享链接有误'
+  const description = appUrl ? inviteDescription : '请向分享者索取完整的链接。'
   // The caller builds this URL from a fixed scheme and validated path segments.
-  const action = appUrl ? `<a href="${appUrl}">在云乐坊打开</a>` : '<a href="/">返回云乐坊</a>'
+  const action = appUrl ? `<a href="${appUrl}">在云乐坊打开</a> <a href="https://www.yunle.fun/download">下载云乐坊</a>` : '<a href="/">返回云乐坊</a>'
   return `<!doctype html>
 <html lang="zh-CN">
 <head>

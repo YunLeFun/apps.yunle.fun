@@ -17,7 +17,6 @@
     "typecheck": "pnpm --dir apps/mobile run typecheck",
     "test": "pnpm --dir apps/mobile run test",
     "test:unit": "pnpm --dir apps/mobile run test:unit",
-    "test:nuxt": "pnpm --dir apps/mobile run test:nuxt",
     "test:watch": "pnpm --dir apps/mobile run test:watch",
     "test:coverage": "pnpm --dir apps/mobile run test:coverage",
     "test:e2e": "pnpm --dir apps/mobile run test:e2e",
@@ -49,7 +48,6 @@
   },
   "devDependencies": {
     "@antfu/eslint-config": "^8.3.0",
-    "@unocss/eslint-config": "^66.12.0",
     "eslint": "^10.14.0",
     "eslint-plugin-format": "^2.0.1"
   }

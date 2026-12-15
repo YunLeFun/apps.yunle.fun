@@ -1,9 +1,8 @@
 import { createRequire } from 'node:module'
-import path from 'node:path'
 import process from 'node:process'
-import tailwindcss from '@tailwindcss/vite'
 import { defineNuxtConfig } from 'nuxt/config'
-import { appDescription } from './app/constants/index'
+
+const appDescription = '让世界有趣多彩'
 
 const configRequire = createRequire(import.meta.url)
 const firstPartySubmitterUids = process.env.NUXT_APP_FIRST_PARTY_SUBMITTER_UIDS
@@ -12,10 +11,6 @@ const firstPartySubmitterUids = process.env.NUXT_APP_FIRST_PARTY_SUBMITTER_UIDS
 export default defineNuxtConfig({
   ssr: false,
   srcDir: 'app',
-
-  alias: {
-    '@yunlefun/auth': path.resolve(__dirname, '../../packages/auth/src/index.ts'),
-  },
 
   typescript: {
     tsConfig: {
@@ -32,80 +27,16 @@ export default defineNuxtConfig({
     port: 8001,
   },
 
-  modules: [
-    '@vueuse/nuxt',
-    '@unocss/nuxt',
-    '@pinia/nuxt',
-    '@nuxtjs/color-mode',
-    '@nuxt/eslint',
-    '@nuxt/icon',
-    'nuxt-auth-utils',
-    // '@prisma/nuxt',
-    '@nuxt/test-utils/module',
-  ],
+  modules: ['@nuxt/eslint', 'nuxt-auth-utils'],
 
-  icon: {
-    // SSR false 模式下使用 client bundle 避免网络请求
-    clientBundle: {
-      scan: true,
-      includeCustomCollections: true,
-      sizeLimitKb: 256,
-    },
-  },
-
-  css: [
-    '~/styles/css/index.css',
-    '~/styles/css/css-vars.css',
-
-    '~/styles/scss/vars.scss',
-    '~/styles/scss/index.scss',
-    '~/styles/scss/override.scss',
-    'markstream-vue/index.css',
-
-    /**
-     * Ionic 结构样式 — large title (collapse="condense") 等组件布局所需
-     * 不引入 normalize/typography 以避免和 Tailwind 冲突
-     */
-    '@ionic/vue/css/core.css',
-    '@ionic/vue/css/structure.css',
-
-    /**
-     * ionic dark mode
-     * @see https://ionicframework.com/docs/theming/dark-mode#system
-     */
-    '@ionic/vue/css/palettes/dark.class.css',
-    '~/styles/ionic.css',
-    '~/styles/konsta.css',
-  ],
-
-  vite: {
-    plugins: [
-      tailwindcss() as any,
-    ],
-  },
-
-  colorMode: {
-    preference: 'system',
-    fallback: 'light',
-    classPrefix: 'ion-palette-',
-    classSuffix: '',
-    storage: 'localStorage',
-    storageKey: 'ylf-color-mode',
-  },
+  // Only server-side API handlers still use sessions.
+  auth: { loadStrategy: 'none' },
 
   future: {
     compatibilityVersion: 4,
   },
 
   compatibilityDate: '2025-10-20',
-
-  experimental: {
-    // when using generate, payload js assets included in sw precache manifest
-    // but missing on offline, disabling extraction it until fixed
-    payloadExtraction: false,
-    renderJsonPayloads: true,
-    typedPages: true,
-  },
 
   nitro: {
     esbuild: {
@@ -116,7 +47,6 @@ export default defineNuxtConfig({
     prerender: {
       crawlLinks: false,
       routes: ['/', '/mobile/wx/login/confirm'],
-      ignore: ['/hi'],
     },
   },
 
@@ -154,23 +84,7 @@ export default defineNuxtConfig({
     },
   },
 
-  // prisma: {
-  //   generateClient: false,
-  // },
-
-  devtools: {
-    enabled: true,
-  },
-
-  // Ionic uses IonRouterOutlet, disable Nuxt layouts
-  dir: {
-    layouts: '',
-  },
-
-  features: {
-    // For UnoCSS
-    inlineStyles: false,
-  },
+  devtools: { enabled: false },
 
   eslint: {
     config: {
@@ -187,9 +101,6 @@ export default defineNuxtConfig({
     appFirstPartySubmitterUids: firstPartySubmitterUids,
     // 诊断日志管理 API 独立白名单；默认沿用第一方维护者，可用逗号分隔多个 UID。
     diagnosticAdminUids: process.env.NUXT_DIAGNOSTIC_ADMIN_UIDS || firstPartySubmitterUids,
-    ssoResolverUrl: process.env.NUXT_SSO_RESOLVER_URL || '',
-    // 只读服务不可用时使用原有 SCF 核验入口。
-    ssoTicketUrl: process.env.NUXT_SSO_TICKET_URL || 'https://api.yunle.fun/v1/auth/sso/tickets',
     // Private Apps-to-account-api acquisition credential; never expose it in public runtime config.
     appsAcquisitionInternalToken: process.env.NUXT_APPS_ACQUISITION_INTERNAL_TOKEN || process.env.APPS_ACQUISITION_INTERNAL_TOKEN || '',
     accountApiOrigin: process.env.NUXT_ACCOUNT_API_ORIGIN || '',
@@ -211,27 +122,5 @@ export default defineNuxtConfig({
     webBuildRuntimeOrigin: '',
     webBuildRuntimeSigningSecret: '',
     webBuildPilotUid: '',
-    public: {
-      authOrigin: process.env.NUXT_PUBLIC_AUTH_ORIGIN || 'https://auth.yunle.fun',
-      authClientId: process.env.NUXT_PUBLIC_AUTH_CLIENT_ID || 'apps-web',
-      contactWriter: process.env.NUXT_PUBLIC_CONTACT_WRITER || 'postgres',
-      appBaseUrl: process.env.NUXT_PUBLIC_APP_BASE_URL || 'https://apps.yunle.fun',
-      financeOrigin: process.env.NUXT_PUBLIC_FINANCE_ORIGIN || 'https://api.yunle.fun',
-      agentRequestTimeoutMs: Number(process.env.NUXT_PUBLIC_AGENT_REQUEST_TIMEOUT_MS || 60000),
-      apiBaseUrl: '',
-
-      wxOpenAppId: 'wx4489293d76593a67',
-      // wxOpenRedirectUri: 'https://api.yunle.fun/wx/redirect_uri',
-      wxOpenRedirectUri: 'https://www.yunle.fun/login/',
-
-      /**
-       * 腾讯云 RUM（前端性能监控）AppID
-       * 接入步骤见 docs/dev/rum.md
-       * 可通过环境变量 NUXT_PUBLIC_RUM_APP_ID 覆盖
-       */
-      rumAppId: process.env.NUXT_PUBLIC_RUM_APP_ID ?? 'nG8jRFK2e30nRrle5R',
-      /** RUM 调试日志（仅本地） */
-      rumDebug: process.env.NUXT_PUBLIC_RUM_DEBUG === 'true',
-    },
   },
 })

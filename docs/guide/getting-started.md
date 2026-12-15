@@ -32,7 +32,7 @@ pnpm dev
 
 默认运行在 `http://localhost:8001`，自动启用 `--host` 暴露局域网访问。
 
-从仓库根执行命令即可，`pnpm dev` 转发到 `apps/mobile`。该应用继续提供 Web、iOS 和 Android 客户端；桌面使用独立 `apps/desktop` 入口。
+从仓库根执行命令即可，`pnpm dev` 转发到 `apps/mobile`。该服务保留下载页、分享链接、登录回调和 API，产品页面由 `www.yunle.fun` 提供；桌面使用独立 `apps/desktop` 入口。
 
 ### iOS 开发
 
@@ -93,11 +93,11 @@ pnpm docs:build
 
 ```text
 apps/
-├── mobile/             # 现有 Web／移动工程
-│   ├── app/            # Nuxt 页面、组件、状态和插件
+├── ios/                # SwiftUI
+├── android/            # Kotlin
+├── mobile/             # Nuxt 兼容入口和 API
+│   ├── app/            # 微信确认页、共享类型与工具
 │   ├── server/         # 云端 Nitro API
-│   ├── ios/            # Capacitor iOS
-│   ├── android/        # Capacitor Android
 │   ├── scripts/        # 移动构建和发布
 │   └── test/           # Vitest 与 Playwright
 └── desktop/            # 独立 Nuxt + Electron + Forge

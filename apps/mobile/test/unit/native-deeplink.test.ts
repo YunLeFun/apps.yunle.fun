@@ -1,51 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { resolveNativeDeepLink } from '../../app/utils/nativeDeepLink'
 
 describe('native deep links', () => {
-  it('maps a public workshop Universal Link to the local route', () => {
-    expect(resolveNativeDeepLink('https://apps.yunle.fun/w/ej83n5?from=qr'))
-      .toEqual({
-        type: 'route',
-        path: '/w/EJ83N5',
-        closeBrowser: false,
-      })
-  })
-
-  it('supports the workshop custom scheme as a fallback', () => {
-    expect(resolveNativeDeepLink('yunlefun://workshop/EJ83N5'))
-      .toEqual({
-        type: 'route',
-        path: '/w/EJ83N5',
-        closeBrowser: true,
-      })
-  })
-
-  it('preserves auth and wallet deep links', () => {
-    expect(resolveNativeDeepLink('yunlefun://auth/callback?code=abc&state=xyz'))
-      .toEqual({
-        type: 'oauth-callback',
-        code: 'abc',
-        state: 'xyz',
-        closeBrowser: true,
-      })
-    expect(resolveNativeDeepLink('yunlefun://wallet'))
-      .toEqual({
-        type: 'route',
-        path: '/wallet',
-        closeBrowser: true,
-      })
-  })
-
-  it.each([
-    'https://example.com/w/EJ83N5',
-    'https://apps.yunle.fun/w/invalid',
-    'yunlefun://workshop/invalid',
-    'not a url',
-  ])('rejects an untrusted or malformed URL: %s', (url) => {
-    expect(resolveNativeDeepLink(url)).toBeNull()
-  })
-
   it('declares the workshop path in the deployed AASA file', () => {
     const association = JSON.parse(readFileSync(
       new URL('../../public/.well-known/apple-app-site-association', import.meta.url),

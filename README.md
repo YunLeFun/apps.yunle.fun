@@ -6,9 +6,9 @@
 [![Desktop CI](https://github.com/YunLeFun/apps.yunle.fun/actions/workflows/desktop.yml/badge.svg)](https://github.com/YunLeFun/apps.yunle.fun/actions/workflows/desktop.yml)
 [![License](https://img.shields.io/github/license/YunLeFun/apps.yunle.fun)](./LICENSE)
 
-本仓库使用 pnpm workspace。过渡 Web 界面与 API 位于 `apps/mobile/`，继续提供 `apps.yunle.fun`；原生 Android 位于 `apps/android/`，原生 iOS 位于 `apps/ios/`，原生 macOS 位于 `apps/macos/`，Electron 桌面端位于 `apps/desktop/`。公共业务与宿主协议按实际复用需求放入 `packages/`，各端独立构建和发布。
+本仓库使用 pnpm workspace。下载页、兼容路由与 API 位于 `apps/mobile/`，继续提供 `apps.yunle.fun`；原生 Android 位于 `apps/android/`，原生 iOS 位于 `apps/ios/`，原生 macOS 位于 `apps/macos/`，Electron 桌面端位于 `apps/desktop/`。公共业务与宿主协议按实际复用需求放入 `packages/`，各端独立构建和发布。
 
-旧 Capacitor 主壳已退出源码和构建流程。Android 的原生目录、详情与云应用容器独立构建；Web 产品入口逐步收口到 `www.yunle.fun`。见 [退役与迁移方案](./docs/dev/capacitor-retirement.md)。
+旧 Capacitor 主壳已退出源码和构建流程。Android 的原生目录、详情与云应用容器独立构建；Web 产品入口已迁至 `www.yunle.fun`。见 [退役与迁移方案](./docs/dev/capacitor-retirement.md)。
 
 ## ✨ 特性
 
@@ -48,9 +48,9 @@ pnpm dev      # 启动开发服务器（http://localhost:8001）
 | `pnpm build`                 | 构建 Web 生产版本，输出到 `apps/mobile/.output/` |
 | `pnpm build:edgeone`         | 平台官方 Nuxt 适配器预处理后构建并检查全栈产物   |
 | `pnpm check:edgeone-output`  | 检查完成适配后的 EdgeOne 函数、路由和运行依赖    |
-| `pnpm dev:mobile`            | 显式启动 Web／移动客户端                         |
-| `pnpm build:mobile`          | 显式构建 Web／移动客户端                         |
-| `pnpm lint`                  | ESLint 检查（@antfu + UnoCSS + formatters）      |
+| `pnpm dev:mobile`            | 显式启动 下载页与 API 服务                       |
+| `pnpm build:mobile`          | 显式构建 下载页与 API 服务                       |
+| `pnpm lint`                  | ESLint 检查（@antfu + formatters）               |
 | `pnpm typecheck`             | TypeScript 类型检查                              |
 | `pnpm test:unit`             | 运行单元测试（Vitest，单次）                     |
 | `pnpm test:watch`            | 单元测试 watch 模式                              |
@@ -61,7 +61,7 @@ pnpm dev      # 启动开发服务器（http://localhost:8001）
 
 ### macOS 原生开发
 
-`apps/macos/` 使用 SwiftUI + WKWebView，直接复用 iOS 的目录、认证、Keychain、网页数据仓库与 SSO 授权流程。支持公开免费应用、原生登录、会话恢复和已接入云应用的自动登录；Windows / Linux 继续使用下面的 Electron 入口。
+`apps/macos/` 使用 SwiftUI 和 WKWebView，与 iOS 共享目录、OIDC 登录、Keychain 和网页数据隔离。云应用自行发起登录。
 
 ```bash
 pnpm dev:macos    # 构建并启动原生 Mac 应用
@@ -94,14 +94,11 @@ pnpm verify:desktop-launch    # 实际启动当前平台原生包
 | 层级            | 选型                                                  |
 | --------------- | ----------------------------------------------------- |
 | 框架            | Nuxt 4（CSR 模式，`ssr: false`） + Vue 3              |
-| UI              | Ionic Vue（ios 模式） + Konsta UI                     |
-| 样式            | Tailwind CSS 4 + UnoCSS（仅图标） + SCSS              |
-| 状态            | Pinia                                                 |
 | 移动端          | Kotlin / AndroidX 与 SwiftUI                          |
 | 原生 macOS      | SwiftUI + AppKit + WKWebView（复用 iOS Swift 业务层） |
 | Electron 桌面端 | Electron 44.7.0 + Electron Forge 8.0.1                |
-| 后端            | Nitro Server + 腾讯 CloudBase                         |
-| 认证            | CloudBase Auth + 微信 SDK + GitHub OAuth              |
+| 后端            | Nitro Server + 平台 API                               |
+| 认证            | 云乐坊账号服务与微信登录                              |
 | 部署            | EdgeOne Pages（Git 集成）                             |
 
 ## 📁 目录结构
@@ -111,8 +108,8 @@ apps/
 ├── ios/                # 独立 SwiftUI 原生客户端（改造进行中）
 ├── macos/              # SwiftUI + WKWebView，共享 iOS 目录与认证源码
 ├── android/            # Kotlin / AndroidX 原生客户端
-├── mobile/             # 过渡 Web / Ionic + Nitro
-│   ├── app/            # Nuxt 4 页面、组件、composables、stores、plugins
+├── mobile/             # 下载页、登录回调、分享入口与 Nitro API
+│   ├── app/            # 微信确认页、共享类型和工具
 │   ├── server/         # 云端 Nitro API
 │   ├── scripts/        # 移动构建、版本同步与发布脚本
 │   ├── test/           # Vitest + Playwright

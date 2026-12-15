@@ -1,4 +1,4 @@
-/** Mirrors @yunlefun/sso 0.7.0's bounded optional contract without adding a host runtime dependency. */
+/** Bounded attribution fields shared by the compatibility API and client. */
 export interface AcquisitionTouch {
   capturedAt: number
   landingHost: string

@@ -1,6 +1,6 @@
 # 负一屏 AI Agent 会员功能方案
 
-> 状态: 已落地 v1 + v1.1 手势入口
+> 历史方案。旧 Web 前端已退役，本文保留当时的交互和验收记录。
 > 关联: [Home Screen 拖拽排序](./home-screen-drag) · [认证](./auth) · [CloudBase 安全规则](./cloudbase-rules)
 
 ## 1. 概述
@@ -178,7 +178,6 @@ CloudBase MCP 已核实:
 pnpm lint
 pnpm typecheck
 pnpm test:unit
-pnpm test:nuxt
 git diff --check
 ```
 

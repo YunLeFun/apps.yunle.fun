@@ -4,7 +4,6 @@ import { resolveCorsOrigin } from '../../server/utils/cors'
 describe('resolveCorsOrigin', () => {
   it('allows native app webview origins', () => {
     expect(resolveCorsOrigin('capacitor://localhost')).toBe('capacitor://localhost')
-    expect(resolveCorsOrigin('ionic://localhost')).toBe('ionic://localhost')
     expect(resolveCorsOrigin('https://localhost')).toBe('https://localhost')
   })
 

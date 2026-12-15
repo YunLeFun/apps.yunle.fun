@@ -1,20 +1,9 @@
-import { access, readFile } from 'node:fs/promises'
+import { access } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 
 const root = new URL('../../', import.meta.url)
 
 describe('direct fixed test account login', () => {
-  it('uses YunLeFun ID OIDC entry for browser login', async () => {
-    const [login, userStore] = await Promise.all([
-      readFile(new URL('app/pages/login/index.vue', root), 'utf8'),
-      readFile(new URL('app/stores/user.ts', root), 'utf8'),
-    ])
-
-    expect(login).toContain('startLogin')
-    expect(login).toContain('auth.yunle.fun')
-    expect(`${login}\n${userStore}`).not.toMatch(/nativeTestSession|native-test-session|模拟验证码|挑战 ID/)
-  })
-
   it('does not expose the retired native test-session proxy routes', async () => {
     for (const file of [
       'server/api/auth/native-test-session/exchange.post.ts',

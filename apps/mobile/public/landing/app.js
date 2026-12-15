@@ -1,7 +1,7 @@
 (function () {
   'use strict'
 
-  const webAppPath = '/tabs/home'
+  const webAppPath = 'https://www.yunle.fun/explore'
   const webEntryKey = 'ylf:web-entry'
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
   const showcaseRequested = new URLSearchParams(window.location.search).has('showcase')

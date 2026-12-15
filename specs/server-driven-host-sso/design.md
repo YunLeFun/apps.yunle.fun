@@ -1,5 +1,7 @@
 # Server-driven Host SSO Design
 
+> 2026-12-15 退役记录。下文的宿主签票流程、授权面板与相关验收脚本仅供历史查阅。新版本使用系统浏览器 OIDC 登录。
+
 ## Decision
 
 Use the central `sso-ticket` function as the authorization-policy module.

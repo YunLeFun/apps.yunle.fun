@@ -7,8 +7,8 @@ defineProps<{
 </script>
 
 <template>
-  <div class="weui-msg w-full">
-    <div class="weui-msg__icon-area items-center justify-center gap-2 pt-4 flex flex-col">
+  <div class="weui-msg">
+    <div class="weui-msg__icon-area">
       <YlfLogoSvg v-if="type === 'custom'" />
       <i
         v-if="type === 'success'"
@@ -26,9 +26,9 @@ defineProps<{
     <div class="weui-msg__text-area">
       <div
         v-if="type !== 'custom'"
-        class="mb-4 flex items-center justify-center gap-1"
+        class="brand"
       >
-        <YlfLogoSvg class="size-6" />
+        <YlfLogoSvg width="24" height="24" />
         <span>
           云乐坊
         </span>
@@ -50,3 +50,13 @@ defineProps<{
     </div>
   </div>
 </template>
+
+<style scoped>
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+</style>

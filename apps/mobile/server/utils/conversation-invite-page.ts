@@ -1,7 +1,7 @@
 import type { H3Event } from 'h3'
 import { setResponseHeaders, setResponseStatus } from 'h3'
 
-export function conversationInvitePage(event: H3Event, appUrl: string | null, inviteTitle: string, inviteDescription: string) {
+export function conversationInvitePage(event: H3Event, appUrl: string | null, inviteTitle: string, inviteDescription: string, workshopId?: string) {
   setResponseHeaders(event, {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'private, no-store',
@@ -13,7 +13,8 @@ export function conversationInvitePage(event: H3Event, appUrl: string | null, in
   const title = appUrl ? inviteTitle : '分享链接有误'
   const description = appUrl ? inviteDescription : '请向分享者索取完整的链接。'
   // The caller builds this URL from a fixed scheme and validated path segments.
-  const action = appUrl ? `<a href="${appUrl}">在云乐坊打开</a> <a href="https://www.yunle.fun/download">下载云乐坊</a>` : '<a href="/">返回云乐坊</a>'
+  const webAction = workshopId && /^[2-9A-HJKMNP-Z]{6}$/.test(workshopId) ? `<a href="https://www.yunle.fun/workshops/${workshopId}">在网页查看</a> ` : ''
+  const action = appUrl ? `${webAction}<a href="${appUrl}">在云乐坊打开</a> <a href="https://www.yunle.fun/download">下载云乐坊</a>` : '<a href="/">返回云乐坊</a>'
   return `<!doctype html>
 <html lang="zh-CN">
 <head>

@@ -8,11 +8,18 @@ test('landing page links to the official site without the retired shell', async 
 
 test('legacy routes redirect without swallowing local services', async ({ request }) => {
   for (const [path, destination] of [
-    ['/tabs/home', '/explore'],
+    ['/tabs/home', '/home'],
+    ['/charts/weekly', '/charts/weekly'],
+    ['/user/workshop', '/workshops'],
+    ['/user/workshops', '/workshops'],
+    ['/accounts', '/accounts'],
+    ['/user/reports', '/reports'],
+    ['/recent', '/recent'],
+    ['/developer/console', '/developer/console'],
+    ['/scan', '/scan'],
     ['/workshop/new', '/apps/new'],
     ['/workshop/todo/edit', '/apps/todo/edit'],
     ['/login?code=private', '/login'],
-    ['/developer/console', '/developer'],
   ] as const) {
     const response = await request.get(path, { maxRedirects: 0 })
     expect(response.status()).toBe(302)

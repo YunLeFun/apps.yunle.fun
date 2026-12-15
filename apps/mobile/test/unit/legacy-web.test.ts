@@ -41,11 +41,21 @@ describe('retired browser routes', () => {
 
   it('validates workshop identifiers before embedding a native link', async () => {
     expect(await (await get('/w/abc234')).text()).toContain('yunlefun://workshop/ABC234')
+    expect(await (await get('/w/abc234')).text()).toContain('https://www.yunle.fun/workshops/ABC234')
     expect((await get('/w/invalid')).status).toBe(404)
   })
 
   it.each([
     ['/tabs/apps/', '/apps'],
+    ['/tabs/home', '/home'],
+    ['/charts/weekly', '/charts/weekly'],
+    ['/user/workshop', '/workshops'],
+    ['/user/workshops', '/workshops'],
+    ['/accounts', '/accounts'],
+    ['/user/reports', '/reports'],
+    ['/recent', '/recent'],
+    ['/developer/console', '/developer/console'],
+    ['/scan', '/scan'],
     ['/workshop/new', '/apps/new'],
     ['/workshop/card/edit', '/apps/card/edit'],
     ['/workshop/bad%2Fslug/edit', '/explore'],

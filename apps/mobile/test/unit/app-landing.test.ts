@@ -28,7 +28,7 @@ describe('static App landing', () => {
     expect(html).toContain('href="https://www.yunle.fun/download"')
     expect(html).toContain('<script defer src="/landing/app.js"></script>')
     expect(html).toContain('name="apple-itunes-app"')
-    expect(html).not.toMatch(/<ion-app|\/_nuxt\//)
+    expect(html).not.toMatch(/兼容网页版|<ion-app|\/_nuxt\//)
   })
 
   it('keeps the old showcase query link usable', async () => {

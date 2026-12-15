@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "catalogVersion": "02609c571c383c44d898eb07fe2590f305e133ba0179a9154f06c87e934dcb39",
-  "generatedAt": "2026-11-29T15:20:58.547Z",
+  "catalogVersion": "71b3ebdb531920f53ea8264c8b1ce872f7685bfd40a67ed128c0a58ef89d9937",
+  "generatedAt": "2026-12-15T05:03:22.608Z",
   "games": [
     {
       "gameId": "gomoku",
@@ -48,7 +48,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/gomoku-v1.json",
-      "resourceVersion": "6dd5a1867586f66442ede16bb60bd7b8d7bb86f218976d2a87b1723f9c620024"
+      "resourceVersion": "b3654864359b46630c88fbb1b1c66e2ef5f1a012c931a3cd2654ff17caa8aae5"
     },
     {
       "gameId": "stone-chess",
@@ -86,7 +86,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/stone-chess-v1.json",
-      "resourceVersion": "62336613bc4f3fc831408ce15427bb26dbd421a375b4f227e8eba66ba21b62ba"
+      "resourceVersion": "4492ca5a893838469e93465064fe3e5a31d7f9a214cd3cea089bc4f893655cb4"
     },
     {
       "gameId": "animal-chess",
@@ -124,7 +124,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/animal-chess-v1.json",
-      "resourceVersion": "c164e4a397e1702088ac9700a38216d961452bc42d105babfa7af80e6ab9a1cd"
+      "resourceVersion": "fad20d6cc049584bb54bc431b6013ee9f2bd4ee494f95192828bebeb7ba10c09"
     },
     {
       "gameId": "dark-animal-chess",
@@ -162,7 +162,53 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/dark-animal-chess-v1.json",
-      "resourceVersion": "d0604de22119e052fd65bb716e538ad1f8f88a65dbfbb6e6c47766f23c13ae01"
+      "resourceVersion": "349e5e1a681aae1cbab3720a820a75685343ed1b1092a49e81ace31e53c2a7fc"
+    },
+    {
+      "gameId": "gem-duel",
+      "appId": "gem-duel",
+      "name": "宝石商人：对决",
+      "description": "5×5 螺旋宝石盘、珍珠黄金、特权卷轴与皇室卡。冲刺 20 分、10 皇冠或单色 10 分，支持电脑、同屏与联机。",
+      "fallbackURL": "https://play.yunle.fun/games/gem-duel",
+      "iconURL": "https://assets.play.yunle.fun/games/gem-duel/runtime/v1/icon.png",
+      "accent": "sunset",
+      "type": "board",
+      "lifecycle": "playable",
+      "players": {
+        "min": 1,
+        "max": 2
+      },
+      "launchModes": [
+        {
+          "id": "computer",
+          "title": "电脑对手",
+          "requiresLogin": false,
+          "requiresNetwork": false,
+          "launchURL": "https://play.yunle.fun/games/gem-duel/computer",
+          "orientation": "portrait",
+          "available": true
+        },
+        {
+          "id": "local",
+          "title": "同屏双人",
+          "requiresLogin": false,
+          "requiresNetwork": false,
+          "launchURL": "https://play.yunle.fun/games/gem-duel/local",
+          "orientation": "portrait",
+          "available": true
+        },
+        {
+          "id": "online",
+          "title": "邀请联机",
+          "requiresLogin": true,
+          "requiresNetwork": true,
+          "launchURL": "https://play.yunle.fun/games/gem-duel/online",
+          "orientation": "portrait",
+          "available": true
+        }
+      ],
+      "resourceManifestURL": "https://play.yunle.fun/native/resources/gem-duel-v1.json",
+      "resourceVersion": "37c61eb185bffade7c6b602ceb4293d45025a4b4b908a9b145defa00388a282e"
     },
     {
       "gameId": "flight-chess",
@@ -191,7 +237,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/flight-chess-v1.json",
-      "resourceVersion": "b5605699eb6a29f17c30a97dbfef4272d617e9c484ca23855a21e1c6bf0a6695"
+      "resourceVersion": "98a1139add15f84a26dacb4cc0c7390ebabb3d9a7972135e68d7868b41111172"
     },
     {
       "gameId": "ganyandyan",
@@ -220,7 +266,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/ganyandyan-v1.json",
-      "resourceVersion": "004c0d1b204fd140fd2689d4c914f850390376765e2209ed72b37848b1d9f2a0"
+      "resourceVersion": "0b083b588bad563f59f1d4aa5289b0c53140977b4096be836144d9dfca0c7cb1"
     },
     {
       "gameId": "storm-cloud",
@@ -249,7 +295,45 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/storm-cloud-v1.json",
-      "resourceVersion": "004c0d1b204fd140fd2689d4c914f850390376765e2209ed72b37848b1d9f2a0"
+      "resourceVersion": "0b083b588bad563f59f1d4aa5289b0c53140977b4096be836144d9dfca0c7cb1"
+    },
+    {
+      "gameId": "chaos-athletics",
+      "appId": "chaos-athletics",
+      "name": "胡闹云动会",
+      "description": "24 位搞怪选手蛇形轮抽、盲选出战与 3D 微缩赛道竞速。系统自动裁判结算连锁技能，支持单人 AI 与 2–8 人好友联机。",
+      "fallbackURL": "https://play.yunle.fun/games/chaos-athletics",
+      "iconURL": "https://play.yunle.fun/games/chaos-athletics/icon-512.png",
+      "emoji": "🏁",
+      "accent": "sunset",
+      "type": "party",
+      "lifecycle": "beta",
+      "players": {
+        "min": 1,
+        "max": 8
+      },
+      "launchModes": [
+        {
+          "id": "local",
+          "title": "单人试玩",
+          "requiresLogin": false,
+          "requiresNetwork": false,
+          "launchURL": "https://play.yunle.fun/games/chaos-athletics/local",
+          "orientation": "landscape",
+          "available": true
+        },
+        {
+          "id": "online",
+          "title": "邀请联机",
+          "requiresLogin": true,
+          "requiresNetwork": true,
+          "launchURL": "https://play.yunle.fun/games/chaos-athletics/online",
+          "orientation": "landscape",
+          "available": true
+        }
+      ],
+      "resourceManifestURL": "https://play.yunle.fun/native/resources/chaos-athletics-v1.json",
+      "resourceVersion": "cb86f20feeed3c83b0c657195c4516dbb25ae19c797d82298571594e52b308dc"
     },
     {
       "gameId": "snake",
@@ -287,7 +371,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/snake-v1.json",
-      "resourceVersion": "ee6ec04a854305773bd84f9a415b3f5f8ecf38ec0f2ac740158f7247361f36e9"
+      "resourceVersion": "88d76459d8cf836612a05821d83efd292e417fffc507795c5c96b3a50d6bfecf"
     },
     {
       "gameId": "paper-star",
@@ -343,7 +427,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/paper-star-v1.json",
-      "resourceVersion": "99edafa3b5a31a784fdd6225ac1cec72701af2d55b38b6a0c3573fe0bc7c4ddb"
+      "resourceVersion": "d0b49a58387e9dbaa345d9dc4eb587bbfdffdf5c6ac30597c40cd4f26c58fa9a"
     },
     {
       "gameId": "pachinko",
@@ -372,7 +456,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/pachinko-v1.json",
-      "resourceVersion": "82b6746e0ea93e6b73733845a154cbf8b7de727b2fc86e5a064dc21c9223c2fd"
+      "resourceVersion": "ce552efbb51b9d49a269f85d095c15927a41c2eb1c4e3d3cb962a648a420cee9"
     },
     {
       "gameId": "watermelon",
@@ -401,7 +485,7 @@
         }
       ],
       "resourceManifestURL": "https://play.yunle.fun/native/resources/watermelon-v1.json",
-      "resourceVersion": "b7fa2286aaf1a4c019ce7d1065bbfec772efe82305d6ea74b62414f17c529f3a"
+      "resourceVersion": "5077392d40bd37bb064e28078f3654f2121f5eee2548c8ed4a0aef646c78fd3e"
     }
   ]
 }

@@ -500,13 +500,15 @@ class WebViewController: UIViewController {
             window.__ylfApplyGameInteractions(settings);
             return;
           }
+          let current = settings;
           const apply = value => {
+            current = value;
             if (!document.documentElement) return;
             const id = 'ylf-native-game-interactions';
             let style = document.getElementById(id);
             let css = value.allowsPageBounce ? '' : 'html, body { overscroll-behavior: none !important; }';
-            // Limit native double-tap zoom at the root; keep game-specific gestures on the board.
-            if (!value.allowsDoubleTapZoom) css += ':where(html, body) { touch-action: manipulation; }';
+            // Disable double-tap zoom across all descendant elements without overriding board-level touch-action.
+            if (!value.allowsDoubleTapZoom) css += ':where(html, body, body *) { touch-action: manipulation; }';
             if (!value.allowsLongPress) css += `
               * {
                 -webkit-user-select: none !important;
@@ -534,6 +536,70 @@ class WebViewController: UIViewController {
               window.frames[i].postMessage({type: 'ylf-game-interactions', settings: value}, '*');
             }
           };
+          const isDisabled = el => Boolean(el && (el.disabled === true || el.getAttribute('disabled') !== null || el.getAttribute('aria-disabled') === 'true'));
+          const resolveElement = target => (target && target.nodeType === 1) ? target : (target && target.parentElement ? target.parentElement : null);
+          const isExempt = target => {
+            const el = resolveElement(target);
+            if (!el || typeof el.closest !== 'function') return false;
+            if (el.closest('[data-allow-double-tap="true"], a[href], textarea, select, summary, [contenteditable="true"], [contenteditable=""]')) return true;
+            const button = el.closest('button');
+            if (button) return !isDisabled(button);
+            const input = el.closest('input');
+            if (input) return !isDisabled(input);
+            if (el.closest('label')) return true;
+            const roleControl = el.closest('[role="button"], [role="switch"], [role="tab"], [role="checkbox"], [role="radio"]');
+            if (roleControl) return !isDisabled(roleControl);
+            return false;
+          };
+          let lastTap = null;
+          let activeTouch = null;
+          const resetTap = () => { activeTouch = null; lastTap = null; };
+          document.addEventListener('touchstart', event => {
+            if (current.allowsDoubleTapZoom) { resetTap(); return; }
+            const touches = event.touches;
+            if (!touches || touches.length === 0) return;
+            if (touches.length > 1) { activeTouch = { startX: 0, startY: 0, moved: true, multiTouch: true }; lastTap = null; return; }
+            const touch = touches[0];
+            activeTouch = { startX: touch.clientX, startY: touch.clientY, moved: false, multiTouch: false };
+          }, { capture: true, passive: true });
+          document.addEventListener('touchmove', event => {
+            if (!activeTouch) return;
+            const touches = event.touches;
+            if (!touches || touches.length > 1) { activeTouch.multiTouch = true; activeTouch.moved = true; lastTap = null; return; }
+            const touch = touches[0];
+            if (touch && Math.hypot(touch.clientX - activeTouch.startX, touch.clientY - activeTouch.startY) > 16) {
+              activeTouch.moved = true;
+              lastTap = null;
+            }
+          }, { capture: true, passive: true });
+          document.addEventListener('touchcancel', resetTap, { capture: true, passive: true });
+          document.addEventListener('touchend', event => {
+            if (current.allowsDoubleTapZoom) { resetTap(); return; }
+            const touches = event.touches;
+            const changedTouches = event.changedTouches;
+            if (touches && touches.length > 0) {
+              if (activeTouch) activeTouch.multiTouch = true;
+              lastTap = null;
+              return;
+            }
+            const currentTouch = activeTouch;
+            activeTouch = null;
+            if ((currentTouch && (currentTouch.multiTouch || currentTouch.moved)) || !changedTouches || changedTouches.length !== 1 || isExempt(event.target)) {
+              lastTap = null;
+              return;
+            }
+            const touch = changedTouches[0];
+            const now = Date.now();
+            const x = touch.clientX;
+            const y = touch.clientY;
+            if (lastTap && now - lastTap.time <= 350 && Math.hypot(x - lastTap.x, y - lastTap.y) <= 44) {
+              event.preventDefault();
+            }
+            lastTap = { time: now, x, y };
+          }, { capture: true, passive: false });
+          document.addEventListener('dblclick', event => {
+            if (!current.allowsDoubleTapZoom && !isExempt(event.target)) event.preventDefault();
+          }, { capture: true });
           window.__ylfApplyGameInteractions = apply;
           window.addEventListener('message', event => {
             if (event.source !== window.parent || !event.data || event.data.type !== 'ylf-game-interactions') return;

@@ -35,7 +35,11 @@ final class NativeWebNavigationTests: XCTestCase {
             XCTAssertEqual(state["overscroll"] as? String, settings.allowsPageBounce ? "auto" : "none")
             XCTAssertEqual(state["inputValue"] as? String, "ABC234")
             XCTAssertEqual(state["rootTouchAction"] as? String, settings.allowsDoubleTapZoom ? "auto" : "manipulation")
+            XCTAssertEqual(state["captionTouchAction"] as? String, settings.allowsDoubleTapZoom ? "auto" : "manipulation")
             XCTAssertEqual(state["boardTouchAction"] as? String, "none", "A game can still handle its own board gestures")
+            XCTAssertEqual(state["captionDoubleTapPrevented"] as? Bool, !settings.allowsDoubleTapZoom)
+            XCTAssertEqual(state["captionDblClickPrevented"] as? Bool, !settings.allowsDoubleTapZoom)
+            XCTAssertEqual(state["buttonDoubleTapPrevented"] as? Bool, false)
             let frameState = try await fixture.webView.callAsyncJavaScript("""
                 const frame = document.getElementById('game-policy-frame');
                 const expectedSelection = allowsLongPress ? 'text' : 'none';
@@ -44,14 +48,20 @@ final class NativeWebNavigationTests: XCTestCase {
                 for (let attempt = 0; attempt < 50; attempt++) {
                   const win = frame.contentWindow;
                   const doc = frame.contentDocument;
-                  state = [win.getComputedStyle(doc.querySelector('p')).webkitUserSelect,
-                           win.getComputedStyle(doc.documentElement).touchAction];
-                  if (state[0] === expectedSelection && state[1] === expectedTouch) break;
+                  const paragraph = doc.querySelector('p');
+                  state = [win.getComputedStyle(paragraph).webkitUserSelect,
+                           win.getComputedStyle(doc.documentElement).touchAction,
+                           win.getComputedStyle(paragraph).touchAction];
+                  if (state[0] === expectedSelection && state[1] === expectedTouch && state[2] === expectedTouch) break;
                   await new Promise(resolve => setTimeout(resolve, 20));
                 }
                 return state;
                 """, arguments: ["allowsLongPress": settings.allowsLongPress, "allowsDoubleTapZoom": settings.allowsDoubleTapZoom], in: nil, contentWorld: .page)
-            XCTAssertEqual(frameState as? [String], [settings.allowsLongPress ? "text" : "none", settings.allowsDoubleTapZoom ? "auto" : "manipulation"])
+            XCTAssertEqual(frameState as? [String], [
+                settings.allowsLongPress ? "text" : "none",
+                settings.allowsDoubleTapZoom ? "auto" : "manipulation",
+                settings.allowsDoubleTapZoom ? "auto" : "manipulation",
+            ])
             let progress = try await fixture.webView.evaluateJavaScript("window.gameProgress")
             XCTAssertEqual(progress as? String, "still-playing")
             XCTAssertEqual(fixture.webView.configuration.userContentController.userScripts.count, scriptCount)
@@ -61,6 +71,8 @@ final class NativeWebNavigationTests: XCTestCase {
         try await fixture.load(title: "enabled")
         let enabled = try await fixture.interactionState()
         XCTAssertEqual(enabled["rootTouchAction"] as? String, "auto")
+        XCTAssertEqual(enabled["captionTouchAction"] as? String, "auto")
+        XCTAssertEqual(enabled["captionDoubleTapPrevented"] as? Bool, false)
         XCTAssertEqual(enabled["boardSelection"] as? String, "text")
         XCTAssertEqual(enabled["overscroll"] as? String, "auto")
     }
@@ -78,6 +90,10 @@ final class NativeWebNavigationTests: XCTestCase {
             if title != "first" { try await fixture.load(title: title) }
             let state = try await fixture.interactionState()
             XCTAssertEqual(state["rootTouchAction"] as? String, "manipulation")
+            XCTAssertEqual(state["captionTouchAction"] as? String, "manipulation")
+            XCTAssertEqual(state["captionDoubleTapPrevented"] as? Bool, true)
+            XCTAssertEqual(state["captionDblClickPrevented"] as? Bool, true)
+            XCTAssertEqual(state["buttonDoubleTapPrevented"] as? Bool, false)
             XCTAssertEqual(state["boardSelection"] as? String, "none")
             XCTAssertEqual(state["boardCallout"] as? String, "none")
             XCTAssertEqual(state["overscroll"] as? String, "none")
@@ -97,6 +113,10 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertTrue(fixture.webView.allowsLinkPreview)
         let state = try await fixture.interactionState()
         XCTAssertEqual(state["rootTouchAction"] as? String, "auto")
+        XCTAssertEqual(state["captionTouchAction"] as? String, "auto")
+        XCTAssertEqual(state["captionDoubleTapPrevented"] as? Bool, false)
+        XCTAssertEqual(state["captionDblClickPrevented"] as? Bool, false)
+        XCTAssertEqual(state["buttonDoubleTapPrevented"] as? Bool, false)
         XCTAssertEqual(state["boardSelection"] as? String, "text")
         XCTAssertEqual(state["boardCallout"] as? String, "default")
         XCTAssertEqual(state["overscroll"] as? String, "auto")
@@ -711,6 +731,8 @@ final class NativeWebNavigationTests: XCTestCase {
                 document.getElementById('interaction-fixture')?.remove();
                 host.id = 'interaction-fixture';
                 host.innerHTML = `<div id="board" style="touch-action:none;user-select:text;-webkit-user-select:text">棋盘文字</div>
+                  <p id="caption">说明文字</p>
+                  <button id="tap-btn" type="button">操作</button>
                   <input id="room"><textarea id="chat"></textarea>
                   <div id="editor" contenteditable="true"><span id="editor-child">昵称</span></div>
                   <img id="piece"><div style="height:300vh"></div>`;
@@ -729,9 +751,31 @@ final class NativeWebNavigationTests: XCTestCase {
                 input.setSelectionRange(0, 3);
                 const selectedText = input.value.slice(input.selectionStart, input.selectionEnd);
                 input.blur();
+                const doubleTapPrevented = target => {
+                  const makeTouchEvent = (type, touches, changedTouches) => {
+                    const ev = new Event(type, { bubbles: true, cancelable: true });
+                    Object.defineProperty(ev, 'touches', { value: touches });
+                    Object.defineProperty(ev, 'changedTouches', { value: changedTouches });
+                    return ev;
+                  };
+                  const point = { clientX: 20, clientY: 20 };
+                  target.dispatchEvent(makeTouchEvent('touchstart', [point], [point]));
+                  target.dispatchEvent(makeTouchEvent('touchend', [], [point]));
+                  target.dispatchEvent(makeTouchEvent('touchstart', [point], [point]));
+                  const secondEnd = makeTouchEvent('touchend', [], [point]);
+                  target.dispatchEvent(secondEnd);
+                  return secondEnd.defaultPrevented;
+                };
+                const dblClickPrevented = target => !target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+                const caption = document.getElementById('caption');
+                const tapBtn = document.getElementById('tap-btn');
+                const captionDoubleTapPrevented = doubleTapPrevented(caption);
+                const captionDblClickPrevented = dblClickPrevented(caption);
+                const buttonDoubleTapPrevented = doubleTapPrevented(tapBtn);
                 const style = id => getComputedStyle(document.getElementById(id));
                 return {
                   rootTouchAction: getComputedStyle(document.documentElement).touchAction,
+                  captionTouchAction: style('caption').touchAction,
                   boardTouchAction: style('board').touchAction,
                   boardSelection: style('board').webkitUserSelect,
                   boardCallout: style('board').webkitTouchCallout,
@@ -739,6 +783,7 @@ final class NativeWebNavigationTests: XCTestCase {
                   imageDrag: style('piece').webkitUserDrag,
                   editableSelections: ['room', 'chat', 'editor', 'editor-child'].map(id => style(id).webkitUserSelect),
                   inputCallout: style('room').webkitTouchCallout,
+                  captionDoubleTapPrevented, captionDblClickPrevented, buttonDoubleTapPrevented,
                   inputValue: input.value, selectedText, scrollY, scrollHeight, clientHeight
                 };
                 """, arguments: [:], in: nil, contentWorld: .page)

@@ -110,11 +110,15 @@ final class NativeGameTests: XCTestCase {
         let bundledCatalog = try NativeGameCatalog.decode(Data(contentsOf: bundledURL))
         XCTAssertEqual(bundledCatalog.games.map(\.gameId), [
             "gomoku", "stone-chess", "animal-chess", "dark-animal-chess",
-            "flight-chess", "ganyandyan", "storm-cloud", "snake",
-            "paper-star", "pachinko", "watermelon",
+            "gem-duel", "flight-chess", "ganyandyan", "storm-cloud",
+            "chaos-athletics", "snake", "paper-star", "pachinko", "watermelon",
         ])
         XCTAssertEqual(bundledCatalog.games.first(where: { $0.gameId == "watermelon" })?.displayEmoji, "🍉")
         XCTAssertEqual(bundledCatalog.games.first(where: { $0.gameId == "pachinko" })?.iconURL, "https://play.yunle.fun/games/pachinko/icon-512.png")
+        XCTAssertEqual(bundledCatalog.games.first(where: { $0.gameId == "gem-duel" })?.iconURL, "https://assets.play.yunle.fun/games/gem-duel/runtime/v1/icon.png")
+        XCTAssertEqual(bundledCatalog.games.first(where: { $0.gameId == "gem-duel" })?.displayEmoji, "💎")
+        XCTAssertEqual(bundledCatalog.games.first(where: { $0.gameId == "chaos-athletics" })?.iconURL, "https://play.yunle.fun/games/chaos-athletics/icon-512.png")
+        XCTAssertEqual(bundledCatalog.games.first(where: { $0.gameId == "chaos-athletics" })?.displayEmoji, "🏁")
     }
 
     func testCatalogCannotRepurposeAnotherMarketIdentityOrResourceManifest() throws {

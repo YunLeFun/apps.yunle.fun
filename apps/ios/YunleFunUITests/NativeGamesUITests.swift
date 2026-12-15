@@ -44,6 +44,7 @@ final class NativeGamesUITests: XCTestCase {
         featured.tap()
         let done = app.buttons["完成"]
         XCTAssertTrue(done.waitForExistence(timeout: 5))
+        capture(app, "games-mode-detail")
         done.tap()
         let solo = app.buttons["games.filter.solo"]
         XCTAssertTrue(solo.waitForExistence(timeout: 5))

@@ -743,7 +743,9 @@ private struct GameDetailSheet: View {
                                     .modifier(GameModePill(isPrimary: mode.id == game.availableModes.first?.id))
                             }
                             .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(PressableButtonStyle(pressedScale: 0.98))
                         .disabled(isRestoring || !game.isPlayable || !mode.available)
                     }
                 }
@@ -769,6 +771,7 @@ private struct GameDetailSheet: View {
                             .accessibilityIdentifier("games.resources.\(game.gameId)")
                         }
                     }
+                    .tint(.primary)
                 }
             }
             .navigationTitle(game.name)

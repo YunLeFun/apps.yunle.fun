@@ -341,6 +341,9 @@ final class NativeVoiceOverTests: XCTestCase {
         let app = try guestApp(tab: "我", large: large)
         try withVoiceOver(app: app, name: "me-\(large ? "largest" : "standard")") { voiceOver, speech in
             try seek("登录云乐坊", service: voiceOver, speech: speech)
+            if app.buttons["me.history"].exists {
+                try next("浏览历史", service: voiceOver, speech: speech)
+            }
             try next("设置", service: voiceOver, speech: speech)
             app.buttons["设置"].doubleTap()
             XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))

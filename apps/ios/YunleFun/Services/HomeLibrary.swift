@@ -9,6 +9,7 @@ final class HomeLibrary: ObservableObject {
     private(set) var fileURL: URL
     private(set) var accountID: String?
     private(set) var generation = UUID()
+    let browsingHistory: BrowsingHistory
     private let directory: URL
     private var canWrite = true
     private var pendingMigrationBackup: Data?
@@ -19,12 +20,14 @@ final class HomeLibrary: ObservableObject {
     init(directory: URL? = nil, accountID: String? = nil) {
         self.directory = directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("HomeLibrary", isDirectory: true)
+        browsingHistory = BrowsingHistory(directory: self.directory.appendingPathComponent("BrowsingHistory", isDirectory: true))
         fileURL = self.directory.appendingPathComponent("guest.json")
         activateAccount(accountID)
     }
 
     func activateAccount(_ accountID: String?) {
         self.accountID = accountID
+        browsingHistory.activate(accountID)
         generation = UUID()
         snapshot = HomeLibrarySnapshot()
         storageError = nil

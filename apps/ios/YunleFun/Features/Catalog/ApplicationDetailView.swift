@@ -13,6 +13,7 @@ struct ApplicationDetailView: View {
     /// Set when this visit added the app, so the header confirms where it went.
     @State private var addedHere = false
     @State private var sharing = false
+    @State private var recordedVisit = false
     private var app: CloudApplication { application.refreshingPublicMetadata(with: catalog.application(id: application.id)) }
 
     var body: some View {
@@ -22,6 +23,12 @@ struct ApplicationDetailView: View {
             else { ContentStateView(title: "账号已变化", systemImage: "person.crop.circle", message: "请返回工坊重新打开应用详情。").navigationTitle("工坊应用") }
         }
         .onAppear { if workshopIdentity == nil { workshopIdentity = accounts.identityGeneration } }
+        .task(id: accounts.isAwaitingInitialLocalIdentity) {
+            guard !recordedVisit, !accounts.isAwaitingInitialLocalIdentity,
+                  library.accountID == accounts.user?.id else { return }
+            recordedVisit = true
+            library.browsingHistory.record(app)
+        }
         .runtimeMenuToolbar()
     }
 

@@ -2,6 +2,7 @@ import SwiftUI
 import YunleSupportUI
 
 struct MeView: View {
+    @EnvironmentObject private var library: HomeLibrary
     @EnvironmentObject private var accounts: AccountStore
     @EnvironmentObject private var diagnostics: DiagnosticLogStore
     @EnvironmentObject private var runtime: NativeWebRuntime
@@ -16,7 +17,7 @@ struct MeView: View {
     private enum Shortcut: Hashable { case messages, wallet, applications, workshops }
 
     private enum Entry: Hashable {
-        case profile, login, membership, accounts, settings, about, reports, help, feedback
+        case profile, login, membership, history, accounts, settings, about, reports, help, feedback
         case shortcut(Shortcut)
     }
 
@@ -63,6 +64,12 @@ struct MeView: View {
                 }
             }
             Section {
+                HistoryEntry(history: library.browsingHistory) {
+                    navigationRow("浏览历史", systemImage: "clock.arrow.circlepath", entry: .history) {
+                        BrowsingHistoryView(history: library.browsingHistory)
+                    }
+                    .accessibilityIdentifier("me.history")
+                }
                 // A user who removed their active account can still switch to another saved account.
                 if !accounts.overview.users.isEmpty {
                     navigationRow("账号管理", systemImage: "person.2", entry: .accounts) { AccountManagementView() }
@@ -232,6 +239,15 @@ struct MeView: View {
     }
 }
 
+private struct HistoryEntry<Content: View>: View {
+    @ObservedObject var history: BrowsingHistory
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if !history.visits.isEmpty || history.error != nil { content() }
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var runtime: NativeWebRuntime
     @EnvironmentObject private var library: HomeLibrary
@@ -268,6 +284,9 @@ struct SettingsView: View {
                 }
             }
             Section {
+                NavigationLink { BrowsingHistoryView(history: library.browsingHistory) } label: {
+                    SettingsLabel("浏览历史", systemImage: "clock.arrow.circlepath", color: .indigo)
+                }
                 NavigationLink { ApplicationCacheSettingsView(store: runtime.applicationCache) } label: {
                     SettingsLabel("应用下载缓存", systemImage: "internaldrive.fill", color: .gray)
                 }

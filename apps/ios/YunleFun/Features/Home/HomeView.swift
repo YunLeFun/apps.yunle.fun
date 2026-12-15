@@ -24,7 +24,7 @@ struct HomeView: View {
     /// Everything that changes the visible grid; animating on it lets icons
     /// glide into place after add / remove / pin instead of jumping.
     private var layoutKey: [String] {
-        library.snapshot.applications.map(\.homeKey) + ["|"] + library.snapshot.dockApplications.map(\.homeKey)
+        library.snapshot.configuration.installedApps.map(\.appId) + ["|"] + library.snapshot.configuration.dockApps.map(\.appId)
     }
 
     /// The entry follows the rollout; a members-only entry stays hidden until membership is known.
@@ -65,7 +65,7 @@ struct HomeView: View {
                             let apps = indices.map { library.snapshot.applications[$0] }
                             apps.forEach(library.remove)
                         }
-                    if !library.snapshot.dockApplications.isEmpty {
+                    if !library.snapshot.configuration.dockApps.isEmpty {
                         Section("常用应用") {
                             ForEach(library.snapshot.dockApplications, id: \.homeKey) { app in
                                 HStack {
@@ -80,7 +80,7 @@ struct HomeView: View {
                     }
                 }
                 .environment(\.editMode, .constant(.active))
-            } else if library.snapshot.applications.isEmpty && library.snapshot.dockApplications.isEmpty {
+            } else if library.snapshot.configuration.installedApps.isEmpty && library.snapshot.configuration.dockApps.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         statusNotices
@@ -158,7 +158,7 @@ struct HomeView: View {
                     Menu {
                         Button { showScanner = true } label: { Label("扫一扫", systemImage: "qrcode.viewfinder") }
                             .accessibilityIdentifier("home.scan")
-                        if !library.snapshot.applications.isEmpty {
+                        if !library.snapshot.configuration.installedApps.isEmpty {
                             Button(action: enterEditing) { Label("编辑云居", systemImage: "square.and.pencil") }
                         }
                         if accounts.user != nil || sync.supportsICloud {
@@ -210,17 +210,17 @@ struct HomeView: View {
     }
 
     private func enterEditing() {
-        guard !library.snapshot.applications.isEmpty || !library.snapshot.dockApplications.isEmpty else { return }
+        guard !library.snapshot.configuration.installedApps.isEmpty || !library.snapshot.configuration.dockApps.isEmpty else { return }
         withAnimation(Motion.fade) { editing = true }
     }
 
     /// 我的应用: with 常用应用 shown, pinned apps live only there; with it hidden,
     /// dock-only apps join the end of the main grid.
     private var mainApplications: [CloudApplication] {
-        library.snapshot.dockVisible ? library.snapshot.applications.filter { !library.isPinned($0) }
-            : library.snapshot.applications + library.snapshot.dockApplications.filter { dock in
-                !library.snapshot.applications.contains { $0.homeKey == dock.homeKey }
-            }
+        let installed = library.snapshot.applications
+        if library.snapshot.dockVisible { return installed.filter { !library.isPinned($0) } }
+        let keys = Set(installed.map(\.homeKey))
+        return installed + library.snapshot.dockApplications.filter { !keys.contains($0.homeKey) }
     }
 
     private var editCanvas: some View {
@@ -438,14 +438,14 @@ struct HomeView: View {
         runningApplicationsLink
         // The dock leads, as a pinned shelf under the title; edit mode keeps
         // the same order so it doesn't move when jiggling starts.
-        if library.snapshot.dockVisible && !library.snapshot.dockApplications.isEmpty {
+        if library.snapshot.dockVisible && !library.snapshot.configuration.dockApps.isEmpty {
             if dynamicTypeSize.isAccessibilitySize {
                 section("常用应用", applications: library.snapshot.dockApplications.map(current), metrics: metrics)
             } else {
                 dock(library.snapshot.dockApplications.map(current), metrics: metrics)
             }
         }
-        if showRecent && library.snapshot.applications.count > 4 {
+        if showRecent && library.snapshot.configuration.installedApps.count > 4 {
             let recent = Array(library.snapshot.recentApplications.prefix(4)).map(current)
             if !recent.isEmpty { section("最近使用", applications: recent, metrics: metrics) }
         }
@@ -627,7 +627,7 @@ private struct HomeOptionsView: View {
         List {
             Button { showScanner = true } label: { Label("扫一扫", systemImage: "qrcode.viewfinder") }
                 .accessibilityIdentifier("home.scan")
-            if !library.snapshot.applications.isEmpty {
+            if !library.snapshot.configuration.installedApps.isEmpty {
                 Button { editing = true; dismiss() } label: { Label("编辑云居", systemImage: "square.and.pencil") }
             }
             if accounts.user != nil || sync.supportsICloud {

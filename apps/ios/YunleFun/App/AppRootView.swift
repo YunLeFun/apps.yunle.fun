@@ -129,14 +129,13 @@ struct AppRootView: View {
                 roomCreation = nil; createdRoom = nil
                 updateFeedbackIdentity(); updateGameIdentity()
             }
-            .onChange(of: games.catalog?.catalogVersion) { _ in syncNativeGameCatalog() }
+            .onChange(of: games.catalog) { _ in syncNativeGameCatalog() }
             .onChange(of: accounts.isRestoring) { _ in drainDeferredGameLaunch() }
             .onChange(of: accounts.initialRestorePhase) { _ in drainDeferredGameLaunch() }
             .onChange(of: catalog.isLoading) { _ in drainDeferredGameLaunch() }
             .task {
                 syncNativeGameCatalog()
                 await games.load()
-                syncNativeGameCatalog()
             }
     }
 

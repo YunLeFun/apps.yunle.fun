@@ -34,7 +34,10 @@ struct GamesView: View {
     @State private var filter = GameFilter.all
     @State private var playerFilter = PlayerCountFilter.any
     @State private var sortOption = GameSortOption.recommended
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var featuredTransition
     @State private var detailGame: NativeGame?
+    @State private var openedFromFeatured = false
     @State private var joinSheet: JoinSheet?
     @State private var pendingRoom: NativeGameRoomIntent?
     @State private var pendingRoomIdentity: UUID?
@@ -114,8 +117,8 @@ struct GamesView: View {
                 .contains { $0.localizedStandardContains(term) })
         }
     }
-    private var visibleGames: [NativeGame] {
-        let matched = gamesMatchingQuery.filter { filter.matches($0) }
+    private func visibleGames(in pool: [NativeGame]) -> [NativeGame] {
+        let matched = pool.filter { filter.matches($0) }
         switch sortOption {
         case .recommended:
             return matched
@@ -135,8 +138,7 @@ struct GamesView: View {
         let byID = Dictionary(uniqueKeysWithValues: store.games.map { ($0.gameId, $0) })
         return preferredOrder.compactMap { byID[$0] }
     }
-    private var filterOptions: [FilterChipOption<GameFilter>] {
-        let pool = gamesMatchingQuery
+    private func filterOptions(in pool: [NativeGame]) -> [FilterChipOption<GameFilter>] {
         return GameFilter.allCases.compactMap { candidate in
             let count = pool.filter { candidate.matches($0) }.count
             guard candidate == .all || candidate == filter || count > 0 else { return nil }
@@ -157,11 +159,13 @@ struct GamesView: View {
     }
 
     var body: some View {
+        let pool = gamesMatchingQuery
+        let results = visibleGames(in: pool)
         List {
             catalogNotice
             if !store.games.isEmpty {
                 Section {
-                    FilterChipBar(options: filterOptions, selection: $filter, accessibilityIdentifierPrefix: "games.filter")
+                    FilterChipBar(options: filterOptions(in: pool), selection: $filter, accessibilityIdentifierPrefix: "games.filter")
                         .accessibilityIdentifier("games.filter")
                 }
                 .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))
@@ -170,13 +174,15 @@ struct GamesView: View {
             }
             if isBrowsing {
                 runningSection
-                publicRoomsSection
                 roomSection
-                recentSection
                 featuredSection
+                publicRoomsSection
+                recentSection
             }
-            gamesSection
+            gamesSection(results)
         }
+        .modifier(GameSectionSpacing())
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("寻乐")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text(dynamicTypeSize.isAccessibilitySize ? "搜索游戏" : "搜索游戏或玩法"))
@@ -193,7 +199,7 @@ struct GamesView: View {
                     .disabled(accounts.isRestoring || accounts.isInitialRestorePending)
             }
         }
-        .sheet(item: $detailGame) { game in
+        .sheet(item: $detailGame, onDismiss: { openedFromFeatured = false }) { game in
             GameDetailSheet(
                 game: game,
                 isRestoring: accounts.isRestoring,
@@ -201,6 +207,7 @@ struct GamesView: View {
                 fallback: fallback,
                 prepareResources: prepareResources
             )
+            .zoomDestination(id: game.id, in: featuredTransition, reduceMotion: reduceMotion || !openedFromFeatured)
         }
         .sheet(item: $joinSheet, onDismiss: continueRequestedRoom) { sheet in
             if sheet.publicRooms {
@@ -236,29 +243,42 @@ struct GamesView: View {
 
     private var publicRoomsSection: some View {
         Section {
-            if let createRoom {
-                Button { createRoom(nil) } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("创建房间").foregroundStyle(.primary)
-                            Text("选择游戏，设置公开或私密").font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    } icon: { Image(systemName: "plus.circle.fill") }
-                }
-                .disabled(accounts.isRestoring || accounts.isInitialRestorePending)
-                .accessibilityIdentifier("games.create-room")
-            }
-            Button { joinSheet = JoinSheet(identity: accounts.identityGeneration, publicRooms: true) } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("公开房间").foregroundStyle(.primary)
-                        Text("看看谁正在玩，点选加入").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                } icon: { Image(systemName: "person.2.fill") }
-            }
+            let layout = dynamicTypeSize >= .xxLarge
+                ? AnyLayout(VStackLayout(spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 12))
+            layout { roomActions }
+            .buttonStyle(.borderless)
             .disabled(accounts.isRestoring || accounts.isInitialRestorePending)
-            .accessibilityIdentifier("games.public-rooms")
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
+    }
+
+    @ViewBuilder private var roomActions: some View {
+        if let createRoom {
+            Button { createRoom(nil) } label: {
+                roomLabel("创建房间", systemImage: "plus.circle.fill")
+            }
+            .accessibilityHint("选择游戏，设置公开或私密")
+            .accessibilityIdentifier("games.create-room")
+        }
+        Button { joinSheet = JoinSheet(identity: accounts.identityGeneration, publicRooms: true) } label: {
+            roomLabel("公开房间", systemImage: "person.2.fill")
+        }
+        .accessibilityHint("浏览并加入公开房间")
+        .accessibilityIdentifier("games.public-rooms")
+    }
+
+    private func roomLabel(_ title: String, systemImage: String) -> some View {
+        Label(title, systemImage: systemImage)
+            .font(.subheadline.weight(.semibold))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+            .contentShape(Rectangle())
     }
 
     private func queueRoom(_ intent: NativeGameRoomIntent, from sheet: JoinSheet) {
@@ -327,6 +347,7 @@ struct GamesView: View {
     }
 
     @ViewBuilder private var recentSection: some View {
+        let recentGames = self.recentGames
         if !recentGames.isEmpty {
             Section("最近玩过") {
                 ForEach(recentGames, id: \.0.id) { _, game, mode in
@@ -340,29 +361,37 @@ struct GamesView: View {
     }
 
     @ViewBuilder private var featuredSection: some View {
+        let featuredGames = self.featuredGames
         if !featuredGames.isEmpty {
-            Section("精选推荐") {
+            Section {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
+                    LazyHStack(spacing: 12) {
                         ForEach(featuredGames) { game in
-                            Button { detailGame = game } label: {
-                                GameFeaturedCard(game: game, showsArt: !dynamicTypeSize.isAccessibilitySize)
+                            Button {
+                                openedFromFeatured = true
+                                detailGame = game
+                            } label: {
+                                GameFeaturedCard(game: game, showsArt: dynamicTypeSize <= .xLarge)
+                                    .modifier(FeaturedCardWidth())
                             }
-                            .buttonStyle(PressableButtonStyle())
+                            .buttonStyle(PressableButtonStyle(pressedScale: 0.98))
+                            .zoomSource(id: game.id, in: featuredTransition)
                             .accessibilityIdentifier("games.featured.\(game.gameId)")
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 2)
+                    .modifier(FeaturedTargets())
                 }
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                .modifier(FeaturedPaging())
+                .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+            } header: {
+                Text("精选推荐").font(.title2.bold()).foregroundStyle(.primary)
             }
         }
     }
 
-    @ViewBuilder private var gamesSection: some View {
+    @ViewBuilder private func gamesSection(_ visibleGames: [NativeGame]) -> some View {
         if store.games.isEmpty && store.isLoading {
             Section { ProgressView("正在寻找好玩的游戏").frame(maxWidth: .infinity, minHeight: 160) }
         } else if store.games.isEmpty {
@@ -376,56 +405,65 @@ struct GamesView: View {
                 ContentStateView(title: "没有找到相关游戏", systemImage: "magnifyingglass", message: "试试其他关键词或筛选条件。",
                                  actionTitle: "显示全部", action: resetFilters)
             } header: {
-                gamesSectionHeader
+                gamesSectionHeader(count: visibleGames.count)
             }
         } else {
             Section {
                 ForEach(visibleGames) { game in compactGameRow(game) }
             } header: {
-                gamesSectionHeader
+                gamesSectionHeader(count: visibleGames.count)
             }
         }
     }
 
-    private var gamesSectionHeader: some View {
-        HStack(spacing: 8) {
-            Text(isBrowsing ? "全部游戏 · \(visibleGames.count)" : "筛选结果 · \(visibleGames.count)")
+    private func gamesSectionHeader(count: Int) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize || hasActiveFilters
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return layout {
+            Text(isBrowsing ? "全部游戏 · \(count)" : "筛选结果 · \(count)")
                 .foregroundStyle(Color.primary)
-                .numericTransition(Double(visibleGames.count))
-            Spacer(minLength: 4)
-            Menu {
-                Picker("人数", selection: $playerFilter) {
-                    ForEach(PlayerCountFilter.allCases) { Text($0.rawValue).tag($0) }
+                .numericTransition(Double(count))
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            let controls = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 8))
+            controls {
+                Menu {
+                    Picker("人数", selection: $playerFilter) {
+                        ForEach(PlayerCountFilter.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                } label: {
+                    headerFilterPill(
+                        title: playerFilter.shortTitle,
+                        systemImage: "person.2",
+                        active: playerFilter != .any
+                    )
                 }
-            } label: {
-                headerFilterPill(
-                    title: playerFilter.shortTitle,
-                    systemImage: "person.2",
-                    active: playerFilter != .any
-                )
-            }
-            .textCase(nil)
-            .accessibilityIdentifier("games.player-filter")
+                .textCase(nil)
+                .accessibilityIdentifier("games.player-filter")
 
-            Menu {
-                Picker("排序", selection: $sortOption) {
-                    ForEach(GameSortOption.allCases) { Text($0.rawValue).tag($0) }
+                Menu {
+                    Picker("排序", selection: $sortOption) {
+                        ForEach(GameSortOption.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                } label: {
+                    headerFilterPill(
+                        title: sortOption == .recommended ? "排序" : sortOption.rawValue,
+                        systemImage: "arrow.up.arrow.down",
+                        active: sortOption != .recommended
+                    )
                 }
-            } label: {
-                headerFilterPill(
-                    title: sortOption == .recommended ? "排序" : sortOption.rawValue,
-                    systemImage: "arrow.up.arrow.down",
-                    active: sortOption != .recommended
-                )
-            }
-            .textCase(nil)
-            .accessibilityIdentifier("games.sort")
+                .textCase(nil)
+                .accessibilityIdentifier("games.sort")
 
-            if hasActiveFilters {
-                Button("重置", action: resetFilters)
-                    .font(.caption.weight(.medium))
-                    .textCase(nil)
-                    .accessibilityIdentifier("games.filter.reset")
+                if hasActiveFilters {
+                    Button("重置", action: resetFilters)
+                        .font(.caption.weight(.medium))
+                        .textCase(nil)
+                        .accessibilityIdentifier("games.filter.reset")
+                }
             }
         }
     }
@@ -554,6 +592,34 @@ struct GamesView: View {
     private func launchGame(_ game: NativeGame, mode: NativeGameMode) {
         if mode.id == "online", let createRoom { createRoom(game.gameId) }
         else { open(game, mode) }
+    }
+}
+
+private struct GameSectionSpacing: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17, *) { content.listSectionSpacing(16) } else { content }
+    }
+}
+
+private struct FeaturedCardWidth: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17, *) {
+            content.containerRelativeFrame(.horizontal) { width, _ in min(380, width * 0.91) }
+        } else {
+            content.frame(width: 266)
+        }
+    }
+}
+
+private struct FeaturedTargets: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17, *) { content.scrollTargetLayout() } else { content }
+    }
+}
+
+private struct FeaturedPaging: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 17, *) { content.scrollTargetBehavior(.viewAligned) } else { content }
     }
 }
 

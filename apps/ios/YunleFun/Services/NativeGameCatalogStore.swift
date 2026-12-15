@@ -94,7 +94,8 @@ final class NativeGameCatalogStore: ObservableObject {
         }
     }
 
-    var games: [NativeGame] { catalog?.games.filter(\.matchesFirstRelease) ?? [] }
+    // All three sources pass NativeGame.validate() before publication.
+    var games: [NativeGame] { catalog?.games ?? [] }
     func game(id: String) -> NativeGame? { games.first { $0.gameId == id } }
 
     func refreshIfNeeded(maxAge: TimeInterval = 300) async {
@@ -113,7 +114,7 @@ final class NativeGameCatalogStore: ObservableObject {
             let next = try await service.catalog()
             try Task.checkCancellation()
             try next.validate()
-            catalog = next
+            if catalog != next { catalog = next }
             source = .online
             lastOnlineLoadAt = Date()
             error = nil

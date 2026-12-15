@@ -7,7 +7,7 @@ import UIKit
 /// opacity-only effects can opt into `fade` separately.
 enum Motion {
     static let spring = Animation.spring(response: 0.34, dampingFraction: 0.86)
-    static let press = Animation.spring(response: 0.22, dampingFraction: 0.72)
+    static let press = Animation.spring(response: 0.22, dampingFraction: 0.9)
     static let fade = Animation.easeInOut(duration: 0.2)
 
     static func standard(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : spring }
@@ -110,9 +110,11 @@ private struct LegacyHaptic<T: Equatable>: ViewModifier {
 struct PressableButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    var pressedScale: CGFloat = 0.96
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? pressedScale : 1)
             .opacity(configuration.isPressed && reduceMotion ? 0.6 : 1)
             .animation(Motion.press, value: configuration.isPressed)
     }

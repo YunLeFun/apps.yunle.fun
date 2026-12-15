@@ -1064,6 +1064,69 @@ struct LandscapeDismissSnapshot {
 }
 
 @MainActor
+private enum LandscapeMotion {
+    static let scale: CGFloat = 0.94
+
+    static func duration(_ context: UIViewControllerContextTransitioning?) -> TimeInterval {
+        guard UIView.areAnimationsEnabled, context?.isAnimated != false else { return 0 }
+        return UIAccessibility.isReduceMotionEnabled ? 0.16 : 0.26
+    }
+
+    static func animator(duration: TimeInterval) -> UIViewPropertyAnimator {
+        UIViewPropertyAnimator(
+            duration: duration,
+            controlPoint1: CGPoint(x: 0.24, y: 0.62),
+            controlPoint2: CGPoint(x: 0.36, y: 1)
+        )
+    }
+}
+
+@MainActor
+final class LandscapePresentAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+    func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
+        LandscapeMotion.duration(transitionContext)
+    }
+
+    func animateTransition(using context: UIViewControllerContextTransitioning) {
+        guard let controller = context.viewController(forKey: .to),
+              let game = context.view(forKey: .to) ?? controller.view else {
+            context.completeTransition(false)
+            return
+        }
+
+        let container = context.containerView
+        let frame = context.finalFrame(for: controller)
+        game.frame = frame.isEmpty ? container.bounds : frame
+        container.addSubview(game)
+        game.layoutIfNeeded()
+
+        let duration = transitionDuration(using: context)
+        guard duration > 0 else {
+            context.completeTransition(!context.transitionWasCancelled)
+            return
+        }
+
+        // Keep UIKit's orientation transform intact when returning to a retained game.
+        let transform = game.transform
+        let alpha = game.alpha
+        game.alpha = 0
+        if !UIAccessibility.isReduceMotionEnabled {
+            game.transform = transform.scaledBy(x: LandscapeMotion.scale, y: LandscapeMotion.scale)
+        }
+        let animator = LandscapeMotion.animator(duration: duration)
+        animator.addAnimations {
+            game.transform = transform
+            game.alpha = alpha
+        }
+        animator.addCompletion { _ in
+            if context.transitionWasCancelled { game.removeFromSuperview() }
+            context.completeTransition(!context.transitionWasCancelled)
+        }
+        animator.startAnimation()
+    }
+}
+
+@MainActor
 final class LandscapeDismissAnimator: NSObject, UIViewControllerAnimatedTransitioning {
     private let prepared: LandscapeDismissSnapshot?
 
@@ -1109,16 +1172,15 @@ final class LandscapeDismissAnimator: NSObject, UIViewControllerAnimatedTransiti
         initialSize: CGSize
     ) -> CGAffineTransform {
         let verticalTravel: CGFloat = rotation == 0
-            ? min(max(initialSize.height * 0.12, 36), 56)
-            : min(max(initialSize.height * 0.06, 20), 28)
-        return CGAffineTransform(scaleX: 0.90, y: 0.90)
+            ? min(initialSize.height * 0.04, 18)
+            : 0
+        return CGAffineTransform(scaleX: LandscapeMotion.scale, y: LandscapeMotion.scale)
             .concatenating(initialTransform)
             .concatenating(CGAffineTransform(translationX: 0, y: verticalTravel))
     }
 
     func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval {
-        guard UIView.areAnimationsEnabled, transitionContext?.isAnimated != false else { return 0 }
-        return UIAccessibility.isReduceMotionEnabled ? 0.20 : 0.28
+        LandscapeMotion.duration(transitionContext)
     }
 
     func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
@@ -1231,50 +1293,28 @@ final class LandscapeDismissAnimator: NSObject, UIViewControllerAnimatedTransiti
         let fromWasHidden = fromView?.isHidden ?? false
         fromView?.isHidden = true
 
-        var completed = false
-        let finish: () -> Void = {
-            guard !completed else { return }
-            completed = true
-            card.removeFromSuperview()
-            scrim.removeFromSuperview()
-            fromView?.isHidden = fromWasHidden
-            fromView?.alpha = 1
-            fromView?.transform = .identity
-            transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
-        }
-
-        if UIAccessibility.isReduceMotionEnabled {
-            let animator = UIViewPropertyAnimator(duration: duration, curve: .easeOut) {
-                card.alpha = 0
-                scrim.alpha = 0
-            }
-            animator.addCompletion { _ in finish() }
-            animator.startAnimation()
-        } else {
-            let animator = UIViewPropertyAnimator(
-                duration: duration,
-                controlPoint1: CGPoint(x: 0.22, y: 1.0),
-                controlPoint2: CGPoint(x: 0.36, y: 1.0)
-            )
-            animator.addAnimations {
+        let animator = LandscapeMotion.animator(duration: duration)
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        animator.addAnimations {
+            scrim.alpha = 0
+            if !reduceMotion {
                 card.transform = Self.targetTransform(
                     initialTransform: initialTransform,
                     rotation: rotation,
                     initialSize: initialSize
                 )
-                card.layer.cornerRadius = 36
-                scrim.alpha = 0
-            }
-            animator.addCompletion { _ in finish() }
-            animator.startAnimation()
-            UIView.animate(
-                withDuration: 0.22,
-                delay: 0.03,
-                options: [.curveEaseOut, .allowUserInteraction]
-            ) {
-                card.alpha = 0
+                card.layer.cornerRadius = 28
             }
         }
+        // Fade on the same timeline so the snapshot never disappears before motion ends.
+        animator.addAnimations({ card.alpha = 0 }, delayFactor: reduceMotion ? 0 : 0.12)
+        animator.addCompletion { _ in
+            card.removeFromSuperview()
+            scrim.removeFromSuperview()
+            fromView?.isHidden = fromWasHidden
+            transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
+        }
+        animator.startAnimation()
     }
 }
 
@@ -1355,7 +1395,12 @@ final class NativeWebNavigationController: UINavigationController, UIViewControl
         presenting: UIViewController,
         source: UIViewController
     ) -> UIViewControllerAnimatedTransitioning? {
-        nil
+        guard presented === self, modalPresentationStyle == .fullScreen,
+              UIView.areAnimationsEnabled,
+              (topViewController as? WebViewController)?.preferredGameOrientation == "landscape" else {
+            return nil
+        }
+        return LandscapePresentAnimator()
     }
 
     func animationController(forDismissed dismissed: UIViewController) -> UIViewControllerAnimatedTransitioning? {

@@ -32,6 +32,59 @@ final class NativeGamesUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["寻乐"].waitForExistence(timeout: 5))
     }
 
+    func testFeaturedGameDetailAndCategoryReset() {
+        let app = XCUIApplication()
+        app.launch()
+        let tab = app.tabBars.buttons["寻乐"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        tab.tap()
+        let featured = app.buttons["games.featured.watermelon"]
+        XCTAssertTrue(featured.waitForExistence(timeout: 10))
+        capture(app, "games-featured")
+        featured.tap()
+        let done = app.buttons["完成"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        let solo = app.buttons["games.filter.solo"]
+        XCTAssertTrue(solo.waitForExistence(timeout: 5))
+        solo.tap()
+        XCTAssertTrue(featured.waitForNonExistence(timeout: 5))
+        app.buttons["games.filter.reset"].tap()
+        XCTAssertTrue(featured.waitForExistence(timeout: 5))
+    }
+
+    func testPaperStarMinimizesAndResumesFromPortrait() {
+        let app = XCUIApplication()
+        app.launch()
+        defer { app.terminate() }
+        let tab = app.tabBars.buttons["寻乐"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        tab.tap()
+
+        func reveal(_ button: XCUIElement, nearTop: Bool) {
+            for _ in 0..<8 {
+                if button.exists && button.isHittable { return }
+                if nearTop { app.swipeDown() } else { app.swipeUp() }
+            }
+            XCTAssertTrue(button.isHittable)
+        }
+
+        let tutorial = app.buttons["games.launch.paper-star.tutorial"]
+        reveal(tutorial, nearTop: false)
+        tutorial.tap()
+        let minimize = app.buttons["runtime.minimize"]
+        let resume = app.buttons["games.resume.paper-star"]
+        for cycle in 0..<2 {
+            XCTAssertTrue(minimize.waitForExistence(timeout: 10))
+            XCTAssertGreaterThan(app.frame.width, app.frame.height)
+            minimize.tap()
+            XCTAssertTrue(tab.waitForExistence(timeout: 10))
+            XCTAssertLessThan(app.frame.width, app.frame.height)
+            reveal(resume, nearTop: true)
+            if cycle == 0 { resume.tap() }
+        }
+    }
+
     func testPaperStarFliesWithNativeLandscapeTouchControls() throws {
         guard ProcessInfo.processInfo.environment["YUNLEFUN_PAPER_STAR_TOUCH"] == "1" else {
             throw XCTSkip("Requires the local Play preview on port 18146")

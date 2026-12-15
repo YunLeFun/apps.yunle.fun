@@ -140,46 +140,39 @@ struct GameFeaturedCard: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(game.name)
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                GameMetadataBadges(game: game, tint: .white.opacity(0.88))
-                if let primary = game.availableModes.first {
-                    Text(primary.title)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(.white.opacity(0.22), in: Capsule())
-                        .padding(.top, 2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
+        VStack(alignment: .leading, spacing: 8) {
+            Text(game.name).font(.title2.bold())
+                .lineLimit(showsArt ? 2 : nil)
+            GameMetadataBadges(game: game, tint: .white.opacity(0.9))
+            Spacer(minLength: 8)
+            Label("查看玩法", systemImage: "play.fill")
+                .font(.caption.bold())
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .foregroundStyle(surfaceColor)
+                .background(.white, in: Capsule())
+        }
+        .foregroundStyle(.white)
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 158, alignment: .leading)
+        .background(alignment: .trailing) {
             if showsArt, let cover = GameCover(game.gameId) {
-                Image(cover.asset)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 84, height: 64)
-                    .accessibilityHidden(true)
-            } else {
-                GameArtworkIcon(game: game, size: 48)
+                GeometryReader { proxy in
+                    Image(cover.asset)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: proxy.size.width * 0.56)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                }
+                .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(width: 232, height: 96, alignment: .leading)
         .background(
-            LinearGradient(
-                colors: [surfaceColor, surfaceColor.opacity(0.86)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+            RadialGradient(colors: [surfaceColor.opacity(0.76), surfaceColor],
+                           center: .trailing, startRadius: 0, endRadius: 250)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

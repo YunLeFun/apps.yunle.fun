@@ -6,6 +6,36 @@ import XCTest
 #endif
 
 final class CatalogTests: XCTestCase {
+    @MainActor
+    func testDeferredCatalogRestoresOfflineAndRefreshReplacesStaleData() async throws {
+        struct Service: CatalogServing {
+            let result: [CloudApplication]?
+            func applications() async throws -> [CloudApplication] {
+                guard let result else { throw URLError(.notConnectedToInternet) }
+                return result
+            }
+        }
+
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let saved = [CloudApplication(id: "saved", name: "本地")]
+        try JSONEncoder().encode(saved).write(to: cache)
+        let offline = CatalogStore(service: Service(result: nil), cacheURL: cache, deferCacheRead: true)
+        XCTAssertTrue(offline.applications.isEmpty)
+        await offline.load()
+        XCTAssertEqual(offline.applications, saved)
+        XCTAssertTrue(offline.isCached)
+        XCTAssertNil(offline.successfulLoadID)
+
+        let live = [CloudApplication(id: "live", name: "在线")]
+        let online = CatalogStore(service: Service(result: live), cacheURL: cache, deferCacheRead: true)
+        await online.load()
+        XCTAssertEqual(online.applications, live)
+        XCTAssertFalse(online.isCached)
+        XCTAssertNotNil(online.successfulLoadID)
+        XCTAssertEqual(CatalogStore(cacheURL: cache).applications, live)
+    }
+
     func testDecodesPublicCatalogContractAndStableIdentity() throws {
         let data = Data("""
         {"items":[{"_id":"record-1","name":"今天来做菜","slug":"cook","marketShortName":"cook","category":"应用","websiteUrl":"https://cook.yunle.fun/","iconAssets":{"appIcon":{"src":"https://cook.yunle.fun/icon.svg"}},"extraFutureField":true}]}

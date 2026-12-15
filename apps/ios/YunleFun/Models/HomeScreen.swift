@@ -200,10 +200,11 @@ struct HomeLibrarySnapshot: Codable, Equatable {
     var recentIDs: [String] { configuration.recentApps.map(\.appId) }
 
     func cachedApplication(reference: String) -> CloudApplication? {
-        let exact = cachedApplications.first { $0.id == reference }
+        if let exact = cachedApplications.first(where: { $0.id == reference }) { return exact }
         let market = cachedApplications.filter { $0.marketShortName == reference }
+        if market.count == 1 { return market[0] }
         let legacy = cachedApplications.filter { $0.slug == reference }
-        return exact ?? (market.count == 1 ? market[0] : nil) ?? (legacy.count == 1 ? legacy[0] : nil)
+        return legacy.count == 1 ? legacy[0] : nil
     }
 
     func application(reference: String) -> CloudApplication {

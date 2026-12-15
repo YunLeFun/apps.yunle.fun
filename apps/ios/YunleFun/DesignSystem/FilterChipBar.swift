@@ -22,10 +22,7 @@ struct FilterChipBar<ID: Hashable>: View {
                         let isSelected = selection == option.id
                         Button {
                             guard selection != option.id else { return }
-                            withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
-                                selection = option.id
-                                proxy.scrollTo(option.id, anchor: .center)
-                            }
+                            selection = option.id
                         } label: {
                             HStack(spacing: 5) {
                                 if let systemImage = option.systemImage {
@@ -34,7 +31,7 @@ struct FilterChipBar<ID: Hashable>: View {
                                         .accessibilityHidden(true)
                                 }
                                 Text(option.title)
-                                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                                    .font(.subheadline.weight(.semibold))
                                 if let count = option.count {
                                     Text("\(count)")
                                         .font(.caption.monospacedDigit().weight(.medium))
@@ -56,6 +53,7 @@ struct FilterChipBar<ID: Hashable>: View {
                                 }
                             }
                         }
+                        .animation(reduceMotion ? nil : Motion.fade, value: isSelected)
                         .buttonStyle(.plain)
                         .id(option.id)
                         .accessibilityAddTraits(isSelected ? .isSelected : [])

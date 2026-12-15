@@ -490,7 +490,7 @@ final class NativeWebNavigationTests: XCTestCase {
             initialSize: landscapeSize
         )
         XCTAssertEqual(crossTarget.tx, 0, accuracy: 0.0001)
-        XCTAssertEqual(crossTarget.ty, 23.58, accuracy: 0.01)
+        XCTAssertEqual(crossTarget.ty, 0, accuracy: 0.01)
         let crossCenter = CGPoint.zero.applying(crossTarget)
         XCTAssertEqual(crossCenter.x, 0, accuracy: 0.0001)
         XCTAssertEqual(crossCenter.y, crossTarget.ty, accuracy: 0.0001)
@@ -501,7 +501,7 @@ final class NativeWebNavigationTests: XCTestCase {
             initialSize: landscapeSize
         )
         XCTAssertEqual(sameTarget.tx, 0, accuracy: 0.0001)
-        XCTAssertEqual(sameTarget.ty, 47.16, accuracy: 0.01)
+        XCTAssertEqual(sameTarget.ty, 15.72, accuracy: 0.01)
     }
 
     func testNativeMinimizeDismissesImmediatelyWithoutSnapshotDelayAndGuardsReentry() async throws {
@@ -592,6 +592,7 @@ final class NativeWebNavigationTests: XCTestCase {
         root.present(portraitNavigation, animated: false) { portraitPresented.fulfill() }
         await fulfillment(of: [portraitPresented], timeout: 5)
         XCTAssertTrue(portraitNavigation.transitioningDelegate === portraitNavigation)
+        XCTAssertNil(portraitNavigation.animationController(forPresented: portraitNavigation, presenting: root, source: root))
         if scene.interfaceOrientation.isPortrait {
             portraitNavigation.prepareDismissTransition()
             XCTAssertNil(portraitNavigation.animationController(forDismissed: portraitNavigation))
@@ -602,16 +603,17 @@ final class NativeWebNavigationTests: XCTestCase {
 
         // Landscape game selects custom dismiss animator unless animations are disabled or a nested sheet is active.
         let landscapePresented = XCTestExpectation(description: "landscape navigation presented")
-        root.present(landscapeNavigation, animated: false) { landscapePresented.fulfill() }
+        root.present(landscapeNavigation, animated: true) { landscapePresented.fulfill() }
         await fulfillment(of: [landscapePresented], timeout: 5)
         XCTAssertTrue(landscapeNavigation.transitioningDelegate === landscapeNavigation)
-        XCTAssertNil(landscapeNavigation.animationController(forPresented: landscapeNavigation, presenting: root, source: root))
+        XCTAssertTrue(landscapeNavigation.animationController(forPresented: landscapeNavigation, presenting: root, source: root) is LandscapePresentAnimator)
 
         landscapeNavigation.prepareDismissTransition()
         XCTAssertTrue(landscapeNavigation.animationController(forDismissed: landscapeNavigation) is LandscapeDismissAnimator)
 
         UIView.setAnimationsEnabled(false)
         XCTAssertNil(landscapeNavigation.animationController(forDismissed: landscapeNavigation))
+        XCTAssertNil(landscapeNavigation.animationController(forPresented: landscapeNavigation, presenting: root, source: root))
         UIView.setAnimationsEnabled(true)
 
         let nestedSheet = UIViewController()
@@ -643,7 +645,7 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertEqual(landscapeNavigation.view.transform, .identity)
 
         let represented = XCTestExpectation(description: "landscape navigation re-presented")
-        root.present(landscapeNavigation, animated: false) { represented.fulfill() }
+        root.present(landscapeNavigation, animated: true) { represented.fulfill() }
         await fulfillment(of: [represented], timeout: 5)
         XCTAssertTrue(root.presentedViewController === landscapeNavigation)
         XCTAssertTrue(landscapeBrowser.viewIfLoaded?.window === window)

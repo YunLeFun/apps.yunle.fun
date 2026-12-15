@@ -30,7 +30,7 @@ struct YunleFunApp: App {
 #endif
         let (accountSession, localOverview) = AccountSession.makeBootstrapped()
         let initialAccountID = localOverview?.activeID
-        let catalog = CatalogStore()
+        let catalog = CatalogStore(deferCacheRead: true)
         let library = HomeLibrary(accountID: initialAccountID)
         let runtime = NativeWebRuntime()
         let games = NativeGameCatalogStore()
@@ -107,12 +107,7 @@ struct YunleFunApp: App {
                 .environmentObject(gameRooms)
                 .environmentObject(gameResources)
                 .preferredColorScheme(appearance.colorScheme)
-                .task {
-                    if !catalog.applications.isEmpty {
-                        library.updateCatalog(catalog.applications, markingMissingPublicAppsUnavailable: catalog.successfulLoadID != nil)
-                    }
-                    await catalog.load()
-                }
+                .task { await catalog.load() }
                 .task {
                     let initialUID = accounts.user?.id
                     if let initialUID, diagnostics.accountID != initialUID {
@@ -141,7 +136,8 @@ struct YunleFunApp: App {
                     Task { await purchases.processUnfinished() }
                 }
                 .onChange(of: catalog.applications) {
-                    library.updateCatalog($0)
+                    // Successful network loads merge once below, including availability.
+                    if catalog.isCached { library.updateCatalog($0) }
                     runtime.applicationCache.updateAutomaticApplications($0)
                     diagnostics.record(.info, message: "catalog.updated")
                 }

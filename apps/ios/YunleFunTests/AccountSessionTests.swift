@@ -7,6 +7,18 @@ import XCTest
 #endif
 
 final class AccountSessionTests: XCTestCase {
+    func testAccountAvatarSourcesAndFallback() throws {
+        func avatar(_ fields: String) throws -> String? {
+            let data = Data(#"{"sub":"a",\#(fields)}"#.utf8)
+            return try JSONDecoder().decode(AccountUser.self, from: data).avatarURL?.absoluteString
+        }
+        XCTAssertEqual(try avatar(#""picture":" https://example.com/a ","user_metadata":{"avatarUrl":"https://example.com/b"}"#), "https://example.com/a")
+        XCTAssertEqual(try avatar(#""picture":" ","user_metadata":{"avatarUrl":"https://example.com/b"}"#), "https://example.com/b")
+        XCTAssertEqual(try avatar(#""user_metadata":{"picture":"https://example.com/c"}"#), "https://example.com/c")
+        XCTAssertNil(try avatar(#""picture":null"#))
+        XCTAssertNil(try avatar(#""picture":"file:///private/photo""#))
+    }
+
     private let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
 
     @MainActor
@@ -546,3 +558,83 @@ private actor AccountTestAPI: AccountAuthenticating {
         profiles[userID] = (name, description)
     }
 }
+
+extension AccountSessionTests {
+    func testPublicProfileAndAvatarSaveAreScopedAndPersisted() async throws {
+        let host = UUID().uuidString.lowercased() + ".invalid"
+        let fixture = AuthHTTPFixture(replies: [
+            (200, #"{"sub":"a","email":"a@example.org","picture":"https://avatars.githubusercontent.com/u/1"}"#),
+            (200, #"{"userId":"a","nickname":"官网","avatar":"https://assets.yunle.fun/avatars/original.webp"}"#),
+            (200, #"{"fileID":"https://assets.yunle.fun/avatars/new.jpg"}"#),
+            (200, #"{"userId":"a","nickname":"新名字","login":"username","avatar":"https://assets.yunle.fun/avatars/new.jpg","description":""}"#),
+            (200, #"{"sub":"a","nickname":"旧名字"}"#),
+            (503, "{}"),
+            (200, #"{"userId":"b","nickname":"其他账号"}"#)
+        ])
+        AuthHTTPProtocol.register(host, fixture: fixture)
+        defer { AuthHTTPProtocol.unregister(host) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AuthHTTPProtocol.self]
+        let origin = URL(string: "https://\(host)")!
+        let api = YunleAuthService(session: URLSession(configuration: config), authOrigin: origin, apiOrigin: origin)
+        let vault = try vaultWithAccounts(["a", "b"])
+        let session = AccountSession(api: api, vault: vault, now: { self.fixedNow })
+        try await session.restore()
+        let user = try await session.overview().activeUser
+        XCTAssertEqual(user?.name, "官网")
+        XCTAssertEqual(user?.picture, "https://assets.yunle.fun/avatars/original.webp")
+        XCTAssertEqual(user?.email, "a@example.org")
+        XCTAssertEqual(fixture.requests[1].url?.query, "userId=a")
+        XCTAssertNil(fixture.requests[1].value(forHTTPHeaderField: "Authorization"))
+        let changes = ProfileChanges(nickname: "新名字", description: "", login: "username")
+        do {
+            try await session.saveProfile(userID: "b", changes: changes, jpeg: Data([1]))
+            XCTFail("A draft for a different user must not upload")
+        } catch { XCTAssertEqual(error as? AccountError, .sessionChanged) }
+        XCTAssertEqual(fixture.requests.count, 2)
+        try await session.saveProfile(userID: "a", changes: changes, jpeg: Data([1]))
+        XCTAssertEqual(fixture.requests[2].url?.path, "/v1/avatars")
+        XCTAssertEqual(fixture.requests[2].value(forHTTPHeaderField: "Authorization"), "Bearer original-a")
+        XCTAssertEqual(fixture.requests[3].url?.path, "/v1/account/profiles/me")
+        let saved = try await session.overview().activeUser
+        XCTAssertEqual(saved?.picture, "https://assets.yunle.fun/avatars/new.jpg")
+        XCTAssertEqual(saved?.username, "username")
+        XCTAssertEqual(saved?.description, "")
+        XCTAssertEqual(saved?.email, "a@example.org")
+        try await session.refreshProfile()
+        do {
+            try await session.saveProfile(userID: "a", changes: changes, jpeg: nil)
+            XCTFail("Reject wrong user in PATCH response")
+        } catch { XCTAssertEqual(error as? AccountError, .invalidResponse) }
+        let restored = try await AccountSession(api: api, vault: vault, now: { self.fixedNow }).overview()
+        XCTAssertEqual(restored.activeUser?.picture, saved?.picture)
+        XCTAssertEqual(restored.activeUser?.name, saved?.name)
+    }
+
+    func testProfileConstraints() {
+        XCTAssertTrue(ProfileChanges.validLogin("user_1"))
+        for login in ["tmp_123456", "a", "123456", "a!23456"] { XCTAssertFalse(ProfileChanges.validLogin(login)) }
+        XCTAssertNil(PublicAccountProfile.displayURL("https://assets.yunle.fun.example/avatars/a.jpg"))
+        XCTAssertNil(PublicAccountProfile.displayURL("https://example.com/avatar.png"))
+        XCTAssertNotNil(PublicAccountProfile.displayURL("https://thirdwx.qlogo.cn/a"))
+    }
+}
+
+#if os(iOS)
+import UIKit
+
+extension AccountSessionTests {
+    func testSquareAvatarAndOffsetBounds() async throws {
+        let input = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 50)).image { _ in }
+        let decoded = await AvatarSource.decode(try XCTUnwrap(input.pngData()))
+        let source = AvatarSource(image: try XCTUnwrap(decoded))
+        let offset = CGSize(width: -12, height: 20)
+        let frame = source.frame(zoom: 2, offset: offset)
+        XCTAssertEqual(frame.maxX, 1, accuracy: 0.01)
+        XCTAssertEqual(frame.minY, 0, accuracy: 0.01)
+        let jpeg = source.jpeg(zoom: 2, offset: offset)
+        XCTAssertEqual(UIImage(data: jpeg)?.size, CGSize(width: 512, height: 512))
+        XCTAssertLessThan(jpeg.count, 2 * 1024 * 1024)
+    }
+}
+#endif

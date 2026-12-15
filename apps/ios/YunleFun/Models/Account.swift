@@ -16,11 +16,14 @@ struct AccountUser: Codable, Equatable, Identifiable, Sendable {
         case name, nickname, username
         case preferredUsername = "preferred_username"
         case email, picture, status
+        case metadata = "user_metadata"
         case phoneNumber = "phone_number"
         case description = "user_desc"
         case bio = "description"
         case isAnonymous = "is_anonymous"
     }
+
+    private enum MetadataKeys: String, CodingKey { case avatarUrl, picture }
 
     init(id: String, name: String? = nil, username: String? = nil, email: String? = nil,
          phoneNumber: String? = nil, picture: String? = nil, description: String? = nil,
@@ -45,7 +48,13 @@ struct AccountUser: Codable, Equatable, Identifiable, Sendable {
             ?? container.decodeIfPresent(String.self, forKey: .preferredUsername)
         email = try container.decodeIfPresent(String.self, forKey: .email)
         phoneNumber = try container.decodeIfPresent(String.self, forKey: .phoneNumber)
-        picture = try container.decodeIfPresent(String.self, forKey: .picture)
+        let metadata = try? container.nestedContainer(keyedBy: MetadataKeys.self, forKey: .metadata)
+        let pictures = [
+            try? container.decode(String.self, forKey: .picture),
+            try? metadata?.decode(String.self, forKey: .avatarUrl),
+            try? metadata?.decode(String.self, forKey: .picture)
+        ]
+        picture = pictures.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty }.first
         description = try container.decodeIfPresent(String.self, forKey: .description)
             ?? container.decodeIfPresent(String.self, forKey: .bio)
         status = try container.decodeIfPresent(String.self, forKey: .status)
@@ -63,6 +72,12 @@ struct AccountUser: Codable, Equatable, Identifiable, Sendable {
         try container.encodeIfPresent(description, forKey: .description)
         try container.encodeIfPresent(status, forKey: .status)
         try container.encodeIfPresent(isAnonymous, forKey: .isAnonymous)
+    }
+
+    var avatarURL: URL? {
+        guard let picture, let url = URL(string: picture),
+              url.scheme?.lowercased() == "https", url.host?.isEmpty == false else { return nil }
+        return url
     }
 
     var displayName: String { name?.nilIfEmpty ?? username?.nilIfEmpty ?? "云乐坊用户" }
@@ -168,6 +183,7 @@ enum AccountError: Error, Equatable, LocalizedError, Sendable {
 
     static func message(for error: Error) -> String {
         if let known = error as? AccountError { return known.errorDescription ?? "操作失败，请重试。" }
+        if let problem = error as? ProfileProblem { return problem.message }
         if let known = error as? WeChatAccountError { return known.errorDescription ?? "微信授权未完成，请重试。" }
         if error is URLError { return "网络暂时无法连接，请检查网络后重试。" }
         return "操作未能完成，请稍后重试。"
@@ -176,4 +192,63 @@ enum AccountError: Error, Equatable, LocalizedError, Sendable {
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+struct PublicAccountProfile: Decodable, Sendable {
+    let userId: String
+    let nickname: String?
+    let login: String?
+    let avatar: String?
+    let description: String?
+
+    func applying(to identity: AccountUser) throws -> AccountUser {
+        guard userId == identity.id else { throw AccountError.invalidResponse }
+        var result = identity
+        result.name = nickname?.trimmed.nilIfEmpty ?? identity.name
+        result.username = login?.trimmed.nilIfEmpty ?? identity.username
+        result.description = description ?? identity.description
+        if let avatar, Self.displayURL(avatar) != nil { result.picture = avatar }
+        return result
+    }
+
+    static func managed(_ value: String) -> Bool {
+        value.range(of: #"^https://assets\.yunle\.fun/avatars/[a-z0-9_-]+\.(webp|png|jpe?g)\z"#,
+                    options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    static func displayURL(_ value: String) -> URL? {
+        guard managed(value) || value.range(
+            of: #"^https://(avatars\.githubusercontent\.com|(thirdwx|wx|thirdqq|q[1-4])\.qlogo\.cn|lh[3-6]\.googleusercontent\.com)/[^\s\\]+\z"#,
+            options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        return URL(string: value)
+    }
+}
+
+struct ProfileChanges: Encodable, Sendable {
+    var nickname: String?
+    var description: String?
+    var login: String?
+    var avatar: String?
+
+    static func temporary(_ value: String) -> Bool {
+        value.range(of: #"^tmp_[0-9a-z]{6,16}\z"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    static func validLogin(_ value: String) -> Bool {
+        !temporary(value) && value.range(of: #"^[a-z][0-9a-z_-]{5,19}\z"#, options: .regularExpression) != nil
+    }
+}
+
+enum ProfileProblem: String, Error {
+    case taken = "login_already_exists"
+    case immutable = "login_immutable"
+    case reserved = "login_reserved"
+
+    var message: String {
+        switch self {
+        case .taken: return "该用户名已被占用，请换一个试试。"
+        case .immutable: return "用户名已设置，无法再次修改。"
+        case .reserved: return "该用户名为系统保留格式，请换一个试试。"
+        }
+    }
 }

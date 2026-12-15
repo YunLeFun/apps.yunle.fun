@@ -256,6 +256,16 @@ final class AccountStore: ObservableObject {
         notice = revoked ? nil : "已在此设备退出，暂时未能同步退出状态。"
     }
 
+    func saveProfile(userID: String, changes: ProfileChanges, jpeg: Data?) async throws {
+        do {
+            try await session.saveProfile(userID: userID, changes: changes, jpeg: jpeg)
+            await publish()
+        } catch {
+            await publish()
+            throw error
+        }
+    }
+
     func updateProfile(name: String, description: String) async throws {
         do {
             try await session.updateProfile(name: name, description: description)

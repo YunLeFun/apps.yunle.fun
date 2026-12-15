@@ -153,7 +153,48 @@ actor AccountSession {
         }
     }
 
+    private var profileRevision = 0
+
+    private func enriched(_ identity: AccountUser, deviceID: String) async -> AccountUser {
+        guard let service = api as? AccountProfileServing else { return identity }
+        if let profile = try? await service.profile(userID: identity.id, deviceID: deviceID),
+           let merged = try? profile.applying(to: identity) { return merged }
+        // Public profile availability must never prevent authentication.
+        var fallback = identity
+        if let cached = try? load().accounts.first(where: { $0.user.id == identity.id })?.user {
+            fallback.picture = cached.picture ?? identity.picture
+            fallback.description = cached.description ?? identity.description
+            fallback.name = cached.name ?? identity.name
+            fallback.username = cached.username ?? identity.username
+        }
+        return fallback
+    }
+
+    func saveProfile(userID: String, changes: ProfileChanges, jpeg: Data?) async throws {
+        guard let service = api as? AccountProfileServing else { throw AccountError.unavailable }
+        let generation = selectionGeneration
+        let identity = try await authorization()
+        guard userID == identity.userID else { throw AccountError.sessionChanged }
+        try requireCurrent(identity, generation: generation)
+        let device = try requestDeviceID()
+        var patch = changes
+        if let jpeg {
+            patch.avatar = try await service.uploadAvatar(jpeg, accessToken: identity.accessToken, deviceID: device)
+            try requireCurrent(identity, generation: generation)
+        }
+        let saved = try await service.saveProfile(patch, accessToken: identity.accessToken, deviceID: device)
+        try requireCurrent(identity, generation: generation)
+        var proposed = try load()
+        guard let index = proposed.accounts.firstIndex(where: { $0.user.id == userID }) else {
+            throw AccountError.sessionChanged
+        }
+        proposed.accounts[index].user = try saved.applying(to: proposed.accounts[index].user)
+        try commit(proposed)
+        profileRevision += 1
+    }
+
     func refreshProfile() async throws {
+        let revision = profileRevision
         let generation = selectionGeneration
         var identity = try await authorization()
         let deviceID = try requestDeviceID()
@@ -176,10 +217,13 @@ actor AccountSession {
             try invalidate(identity.userID)
             throw AccountError.blockedAccount
         }
+        let merged = await enriched(user, deviceID: deviceID)
+        try requireCurrent(identity, generation: generation)
+        guard revision == profileRevision else { return }
         var proposed = try load()
         guard proposed.activeID == identity.userID,
               let index = proposed.accounts.firstIndex(where: { $0.user.id == identity.userID }) else { throw AccountError.sessionChanged }
-        proposed.accounts[index].user = user
+        proposed.accounts[index].user = merged
         try commit(proposed)
     }
 
@@ -201,9 +245,12 @@ actor AccountSession {
         guard signInAttempt == attempt else { throw AccountError.sessionChanged }
         guard user.id == response.subject else { throw AccountError.invalidResponse }
         guard user.isUsable else { throw AccountError.blockedAccount }
+        let merged = await enriched(user, deviceID: deviceID)
+        try Task.checkCancellation()
+        guard signInAttempt == attempt else { throw AccountError.sessionChanged }
         var proposed = try load()
         proposed.accounts.removeAll { $0.user.id == user.id }
-        proposed.accounts.insert(SavedAccount(user: user, credential: credential), at: 0)
+        proposed.accounts.insert(SavedAccount(user: merged, credential: credential), at: 0)
         proposed.activeID = user.id
         try commit(proposed)
         signInAttempt = nil

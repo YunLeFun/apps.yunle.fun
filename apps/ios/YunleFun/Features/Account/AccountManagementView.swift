@@ -69,13 +69,17 @@ struct AccountManagementView: View {
 
 struct AccountIdentityLabel: View {
     let user: AccountUser
+    var avatarSize: CGFloat = 56
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "person.crop.circle.fill")
-                .font(.largeTitle).foregroundStyle(.secondary).accessibilityHidden(true)
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            ProfileAvatar(user: user, size: avatarSize)
             VStack(alignment: .leading, spacing: 4) {
-                Text(user.displayName).font(.headline).foregroundStyle(.primary)
+                Text(user.displayName).font(.title3.weight(.semibold)).foregroundStyle(.primary)
                 Text(user.detail).font(.subheadline).foregroundStyle(.secondary)
             }
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
@@ -95,7 +99,7 @@ struct AccountProfileView: View {
                 Section("个人资料") {
                     LabeledContent("昵称", value: user.displayName)
                     if let description = user.description, !description.isEmpty { Text(description) }
-                    NavigationLink("编辑资料") { ProfileEditView(user: user) }
+                    NavigationLink { ProfileEditView(user: user).id(user.id) } label: { Label("编辑资料", systemImage: "pencil") }
                 }
                 Section("账号") {
                     if let username = user.username, !username.isEmpty { LabeledContent("用户名", value: username) }
@@ -115,7 +119,11 @@ private struct ProfileEditView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @State private var description: String
+    @State private var login = ""
+    @State private var jpeg: Data?
+    @State private var loading = false
     @State private var busy = false
+    @State private var confirm = false
     @State private var error: String?
 
     init(user: AccountUser) {
@@ -124,38 +132,87 @@ private struct ProfileEditView: View {
         _description = State(initialValue: user.description ?? "")
     }
 
+    private var canSetLogin: Bool {
+        guard let current = user.username?.nilIfEmpty else { return true }
+        return ProfileChanges.temporary(current)
+    }
+
+    private var changes: ProfileChanges {
+        ProfileChanges(nickname: name.trimmed == (user.name ?? "").trimmed ? nil : name.trimmed,
+                       description: description.trimmed == (user.description ?? "").trimmed ? nil : description.trimmed,
+                       login: canSetLogin ? login.trimmed.lowercased().nilIfEmpty : nil)
+    }
+
+    private var canSave: Bool {
+        let patch = changes
+        return !busy && !loading && (jpeg != nil || patch.nickname != nil || patch.description != nil || patch.login != nil)
+            && patch.nickname?.isEmpty != true && name.trimmed.utf16.count <= 40 && description.trimmed.utf16.count <= 200
+            && (patch.login.map(ProfileChanges.validLogin) ?? true)
+    }
+
     var body: some View {
         Form {
-            Section("昵称") {
+            AvatarPicker(user: user, jpeg: $jpeg, loading: $loading)
+            Section {
                 TextField("昵称", text: $name).textContentType(.nickname).accessibilityIdentifier("profile.name")
+            } header: { Text("昵称") } footer: { counter(name, limit: 40) }
+            if canSetLogin {
+                Section {
+                    TextField("设置用户名（可选）", text: $login)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(.asciiCapable).accessibilityIdentifier("profile.login")
+                } header: { Text("用户名") } footer: {
+                    Text("以小写字母开头，可用小写字母、数字、下划线和短横线，共 6–20 位。设置后无法修改。")
+                    if let value = changes.login, !ProfileChanges.validLogin(value) {
+                        Text("请检查用户名格式，不能使用临时用户名。").foregroundStyle(.red)
+                    }
+                }
+            } else if let username = user.username {
+                Section { LabeledContent("用户名", value: "@\(username)") }
             }
-            Section("个人简介") {
+            Section {
                 TextField("介绍一下自己", text: $description, axis: .vertical).lineLimit(3...8)
                     .accessibilityIdentifier("profile.description")
-            }
-            if let error { Section { Text(error).foregroundStyle(.red) } }
-            if busy { ProgressView().accessibilityLabel("正在保存资料") }
+            } header: { Text("个人简介") } footer: { counter(description, limit: 200) }
         }
         .disabled(busy)
         .navigationTitle("编辑资料").navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(busy)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("保存") {
-                    busy = true
-                    error = nil
-                    Task { @MainActor in
-                        defer { busy = false }
-                        do {
-                            guard accounts.user?.id == user.id else { throw AccountError.sessionChanged }
-                            try await accounts.updateProfile(name: name.trimmingCharacters(in: .whitespacesAndNewlines), description: description)
-                            dismiss()
-                        } catch { self.error = AccountError.message(for: error) }
+                if busy { ProgressView().accessibilityLabel("正在保存资料") }
+                else {
+                    Button("保存") {
+                        if changes.login != nil { confirm = true } else { save() }
                     }
+                    .disabled(!canSave)
+                    .accessibilityIdentifier("profile.save")
                 }
-                .disabled(busy || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                          (name == (user.name ?? "") && description == (user.description ?? "")))
-                .accessibilityIdentifier("profile.save")
             }
+        }
+        .alert("确定设置用户名 @\(changes.login ?? "")？", isPresented: $confirm) {
+            Button("取消", role: .cancel) {}
+            Button("确认并保存") { save() }
+        } message: { Text("用户名设置后无法修改。") }
+        .alert("保存失败", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+            Button("知道了", role: .cancel) {}
+        } message: { Text(error ?? "") }
+    }
+
+    private func counter(_ value: String, limit: Int) -> some View {
+        let count = value.trimmed.utf16.count
+        return Text("\(count) / \(limit)").foregroundStyle(count > limit ? Color.red : Color.secondary)
+    }
+
+    private func save() {
+        guard canSave else { return }
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                try await accounts.saveProfile(userID: user.id, changes: changes, jpeg: jpeg)
+                dismiss()
+            } catch { self.error = AccountError.message(for: error) }
         }
     }
 }

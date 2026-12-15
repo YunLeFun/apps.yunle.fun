@@ -162,15 +162,8 @@ struct YunleAuthService: AccountAuthenticating {
     }
 
     func updateProfile(userID: String, name: String, description: String, accessToken: String, deviceID: String) async throws {
-        let body = try JSONEncoder().encode(["nickname": name, "description": description])
-        _ = try await send(
-            url: apiOrigin.appendingPathComponent("v1/account/profiles/me"),
-            method: "PATCH",
-            body: body,
-            contentType: "application/json",
-            accessToken: accessToken,
-            deviceID: deviceID
-        )
+        _ = try await patchProfile(ProfileChanges(nickname: name, description: description),
+                                   accessToken: accessToken, deviceID: deviceID)
     }
 
     private func tokenRequest(
@@ -219,6 +212,7 @@ struct YunleAuthService: AccountAuthenticating {
     ) async throws -> Data {
         var request = URLRequest(url: url)
         request.httpMethod = method
+        if accessToken == nil && method == "GET" { request.timeoutInterval = 6 }
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(deviceID, forHTTPHeaderField: "x-device-id")
@@ -229,6 +223,7 @@ struct YunleAuthService: AccountAuthenticating {
         guard let http = response as? HTTPURLResponse else { throw AccountError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             let body = try? JSONDecoder().decode(ServiceFailure.self, from: data)
+            if let code = body?.code ?? body?.error, let problem = ProfileProblem(rawValue: code) { throw problem }
             throw Self.error(status: http.statusCode, code: body?.error ?? body?.code)
         }
         return data
@@ -290,7 +285,7 @@ struct YunleAuthService: AccountAuthenticating {
     }
 }
 
-private final class AuthRedirectPolicy: NSObject, URLSessionTaskDelegate {
+final class AuthRedirectPolicy: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)
@@ -319,5 +314,45 @@ private extension String {
     var formURLEncoded: String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
         return addingPercentEncoding(withAllowedCharacters: allowed) ?? self
+    }
+}
+
+protocol AccountProfileServing: Sendable {
+    func profile(userID: String, deviceID: String) async throws -> PublicAccountProfile
+    func uploadAvatar(_ jpeg: Data, accessToken: String, deviceID: String) async throws -> String
+    func saveProfile(_ changes: ProfileChanges, accessToken: String, deviceID: String) async throws -> PublicAccountProfile
+}
+
+extension YunleAuthService: AccountProfileServing {
+    func profile(userID: String, deviceID: String) async throws -> PublicAccountProfile {
+        var components = URLComponents(url: apiOrigin.appendingPathComponent("v1/account/profiles"),
+                                       resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "userId", value: userID)]
+        guard let url = components?.url else { throw AccountError.invalidResponse }
+        let data = try await send(url: url, method: "GET", accessToken: nil, deviceID: deviceID)
+        return try JSONDecoder().decode(PublicAccountProfile.self, from: data)
+    }
+
+    func uploadAvatar(_ jpeg: Data, accessToken: String, deviceID: String) async throws -> String {
+        struct Upload: Decodable { let fileID: String }
+        guard !jpeg.isEmpty, jpeg.count <= 2 * 1024 * 1024 else { throw AccountError.invalidResponse }
+        let body = ["contentType": "image/jpeg", "data": "data:image/jpeg;base64," + jpeg.base64EncodedString()]
+        let data = try await send(url: apiOrigin.appendingPathComponent("v1/avatars"), method: "POST",
+                                  body: JSONEncoder().encode(body), contentType: "application/json",
+                                  accessToken: accessToken, deviceID: deviceID)
+        let url = try JSONDecoder().decode(Upload.self, from: data).fileID
+        guard PublicAccountProfile.managed(url) else { throw AccountError.invalidResponse }
+        return url
+    }
+
+    func saveProfile(_ changes: ProfileChanges, accessToken: String, deviceID: String) async throws -> PublicAccountProfile {
+        let data = try await patchProfile(changes, accessToken: accessToken, deviceID: deviceID)
+        return try JSONDecoder().decode(PublicAccountProfile.self, from: data)
+    }
+
+    private func patchProfile(_ changes: ProfileChanges, accessToken: String, deviceID: String) async throws -> Data {
+        try await send(url: apiOrigin.appendingPathComponent("v1/account/profiles/me"), method: "PATCH",
+                                  body: JSONEncoder().encode(changes), contentType: "application/json",
+                                  accessToken: accessToken, deviceID: deviceID)
     }
 }

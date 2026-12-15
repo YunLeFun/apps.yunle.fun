@@ -137,6 +137,7 @@
 		80D906D1F3BBE3D1FD888B8C /* DeveloperProfileBenchmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3B9B558DD7BEDAE75071DE6 /* DeveloperProfileBenchmarks.swift */; };
 		80E46D25ECF334C277AD182F /* RoomInviteService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB1C33495F6909A2690109A /* RoomInviteService.swift */; };
 		8279C42BD9DBBEFAAD0568AE /* DeveloperProfileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0976CA2D31E288FE255100AD /* DeveloperProfileStore.swift */; };
+		82B0F327BA9E03AF6062C5EC /* ProfileAvatar.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF88F14453ABF0F53635E0CF /* ProfileAvatar.swift */; };
 		84857ACE57D89AE79E3CFC69 /* AssistantStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26A33093D728DFEF8FA2A971 /* AssistantStore.swift */; };
 		8498085BB7DB40AADBC35896 /* Publishing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37598FCD479F6A029E5A9E0B /* Publishing.swift */; };
 		8504883E1E57650A19F9B63A /* FeedbackScreenshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26AF9AEB4F290FE4B87735F0 /* FeedbackScreenshot.swift */; };
@@ -592,6 +593,7 @@
 		BC75C21416D5A4D232A8B92D /* KeychainAccountVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainAccountVault.swift; sourceTree = "<group>"; };
 		BE8057569DBD87D8F604E281 /* HomeLayoutVisualTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeLayoutVisualTests.swift; sourceTree = "<group>"; };
 		BEFEABC67151A2623E93A22E /* ScreenshotFeedbackPromptState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotFeedbackPromptState.swift; sourceTree = "<group>"; };
+		BF88F14453ABF0F53635E0CF /* ProfileAvatar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileAvatar.swift; sourceTree = "<group>"; };
 		BFA0E2F6A499C94E8A4E9442 /* CommunityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityTests.swift; sourceTree = "<group>"; };
 		C0D1CF174CA2F91B416E92D7 /* PublicIconLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublicIconLiveTests.swift; sourceTree = "<group>"; };
 		C2F4BE10630069215F3D5809 /* SupportContactSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportContactSection.swift; sourceTree = "<group>"; };
@@ -937,6 +939,7 @@
 			children = (
 				231DFB369624390113AD7651 /* AccountManagementView.swift */,
 				09C1FCD85CC1C05CE2FC1E36 /* LoginView.swift */,
+				BF88F14453ABF0F53635E0CF /* ProfileAvatar.swift */,
 			);
 			path = Account;
 			sourceTree = "<group>";
@@ -1622,6 +1625,7 @@
 				FB149C968E4580240C1B6A67 /* NativeWebRuntime.swift in Sources */,
 				6294CF1E7606FA122AC2DDA8 /* OidcBrowserSession.swift in Sources */,
 				0106D1529AF5EB20F055B049 /* PhotoQRCodeDecoder.swift in Sources */,
+				82B0F327BA9E03AF6062C5EC /* ProfileAvatar.swift in Sources */,
 				991D2D979FAF6B10B405514F /* PublicWorkshopView.swift in Sources */,
 				8498085BB7DB40AADBC35896 /* Publishing.swift in Sources */,
 				C969B26B29160FBE0E0B7C3B /* PublishingService.swift in Sources */,
@@ -1920,7 +1924,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = QT792GAY4C;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -2098,7 +2102,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = QT792GAY4C;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -2247,7 +2251,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 17;
+				CURRENT_PROJECT_VERSION = 18;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = QT792GAY4C;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

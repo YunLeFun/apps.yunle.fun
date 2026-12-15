@@ -44,7 +44,7 @@ overrides:
   form-data@>=3.0.0 <3.0.5: ^3.0.5 # multipart 字段名 CRLF 注入（腾讯云 SDK）
   form-data@>=4.0.0 <4.0.6: ^4.0.6 # multipart 字段名 CRLF 注入
   get-uri@6.0.5>basic-ftp: 6.2.3 # FTP 响应 header 注入；保留 Client API 并限制跨 host 传输
-  glob@>=9.0.0 <14.0.6: ^14.0.6 # AbortSignal 取消后立即结束遍历
+  glob@<14.0.6: ^14.0.7 # 统一文件遍历与绝对路径排除规则
   h3@>=1.0.0 <1.15.11: ^1.15.11 # 仅修复 H3 1；保留 devframe 所需的 H3 2
   immutable: ^5.1.9 # trie 溢出 / 哈希碰撞 DoS（sass）
   ip-address: ^10.7.6 # Address6 XSS
@@ -83,9 +83,10 @@ patchedDependencies:
   '@electron/asar@3.4.1': patches/@electron__asar@3.4.1.patch
   appdmg@0.6.6: patches/appdmg@0.6.6.patch
   deepmerge@4.3.1: patches/deepmerge@4.3.1.patch
-  glob@7.2.3: patches/glob@7.2.3.patch
+  electron-installer-common@0.10.4: patches/electron-installer-common@0.10.4.patch
   picomatch@2.3.2: patches/picomatch@2.3.2.patch
   picomatch@4.0.7: patches/picomatch@4.0.7.patch
+  rimraf@2.6.3: patches/rimraf@2.6.3.patch
 allowBuilds:
   '@parcel/watcher': true
   core-js: true

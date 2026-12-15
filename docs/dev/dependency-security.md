@@ -44,11 +44,7 @@ pnpm audit --json
 - Web 和桌面升级到 [Nuxt 4.6.3](https://github.com/nuxt/nuxt/releases/tag/v4.6.3)，同步修复 Nuxt、Vite builder 和 Nitro server 的新公告。
 - `follow-redirects` 升级到 `1.16.2`；`node-forge` 升级到已发布的 [1.4.1](https://github.com/digitalbazaar/forge/releases/tag/v1.4.1)，
   移除旧 RSA 回移补丁与对应 GHSA 忽略。五项 RSA 恶意结构及合法签名回归继续验证上游版本。
-- `glob >=9 <14.0.2` 限定覆盖到 `14.0.3`，修复中止后继续遍历的问题；保留 Electron 所需的 glob 7 callback API。
-  `minimatch <11.0.1` 升级到 `11.0.3`，阻断 optimizationLevel 2 的 globParts 放大。
-  两个兼容补丁只适配 `glob@7.2.3` 和 `@electron/asar@3.4.1` 对 minimatch 的旧调用：使用命名导出及 Matcher.test，
-  并保留旧正则对象的路径。`glob-security-compatibility.test.ts` 从实际 Electron 和 Nitro 文件追踪依赖解析消费者，
-  验证 callback、同步遍历、隐藏文件、花括号、globstar、ASAR unpack/unpackDir、Nitro 文件追踪的 Promise API 和模式放大上限。
+- 2026-12-15 将 Electron 和 Nitro 统一到 `glob@14.0.7`，修复 [绝对路径排除规则失效](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)。移除 glob 7 补丁，为旧版 ASAR、electron-installer-common 和 rimraf 适配 Promise API。通过文件遍历、ASAR 解包和 Nitro 追踪测试验证。
 - 文档保留稳定版 VitePress `1.6.4`，只对其 Vite 覆盖到 `6.4.5`，满足 `@vitejs/plugin-vue@5` 的 peer 范围。
   原 Vite 5 的三个 GHSA 忽略项与发布信任例外已移除，无需为修复漏洞迁移到 VitePress 预发布版。
 - `get-uri@6.0.5 > basic-ftp` 限定覆盖到 `6.2.3`，保留 `Client` API；已使用本地 FTP fixture 验证连接和完整下载。

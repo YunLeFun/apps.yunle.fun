@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 const require = createRequire(import.meta.url)
 const installerRequire = createRequire(require.resolve('electron-installer-common'))
 const asarRequire = createRequire(installerRequire.resolve('@electron/asar'))
-const legacyGlob = asarRequire('glob') as {
-  (pattern: string, options: object, callback: (error: Error | null, paths: string[]) => void): void
+const archiveGlob = asarRequire('glob') as {
+  glob: (pattern: string, options: object) => Promise<string[]>
   sync: (pattern: string, options: object) => string[]
 }
 const asar = installerRequire('@electron/asar') as {
@@ -35,12 +35,10 @@ afterEach(async () => {
 })
 
 describe('security-updated file matching consumers', () => {
-  it('preserves the legacy Electron ASAR glob callback and synchronous matching', async () => {
+  it('supports Electron archive traversal with both promise and synchronous APIs', async () => {
     const options = { cwd: join(directory, 'input'), nodir: true }
-    expect(legacyGlob.sync('**/*.{js,txt}', options).sort()).toEqual(['index.js', 'nested/note.txt'])
-    const paths = await new Promise<string[]>((resolve, reject) => {
-      legacyGlob('**/*.txt', { ...options, dot: true }, (error, values) => error ? reject(error) : resolve(values))
-    })
+    expect(archiveGlob.sync('**/*.{js,txt}', options).sort()).toEqual(['index.js', 'nested/note.txt'])
+    const paths = await archiveGlob.glob('**/*.txt', { ...options, dot: true })
     expect(paths.sort()).toEqual(['.hidden.txt', 'nested/note.txt'])
   })
 

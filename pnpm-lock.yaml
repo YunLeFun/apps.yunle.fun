@@ -25,7 +25,7 @@ overrides:
   form-data@>=3.0.0 <3.0.5: ^3.0.5
   form-data@>=4.0.0 <4.0.6: ^4.0.6
   get-uri@6.0.5>basic-ftp: 6.2.3
-  glob@>=9.0.0 <14.0.6: ^14.0.6
+  glob@<14.0.6: ^14.0.7
   h3@>=1.0.0 <1.15.11: ^1.15.11
   immutable: ^5.1.9
   ip-address: ^10.7.6
@@ -62,12 +62,13 @@ overrides:
   yaml: ^2.9.1
 
 patchedDependencies:
-  '@electron/asar@3.4.1': 8e02aea111db40c529a971d306c2e6e70e3de2067aa10c12e4ba2e80613d1292
+  '@electron/asar@3.4.1': 948fe1781e075ddc0db641b3f47316cf3377c4be4e06d50957bc3840adbcc498
   appdmg@0.6.6: 01abcba48f4508551b2e327094e308107ee68209a008d7ae7c309c57a2d00c36
   deepmerge@4.3.1: 88b0436747f9b7041c39bdf27baadee2fc9632348fa0615b0f69b78ecc7210a8
-  glob@7.2.3: 5768255f766950f47f2c218255b6bcddce225064704479bca95b7f628bdbf39b
+  electron-installer-common@0.10.4: d4c0e2f9f1ae2c803e03ac469a1c6aa3ca9daf499a67229cad6b8206988fa9d0
   picomatch@2.3.2: 45fdbd1f04c9f426b5a7ee44f6c8414672f6e07f6d7e784dc4a5d54c52427015
   picomatch@4.0.7: 42f9b47309c6e102d9778997e19193bf082c08b904101168446d9dd522843d73
+  rimraf@2.6.3: c49982662a44429e1cb9bd55fccf173bbc9fbca7b09c6b54059608395a694b84
 
 importers:
 
@@ -4432,9 +4433,6 @@ packages:
     engines: {node: '>=8.6.0'}
     os: ['!win32']
 
-  fs.realpath@1.0.0:
-    resolution: {integrity: sha512-OO0pH2lK6a0hZnAdau5ItzHPI6pUlvI7jMVnxUQRtw4owF2wk8lOSabtGDCTP4Ggrg2MbGnWO9X8K1t4+fGMDw==}
-
   fsevents@2.3.3:
     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
@@ -4529,10 +4527,6 @@ packages:
   glob@14.0.7:
     resolution: {integrity: sha512-ob8P0VbyEjcLG2ycNYmzYhZj65kkcN5b7tt5moGhTq3rkXtuU8MB+i0GIzPtLnSHVF2DkK4M+nQRojDvsOGVJw==}
     engines: {node: 18 || 20 || >=22}
-
-  glob@7.2.3:
-    resolution: {integrity: sha512-nFR0zLpU2YCaRxwoCJvL6UvCH2JFyFVIvwTLsIf21AuHlMskA1hhTdk+LlYJtOlYt9v6dvszD2BGRqBL+iQK9Q==}
-    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   global-directory@4.0.1:
     resolution: {integrity: sha512-wHTUcDUoZ1H5/0iVqEudYW4/kAlN5cZ3j/bXn0Dpbizl9iaUVeWSHqiOjsgk6OW2bkLclbBjzewBz6weQ1zA2Q==}
@@ -4699,10 +4693,6 @@ packages:
   indent-string@5.0.0:
     resolution: {integrity: sha512-m6FAo/spmsW2Ab2fU35JTYwtOKa2yAwXSwgjSv1TJzh4Mh7mC3lzAOVLBprb72XsTrgkEIsl7YrFNAiDiRhIGg==}
     engines: {node: '>=12'}
-
-  inflight@1.0.6:
-    resolution: {integrity: sha512-k92I/b08q4wvFscXCLvqfsHCrjrF7yiXsQuIVvVE7N82W3+aqpzuUdBbfhWcy/FZR3/4IgflMgKLOsvPDrGCJA==}
-    deprecated: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
 
   inherits@2.0.4:
     resolution: {integrity: sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==}
@@ -5686,10 +5676,6 @@ packages:
   path-exists@4.0.0:
     resolution: {integrity: sha512-ak9Qy5Q7jYb2Wwcey5Fpvg2KoAc/ZIhLSLOSBmRmygPsGwkVVt0fZa0qrtMz+m6tJTAHfZQ8FnmB4MG4LWy7/w==}
     engines: {node: '>=8'}
-
-  path-is-absolute@1.0.1:
-    resolution: {integrity: sha512-AVbw3UJ2e9bq64vSaS9Am0fje1Pa8pbGqTTsmXfaIiMpnr5DlDhfJOuLj9Sf95ZPVDAUerDfEk88MPmPe7UCQg==}
-    engines: {node: '>=0.10.0'}
 
   path-key@2.0.1:
     resolution: {integrity: sha512-fEHGKCSmUSDPv4uoj8AlD+joPlq3peND+HRYyxFz4KPw4z926S/b8rIuFs2FYJg3BwsxJf6A9/3eIdLaYC+9Dw==}
@@ -8013,10 +7999,10 @@ snapshots:
 
   '@electron-internal/extract-zip@1.0.6': {}
 
-  '@electron/asar@3.4.1(patch_hash=8e02aea111db40c529a971d306c2e6e70e3de2067aa10c12e4ba2e80613d1292)':
+  '@electron/asar@3.4.1(patch_hash=948fe1781e075ddc0db641b3f47316cf3377c4be4e06d50957bc3840adbcc498)':
     dependencies:
       commander: 5.1.0
-      glob: 7.2.3(patch_hash=5768255f766950f47f2c218255b6bcddce225064704479bca95b7f628bdbf39b)
+      glob: 14.0.7
       minimatch: 11.0.10
     optional: true
 
@@ -11096,13 +11082,13 @@ snapshots:
 
   ee-first@1.1.1: {}
 
-  electron-installer-common@0.10.4(supports-color@10.2.2):
+  electron-installer-common@0.10.4(patch_hash=d4c0e2f9f1ae2c803e03ac469a1c6aa3ca9daf499a67229cad6b8206988fa9d0)(supports-color@10.2.2):
     dependencies:
-      '@electron/asar': 3.4.1(patch_hash=8e02aea111db40c529a971d306c2e6e70e3de2067aa10c12e4ba2e80613d1292)
+      '@electron/asar': 3.4.1(patch_hash=948fe1781e075ddc0db641b3f47316cf3377c4be4e06d50957bc3840adbcc498)
       '@malept/cross-spawn-promise': 1.1.1
       debug: 4.4.3(supports-color@10.2.2)
       fs-extra: 9.1.0
-      glob: 7.2.3(patch_hash=5768255f766950f47f2c218255b6bcddce225064704479bca95b7f628bdbf39b)
+      glob: 14.0.7
       lodash: 4.18.1
       parse-author: 2.0.0
       semver: 7.8.5
@@ -11117,7 +11103,7 @@ snapshots:
     dependencies:
       '@malept/cross-spawn-promise': 2.0.0
       debug: 4.4.3(supports-color@10.2.2)
-      electron-installer-common: 0.10.4(supports-color@10.2.2)
+      electron-installer-common: 0.10.4(patch_hash=d4c0e2f9f1ae2c803e03ac469a1c6aa3ca9daf499a67229cad6b8206988fa9d0)(supports-color@10.2.2)
       parse-author: 2.0.0
       word-wrap: 1.2.5
       yargs: 18.2.0
@@ -11146,7 +11132,7 @@ snapshots:
 
   electron-winstaller@5.4.4(supports-color@10.2.2):
     dependencies:
-      '@electron/asar': 3.4.1(patch_hash=8e02aea111db40c529a971d306c2e6e70e3de2067aa10c12e4ba2e80613d1292)
+      '@electron/asar': 3.4.1(patch_hash=948fe1781e075ddc0db641b3f47316cf3377c4be4e06d50957bc3840adbcc498)
       debug: 4.4.3(supports-color@10.2.2)
       fs-extra: 7.0.1
       lodash: 4.18.1
@@ -11907,9 +11893,6 @@ snapshots:
   fs-xattr@0.3.1:
     optional: true
 
-  fs.realpath@1.0.0:
-    optional: true
-
   fsevents@2.3.3:
     optional: true
 
@@ -12006,16 +11989,6 @@ snapshots:
       minimatch: 11.0.10
       minipass: 7.1.3
       path-scurry: 3.0.0
-
-  glob@7.2.3(patch_hash=5768255f766950f47f2c218255b6bcddce225064704479bca95b7f628bdbf39b):
-    dependencies:
-      fs.realpath: 1.0.0
-      inflight: 1.0.6
-      inherits: 2.0.4
-      minimatch: 11.0.10
-      once: 1.4.0
-      path-is-absolute: 1.0.1
-    optional: true
 
   global-directory@4.0.1:
     dependencies:
@@ -12205,12 +12178,6 @@ snapshots:
   imurmurhash@0.1.4: {}
 
   indent-string@5.0.0: {}
-
-  inflight@1.0.6:
-    dependencies:
-      once: 1.4.0
-      wrappy: 1.0.2
-    optional: true
 
   inherits@2.0.4: {}
 
@@ -13675,9 +13642,6 @@ snapshots:
 
   path-exists@4.0.0: {}
 
-  path-is-absolute@1.0.1:
-    optional: true
-
   path-key@2.0.1:
     optional: true
 
@@ -13965,9 +13929,9 @@ snapshots:
 
   rfdc@1.4.1: {}
 
-  rimraf@2.6.3:
+  rimraf@2.6.3(patch_hash=c49982662a44429e1cb9bd55fccf173bbc9fbca7b09c6b54059608395a694b84):
     dependencies:
-      glob: 7.2.3(patch_hash=5768255f766950f47f2c218255b6bcddce225064704479bca95b7f628bdbf39b)
+      glob: 14.0.7
     optional: true
 
   rolldown-string@0.3.1(rolldown@1.2.15):
@@ -14396,7 +14360,7 @@ snapshots:
   temp@0.9.4:
     dependencies:
       mkdirp: 0.5.6
-      rimraf: 2.6.3
+      rimraf: 2.6.3(patch_hash=c49982662a44429e1cb9bd55fccf173bbc9fbca7b09c6b54059608395a694b84)
     optional: true
 
   tencentcloud-sdk-nodejs-common@4.1.220(supports-color@10.2.2):

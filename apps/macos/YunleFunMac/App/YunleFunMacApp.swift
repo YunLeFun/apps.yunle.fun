@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import YunleSupportUI
 
 @main
 struct YunleFunMacApp: App {
@@ -27,9 +28,30 @@ struct YunleFunMacApp: App {
             }
         }
         Settings {
-            MacAccountView(accounts: workspace.accounts)
-                .frame(width: 560, height: 520)
+            TabView {
+                MacAccountView(accounts: workspace.accounts)
+                    .tabItem { Label("账号", systemImage: "person.crop.circle") }
+                MacAboutView()
+                    .tabItem { Label("关于", systemImage: "info.circle") }
+            }
+            .frame(width: 560, height: 520)
         }
+    }
+}
+
+private struct MacAboutView: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Form {
+            Section("云乐坊") {
+                LabeledContent("版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+            }
+            SupportAppsSection(currentProductID: "yunlefun") { url in
+                openURL(url)
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 

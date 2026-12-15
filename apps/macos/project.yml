@@ -16,6 +16,9 @@ settings:
     CURRENT_PROJECT_VERSION: '1'
     CODE_SIGN_STYLE: Automatic
 packages:
+  YunleSupport:
+    url: https://github.com/YunLeFun/ylf.git
+    revision: 23cc7e3f00aac74bf3de1294871272576b1bc86a
   SwiftDraw:
     url: https://github.com/swhitty/SwiftDraw.git
     exactVersion: 0.29.0
@@ -24,6 +27,8 @@ targets:
     type: application
     platform: macOS
     dependencies:
+      - package: YunleSupport
+        product: YunleSupportUI
       - package: SwiftDraw
     sources:
       - path: YunleFunMac

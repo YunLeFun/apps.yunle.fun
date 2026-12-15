@@ -2625,7 +2625,7 @@
 			repositoryURL = "https://github.com/YunLeFun/ylf.git";
 			requirement = {
 				kind = revision;
-				revision = 5ce0ad76461256f055669aceb2c3b093724459ac;
+				revision = 23cc7e3f00aac74bf3de1294871272576b1bc86a;
 			};
 		};
 		B3AE4B42E91B9B660AACF645 /* XCRemoteSwiftPackageReference "SwiftDraw" */ = {

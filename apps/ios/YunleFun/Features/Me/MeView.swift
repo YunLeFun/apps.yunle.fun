@@ -1,4 +1,5 @@
 import SwiftUI
+import YunleSupportUI
 
 struct MeView: View {
     @EnvironmentObject private var library: HomeLibrary
@@ -190,6 +191,8 @@ struct SettingsView: View {
 }
 
 struct AboutView: View {
+    @Environment(\.openURL) private var openURL
+
     var body: some View {
         Form {
             Section {
@@ -200,6 +203,9 @@ struct AboutView: View {
             Section {
                 Link("隐私政策", destination: URL(string: "https://www.yunle.fun/docs/privacy-policy")!)
                 Link("服务条款", destination: URL(string: "https://www.yunle.fun/docs/terms-of-service")!)
+            }
+            SupportAppsSection(currentProductID: "yunlefun") { url in
+                openURL(url)
             }
         }
         .navigationTitle("关于")

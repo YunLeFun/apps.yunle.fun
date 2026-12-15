@@ -12,7 +12,7 @@
 		1ECF7ACD16C09ABC15C078B6 /* AccountRestoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B93C28994A5F80C37DAAD0 /* AccountRestoreTests.swift */; };
 		1F7B0F8EB3701B4E69CDF2D9 /* MacStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 700724923518F43DC64DB79C /* MacStorage.swift */; };
 		25C62C7B1FB9B8FDCB5A8EC7 /* HostAuthorizationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FE80C1659390F7A51A8850E /* HostAuthorizationService.swift */; };
-		27122EBC98B99F08CE565201 /* SwiftDraw in Frameworks */ = {isa = PBXBuildFile; productRef = C9FDC3307E8CC41E9ADE1DCD /* SwiftDraw */; };
+		27122EBC98B99F08CE565201 /* YunleSupportUI in Frameworks */ = {isa = PBXBuildFile; productRef = 6B88C274D40852A03BAE80A7 /* YunleSupportUI */; };
 		272DF4A57C83F9C46FA851A8 /* MacCookHostLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3D1363844417E5803D63375 /* MacCookHostLiveTests.swift */; };
 		2BD0B08AFDB9618543E94162 /* MacAuthorizationPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74F36B0B308D1EADB2603105 /* MacAuthorizationPageTests.swift */; };
 		3381D2165D470304FBCB3970 /* PublicIconLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8D90A8DAF3DA8C1991365F0 /* PublicIconLiveTests.swift */; };
@@ -28,6 +28,7 @@
 		5F160547F208F4DDEDFE38AA /* MacCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 821D6F0397507F4F5CA8757D /* MacCatalogView.swift */; };
 		6125AFF64D8EAF4523CD6B8C /* MacWebNavigationPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A6A79E3EF5E7A2A88EF3FA7 /* MacWebNavigationPolicyTests.swift */; };
 		642D1B5551A9F2872100815C /* MacRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6142BE1EB3D4C1950ED37352 /* MacRootView.swift */; };
+		6BAAE93C0FEDE7137854EE41 /* SwiftDraw in Frameworks */ = {isa = PBXBuildFile; productRef = C9FDC3307E8CC41E9ADE1DCD /* SwiftDraw */; };
 		6CDACF4D9E2BAA1C0DA60F58 /* AccountSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2CBFDC5FF77E55FC1B2E14D /* AccountSession.swift */; };
 		714BD9228D0FEC5608289C8B /* AccountSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 537119F565988AF433212F69 /* AccountSignIn.swift */; };
 		71817551CCAA32C8B1C47CCE /* CatalogIconStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A95AE07DCCE5C65EEBA68D68 /* CatalogIconStore.swift */; };
@@ -159,7 +160,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				27122EBC98B99F08CE565201 /* SwiftDraw in Frameworks */,
+				27122EBC98B99F08CE565201 /* YunleSupportUI in Frameworks */,
+				6BAAE93C0FEDE7137854EE41 /* SwiftDraw in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -465,6 +467,7 @@
 			);
 			name = YunleFunMac;
 			packageProductDependencies = (
+				6B88C274D40852A03BAE80A7 /* YunleSupportUI */,
 				C9FDC3307E8CC41E9ADE1DCD /* SwiftDraw */,
 			);
 			productName = YunleFunMac;
@@ -521,6 +524,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				1D76F9094B851D52C38B094C /* XCRemoteSwiftPackageReference "SwiftDraw" */,
+				B96ADEC143DB6D547630E4EB /* XCRemoteSwiftPackageReference "ylf" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = E390EB676B71D08FC7788D1E /* Products */;
@@ -1049,9 +1053,22 @@
 				version = 0.29.0;
 			};
 		};
+		B96ADEC143DB6D547630E4EB /* XCRemoteSwiftPackageReference "ylf" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/YunLeFun/ylf.git";
+			requirement = {
+				kind = revision;
+				revision = 23cc7e3f00aac74bf3de1294871272576b1bc86a;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		6B88C274D40852A03BAE80A7 /* YunleSupportUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = B96ADEC143DB6D547630E4EB /* XCRemoteSwiftPackageReference "ylf" */;
+			productName = YunleSupportUI;
+		};
 		C9FDC3307E8CC41E9ADE1DCD /* SwiftDraw */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 1D76F9094B851D52C38B094C /* XCRemoteSwiftPackageReference "SwiftDraw" */;

@@ -59,12 +59,16 @@ struct WorkshopDiscoveryPayload: Decodable {
         }
     }
 
-    static func weekStart(at date: Date) -> Double {
+    private static let shanghaiCalendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 8 * 3_600)!
-        let start = calendar.startOfDay(for: date)
-        let days = (calendar.component(.weekday, from: start) + 5) % 7
-        return calendar.date(byAdding: .day, value: -days, to: start)!.timeIntervalSince1970 * 1_000
+        return calendar
+    }()
+
+    static func weekStart(at date: Date) -> Double {
+        let start = shanghaiCalendar.startOfDay(for: date)
+        let days = (shanghaiCalendar.component(.weekday, from: start) + 5) % 7
+        return shanghaiCalendar.date(byAdding: .day, value: -days, to: start)!.timeIntervalSince1970 * 1_000
     }
 }
 

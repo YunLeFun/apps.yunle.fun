@@ -40,12 +40,11 @@ const result = await window.ylf?.authorizeWebsite?.() ?? 'unsupported'
 
 ### 站点 SDK 与会话边界
 
-Admin 和 Support 共用 `@yunlefun/auth/host` 的 `createHostLogin`。在包含该入口的 SDK 首次发布前，
-两站使用从同一源码生成的快照。每个登录界面持有一个实例，通过 `verifySession` 获取最新站点会话，
+Admin 和 Support 共用 `@yunlefun/auth/host` 的 `createHostLogin`。每个登录界面持有一个实例，通过 `verifySession` 获取最新站点会话，
 通过 `isCurrent` 标记页面离开。并发点击共享一个请求。与底层 JSAPI 相比，SDK 的 `ok` 还要求站点会话复核成功。
 
-Drive、CMS 和 Home 使用 `@yunlefun/auth` 的 `startWebsiteLogin` 和 `receiveWebsiteLogin`。
-未发布的宿主适配器由 `packages/auth/scripts/sync-host.mjs` 生成。网站持有 verifier，只将 state 和 S256
+Drive、CMS 和 Home 使用 `@yunlefun/auth/host` 的 `startWebsiteLogin` 和 `receiveWebsiteLogin`。
+网站持有 verifier，只将 state 和 S256
 挑战交给 `authorizeWebsitePKCE`。宿主按当前顶层文档和独立数据仓确定站点，打开公共面板和系统浏览器。
 网站回调页只把带有专属 state 前缀、签发方匹配的结果交给对应的系统会话。原生再次校验回调来源、
 state 与当前身份，向原文档返回一次性授权码、原 state 和账号绑定摘要。网页使用站点自己的 verifier 换码，

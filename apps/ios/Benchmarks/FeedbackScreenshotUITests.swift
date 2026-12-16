@@ -29,13 +29,9 @@ final class FeedbackScreenshotUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["截图预览"].waitForExistence(timeout: 5))
         capture(app, "native-feedback-screenshot-preview")
         app.navigationBars["截图预览"].buttons["完成"].tap()
-        let online = app.buttons["feedback.support-center"]
-        reveal(online, in: app); online.tap()
-        XCTAssertTrue(app.navigationBars["在线反馈"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["support.center.submit"].exists)
         XCTAssertTrue(app.buttons["feedback.screenshot.preview.0"].exists)
-        XCTAssertEqual(app.textViews["support.center.description"].value as? String, "Synthetic screenshot feedback")
-        app.navigationBars["在线反馈"].buttons["完成"].tap()
-        XCTAssertTrue(app.navigationBars["反馈与建议"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textViews["feedback.description"].value as? String, "Synthetic screenshot feedback")
         let remove = app.buttons["feedback.screenshot.remove.0"]
         reveal(remove, in: app, upward: false); remove.tap()
         XCTAssertFalse(app.buttons["feedback.screenshot.preview.0"].exists)

@@ -155,6 +155,18 @@ struct YunleFunApp: App {
                 }
                 .onChange(of: catalog.error) { if $0 != nil { diagnostics.record(.error, message: "catalog.load.failed") } }
                 .onChange(of: runtime.issue?.id) { if $0 != nil { diagnostics.record(.error, message: "runtime.operation.failed") } }
+                .onChange(of: runtime.unavailableApplication?.id) { id in
+                    if id != nil { diagnostics.record(.warn, message: "runtime.app.unavailable") }
+                }
+                .onChange(of: runtime.applications.isEmpty) { empty in
+                    if !empty { diagnostics.record(.info, message: "runtime.session.opened") }
+                }
+                .onChange(of: runtime.gameSessionStatuses.values.contains { $0.phase == .failed }) { failed in
+                    if failed { diagnostics.record(.error, message: "game.launch.failed") }
+                }
+                .onChange(of: runtime.gameSessionStatuses.values.contains { $0.phase == .ready }) { ready in
+                    if ready { diagnostics.record(.info, message: "game.ready") }
+                }
                 .onChange(of: homeSync.phase) { phase in
                     // Only fixed host event names enter diagnostics. Never log the
                     // associated error, cloud data, URLs, or authentication state.

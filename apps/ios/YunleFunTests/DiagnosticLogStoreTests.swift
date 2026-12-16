@@ -148,6 +148,24 @@ final class DiagnosticLogStoreTests: XCTestCase {
         observation.cancel()
     }
 
+    func testOversizeHistoryKeepsNewestEntriesWithinPartitionBudgetAndSuppressesBursts() throws {
+        let values = (0..<100).map { index in
+            DiagnosticLogEntry(level: .info, message: String(repeating: "中", count: 1400) + String(index),
+                               timestamp: clock.milliseconds - Double(101 - index) * 1000)
+        }
+        try writeEnvelope(values)
+        let store = makeStore()
+        XCTAssertLessThan(store.entries.count, 100)
+        XCTAssertEqual(store.entries.last, values.last)
+        store.record(.info, message: "app.launched")
+        let data = try Data(contentsOf: file())
+        XCTAssertLessThanOrEqual(data.count, 128 * 1024)
+        clock.milliseconds += 500
+        store.record(.info, message: "app.launched")
+        XCTAssertEqual(try Data(contentsOf: file()), data)
+        XCTAssertEqual(store.feedbackSnapshot()?.events.map(\.code), ["app.launched"])
+    }
+
     func testReadAndAppendKeepOnlyNewest500ChronologicalEntries() throws {
         let values = (0..<510).map { index in
             DiagnosticLogEntry(level: .info, message: "entry-\(index)", timestamp: clock.milliseconds - Double(510 - index) * 1000)
@@ -301,6 +319,23 @@ final class DiagnosticLogStoreTests: XCTestCase {
         for level in DiagnosticLogLevel.allCases {
             XCTAssertEqual(try JSONDecoder().decode(DiagnosticLogLevel.self, from: JSONEncoder().encode(level)), level)
         }
+    }
+
+    func testRequestReferencesAreProductAndSessionScoped() throws {
+        let store = makeStore()
+        let previous = DiagnosticLogStore.failures
+        let id = UUID().uuidString
+        let response = try XCTUnwrap(HTTPURLResponse(url: URL(string: "https://api.yunle.fun/v1/apps")!,
+            statusCode: 503, httpVersion: nil, headerFields: ["X-Request-Id": id]))
+        previous.record(response, scope: "www", now: clock.date)
+        XCTAssertEqual(store.feedbackSnapshot(includeRequests: true)?.events.first?.requestId, id)
+        XCTAssertNil(store.feedbackSnapshot()?.events.first?.requestId)
+        store.activateAccount("next")
+        previous.record(response, scope: "www", now: clock.date)
+        XCTAssertNil(store.feedbackSnapshot(includeRequests: true)?.events.first?.requestId)
+        DiagnosticLogStore.failures.record(response, scope: "www", now: clock.date)
+        store.clear()
+        XCTAssertNil(store.feedbackSnapshot(includeRequests: true)?.events.first?.requestId)
     }
 
     private func makeStore() -> DiagnosticLogStore { DiagnosticLogStore(directory: directory, now: { self.clock.date }) }

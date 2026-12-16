@@ -52,7 +52,9 @@ struct HomeSyncService: HomeSyncServing {
             request.httpBody = try JSONEncoder().encode(write)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
+        let failures = await DiagnosticLogStore.failures
         let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse { failures.record(http, scope: "www") }
         guard let http = response as? HTTPURLResponse,
               http.mimeType?.lowercased() == "application/json",
               data.count <= 2 * 1024 * 1024 else { throw HomeSyncError.invalidResponse }

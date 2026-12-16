@@ -18,6 +18,9 @@ final class SupportCenterStore: ObservableObject {
     private let service: SupportCenterServing
     private var scope: AccountRequestBoundary
     private var operationID = UUID()
+    enum AttachmentState { case none, uploading, sent, failed }
+    @Published private(set) var attachment: AttachmentState = .none
+    private var retrySnapshot: FeedbackDiagnostics?
     private var lastSubmission: [String] = []
     private var submissionKey = UUID().uuidString
 
@@ -41,6 +44,7 @@ final class SupportCenterStore: ObservableObject {
     }
 
     func close() {
+        attachment = .none; retrySnapshot = nil
         operationID = UUID()
         if let connected { revoke(connected) }
         connected = nil; savedDashboard = nil; savedReceipt = nil
@@ -91,7 +95,7 @@ final class SupportCenterStore: ObservableObject {
         }
     }
 
-    func submit(product: String, category: String, description: String, screenshots: [FeedbackScreenshot] = []) async {
+    func submit(product: String, category: String, description: String, screenshots: [FeedbackScreenshot] = [], diagnostics: FeedbackDiagnostics? = nil) async {
         guard isCurrent, let connected, !isLoading, !isSubmitting, savedReceipt == nil else { return }
         let boundary = scope, operation = UUID()
         operationID = operation; isSubmitting = true; error = nil
@@ -104,11 +108,45 @@ final class SupportCenterStore: ObservableObject {
                                                    screenshots: screenshots, key: submissionKey, access: connected)
             try check(boundary, operation)
             savedReceipt = receipt
+            if category == "problem", let diagnostics {
+                retrySnapshot = diagnostics
+                await sendSnapshot(boundary: boundary, operation: operation)
+            }
         } catch {
             guard operationID == operation, accountAccess.isCurrent(boundary), !Task.isCancelled else { return }
             if error as? SupportCenterError == .unauthorized { self.connected = nil }
             self.error = (error as? SupportCenterError)?.message
                 ?? "提交结果尚未确认。请重试，未修改的内容会使用同一提交编号，避免重复反馈。"
+        }
+    }
+
+    func discardPendingDiagnostics() {
+        retrySnapshot = nil
+        if attachment == .failed { attachment = .none }
+    }
+
+    func retryDiagnostics() async {
+        guard isCurrent, !isSubmitting, attachment == .failed, retrySnapshot != nil else { return }
+        let operation = UUID()
+        operationID = operation; isSubmitting = true
+        defer { if operationID == operation { isSubmitting = false } }
+        await sendSnapshot(boundary: scope, operation: operation)
+    }
+
+    private func sendSnapshot(boundary: AccountRequestBoundary, operation: UUID) async {
+        guard let snapshot = retrySnapshot, let access, let ticketID = receipt?.ticketId else {
+            attachment = .failed
+            return
+        }
+        attachment = .uploading
+        do {
+            try await service.attach(snapshot, ticketID: ticketID, access: access)
+            try check(boundary, operation)
+            retrySnapshot = nil
+            attachment = .sent
+        } catch {
+            guard operationID == operation, accountAccess.isCurrent(boundary) else { return }
+            attachment = .failed
         }
     }
 

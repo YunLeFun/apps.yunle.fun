@@ -54,6 +54,23 @@ final class SupportCenterServiceTests: XCTestCase {
         XCTAssertEqual(try body(request) as? [String: String], ["productId": "www", "category": "problem", "description": "A real problem"])
     }
 
+    func testGuestSnapshotUsesOriginalCookieAndCSRFWithNoDescription() async throws {
+        let fixture = SupportHTTPFixture(replies: [
+            .json(["kind": "guest", "csrfToken": "guest-csrf"], cookie: "__Host-ylf-support-guest=fixture-guest; Path=/; Secure; HttpOnly"),
+            .json(["ok": true]),
+        ])
+        let service = service(fixture)
+        let access = try await service.connect(identity: nil)
+        let snapshot = try XCTUnwrap(FeedbackDiagnostics(version: "1.0", build: "2",
+            events: [.init(code: "app.launched", time: 1234)], allowed: ["app.launched"], now: Date(timeIntervalSince1970: 2)))
+        try await service.attach(snapshot, ticketID: "fb_test", access: access)
+        let request = fixture.requests[1]
+        XCTAssertEqual(request.url?.path, "/api/v1/tickets/fb_test/diagnostics")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-csrf-token"), "guest-csrf")
+        XCTAssertTrue(request.value(forHTTPHeaderField: "Cookie")?.contains("fixture-guest") == true)
+        XCTAssertEqual(Set(try body(request).keys), ["schema", "version", "build", "events"])
+    }
+
     func testClosingSupportRevokesOnlyItsOwnSession() async throws {
         let fixture = SupportHTTPFixture(replies: [.json(["ok": true])])
         let cookie = try XCTUnwrap(HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": supportCookie],
@@ -196,6 +213,22 @@ final class SupportCenterStoreTests: XCTestCase {
         XCTAssertEqual(model.access?.userID, "a")
     }
 
+    func testGuestAttachmentFailureRetriesOnlyTheFrozenSnapshot() async throws {
+        let accounts = SupportAccounts(nil), service = SupportStoreFixture()
+        let store = SupportCenterStore(accounts: accounts, service: service)
+        let snapshot = try XCTUnwrap(FeedbackDiagnostics(version: "1", build: "2",
+            events: [.init(code: "app.launched", time: 1234)], allowed: ["app.launched"], now: Date(timeIntervalSince1970: 2)))
+        await store.load(.compose)
+        await store.submit(product: "www", category: "problem", description: "attach fixture", diagnostics: snapshot)
+        XCTAssertEqual(store.receipt?.ticketId, "fb_1")
+        XCTAssertEqual(store.attachment, .failed)
+        await store.retryDiagnostics()
+        XCTAssertEqual(store.attachment, .sent)
+        let attempts = await service.attempts, keys = await service.keys
+        XCTAssertEqual(attempts, [snapshot, snapshot])
+        XCTAssertEqual(keys.count, 1)
+    }
+
     func testFailedSubmissionReusesItsKeyAndDoesNotRetryAutomatically() async {
         let accounts = SupportAccounts(nil), service = SupportStoreFixture()
         let model = SupportCenterStore(accounts: accounts, service: service)
@@ -311,6 +344,11 @@ private actor SupportStoreFixture: SupportCenterServing {
     func waitForConnection() async { if !entered { await withCheckedContinuation { entryWaiter = $0 } } }
     func releaseConnection() { gate?.resume(); gate = nil }
     func disconnect(_ access: SupportAccess) async throws {}
+    var attempts: [FeedbackDiagnostics] = []
+    func attach(_ snapshot: FeedbackDiagnostics, ticketID: String, access: SupportAccess) async throws {
+        attempts.append(snapshot)
+        if attempts.count == 1 { throw URLError(.timedOut) }
+    }
     func board(cursor: String?) async throws -> SupportPage<SupportBoardItem> { .init(items: [], nextCursor: nil) }
     func dashboard(product: String?, cursor: String?, access: SupportAccess) async throws -> SupportDashboard {
         .init(productId: "www", productIds: ["www"], feedback: .init(items: [], nextCursor: nil),
@@ -319,6 +357,9 @@ private actor SupportStoreFixture: SupportCenterServing {
     }
     func submit(product: String, category: String, description: String, screenshots: [FeedbackScreenshot], key: String, access: SupportAccess) async throws -> SupportFeedbackReceipt {
         keys.append(key)
+        if description == "attach fixture" {
+            return .init(id: "fb_1", productId: product, ticketId: "fb_1", ticketUrl: nil)
+        }
         throw URLError(.timedOut)
     }
 }

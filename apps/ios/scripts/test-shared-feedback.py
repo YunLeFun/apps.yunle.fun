@@ -18,8 +18,7 @@ def main():
         tests = root / "Tests" / "ShareFeedbackCoreTests"
         source.mkdir(parents=True)
         tests.mkdir(parents=True)
-        files = list((ios / "SharedFeedback").glob("*.swift")) + [
-            ios / "YunleFun/Models/FeedbackScreenshot.swift",
+        files = list((ios / "SharedFeedback").glob("*.swift")) + list((ios / "SupportKit/Sources/YunleFeedback").glob("*.swift")) + [
             ios / "YunleFun/Models/FeedbackChannel.swift",
             ios / "YunleFun/Models/SupportTicket.swift",
             ios / "YunleFun/Services/SupportTicketClient.swift",

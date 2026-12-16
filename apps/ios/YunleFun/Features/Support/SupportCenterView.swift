@@ -1,4 +1,5 @@
 import SwiftUI
+import YunleSupportUI
 
 struct SupportCenterView: View {
     @ObservedObject private var accounts: AccountStore
@@ -16,9 +17,17 @@ struct SupportCenterView: View {
     @State private var screenshotPreview: FeedbackScreenshot?
     @State private var showLogin = false
     @State private var confirmSubmit = false
-    private let onDescriptionChanged: (String) -> Void
-    private let onScreenshotsChanged: ([FeedbackScreenshot]) -> Void
-    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var logs: DiagnosticLogStore
+    @State private var snapshot: FeedbackDiagnostics?
+    @Environment(\.requestFeedbackLogin) private var requestLogin
+    @State private var deferredLogin: String?
+    @State private var showTools = false
+    @State private var showWebsite = false
+    @State private var isTestFlight = false
+    @State private var visibilityID = UUID()
+    @State private var pendingShareClear: SharedFeedbackClearRequest?
+    @Environment(\.screenshotFeedbackCoordinator) private var screenshotFeedback
+    private let sharedHistory = SharedFeedbackHistory()
     @FocusState private var descriptionFocused: Bool
 
     private struct SubmissionDraft {
@@ -26,102 +35,173 @@ struct SupportCenterView: View {
         let category: String
         let description: String
         let screenshots: [FeedbackScreenshot]
+        let diagnostics: FeedbackDiagnostics?
+        let scope: UUID
+        let identity: UUID
     }
 
-    init(accounts: AccountStore, destination: SupportDestination = .compose, initialDescription: String = "",
-         initialScreenshots: [FeedbackScreenshot] = [], service: SupportCenterServing = SupportCenterService(),
-         onDescriptionChanged: @escaping (String) -> Void = { _ in },
-         onScreenshotsChanged: @escaping ([FeedbackScreenshot]) -> Void = { _ in }) {
+    init(logs: DiagnosticLogStore, accounts: AccountStore, initialIssueDescription: String = "",
+         service: SupportCenterServing = SupportCenterService()) {
+        self.logs = logs
         self.accounts = accounts
-        self.onDescriptionChanged = onDescriptionChanged
-        self.onScreenshotsChanged = onScreenshotsChanged
-        _destination = State(initialValue: destination)
-        _description = State(initialValue: initialDescription)
-        _screenshots = State(initialValue: initialScreenshots)
+        _destination = State(initialValue: .compose)
+        _description = State(initialValue: initialIssueDescription)
+        _screenshots = State(initialValue: [])
         _model = StateObject(wrappedValue: SupportCenterStore(accounts: accounts, service: service))
     }
 
     var body: some View {
-        NavigationStack {
-            List {
+        Form {
+            if destination == .compose {
+                TestFlightFeedbackSection(appName: "云乐坊", isTestFlight: isTestFlight)
+                    .accessibilityIdentifier("feedback.testflight")
+            } else {
+                Button("返回反馈表单") { destination = .compose }
+            }
+            if let error = model.error {
                 Section {
-                    Picker("支持中心", selection: $destination) {
-                        ForEach(SupportDestination.allCases) { Text($0.title).tag($0) }
-                    }
-                    .disabled(model.isSubmitting)
-                    .accessibilityIdentifier("support.center.destination")
-                }
-                if let error = model.error {
-                    Section {
-                        Text(error).accessibilityIdentifier("support.center.error")
-                        if model.needsConsent {
-                            Button("允许使用当前账号") { Task { await model.load(destination, product: managedProduct, consent: true) } }
-                        } else {
-                            Button("重试连接") { Task { await model.load(destination, product: managedProduct) } }
-                        }
+                    Text(error).accessibilityIdentifier("support.center.error")
+                    if model.needsConsent {
+                        Button("允许使用当前账号") { Task { await model.load(destination, product: managedProduct, consent: true) } }
+                    } else {
+                        Button("重试连接") { Task { await model.load(destination, product: managedProduct) } }
                     }
                 }
-                switch destination {
-                case .compose: compose
-                case .board: board
-                case .manage: management
-                }
-                Section {
-                    Button { open(path: "") } label: { Label("打开完整支持中心", systemImage: "globe") }
-                        .disabled(model.isSubmitting)
-                        .accessibilityIdentifier("support.center.website")
-                }
             }
-            .navigationTitle(destination.title)
-            .scrollDismissesKeyboard(.interactively)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() }.disabled(model.isSubmitting) }
-                if descriptionFocused {
-                    ToolbarItem(placement: .keyboard) { Button("完成输入") { descriptionFocused = false } }
-                }
+            switch destination {
+            case .compose: compose
+            case .board: board
+            case .manage: management
             }
-            .task(id: loadID) { await model.load(destination, product: managedProduct) }
-            .loadingOverlay(model.isLoading, hasContent: model.hasLoaded || destination == .compose, label: "正在连接支持中心") {
-                await model.load(destination, product: managedProduct)
-            }
-            .onChange(of: accounts.identityGeneration) { _ in
-                browser = nil; nativeTicket = nil; confirmSubmit = false; description = ""; managedProduct = nil
-                screenshotPreview = nil
-                screenshots = []
-                model.identityChanged()
-            }
-            .onChange(of: destination) { _ in browser = nil; confirmSubmit = false; descriptionFocused = false }
-            .onChange(of: description) { onDescriptionChanged($0) }
-            .onChange(of: screenshots) { onScreenshotsChanged($0) }
-            .sheet(item: $browser) { page in
-                SupportBrowserView(page: page).id(accounts.identityGeneration)
-            }
-            .sheet(item: $nativeTicket) { page in
-                SupportTicketView(page: page).id(accounts.identityGeneration)
-            }
-            .sheet(item: $screenshotPreview) { screenshot in
-                NavigationStack { ScreenshotPreview(data: screenshot.data, imageLabel: "待提交的截图预览") }
-            }
-            .sheet(isPresented: $showLogin) {
-                LoginView(continuationMessage: "登录后，支持中心会使用当前账号查看你的工单和管理权限。")
-                    .environmentObject(accounts)
-            }
-            .confirmationDialog("提交这条私密反馈？", isPresented: $confirmSubmit, titleVisibility: .visible,
-                                presenting: pendingSubmission) { draft in
-                Button("提交反馈") {
-                    Task { await model.submit(product: draft.product, category: draft.category,
-                                              description: draft.description, screenshots: draft.screenshots) }
-                }
-                Button("取消", role: .cancel) { }
-            } message: { draft in
-                Text("问题描述\(draft.screenshots.isEmpty ? "" : "和 \(draft.screenshots.count) 张截图")将发送给\(SupportProduct.title(draft.product))的支持人员。不会自动附带诊断日志。")
-            }
-            .onChange(of: model.receipt?.id) { if $0 != nil { screenshots = [] } }
-            .onChange(of: confirmSubmit) { if !$0 { pendingSubmission = nil } }
+            if destination == .compose { supportLinks }
         }
+        .navigationTitle(destination == .compose ? "反馈与建议" : destination.title)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                if descriptionFocused {
+                    Button { descriptionFocused = false } label: { Label("收起键盘", systemImage: "keyboard.chevron.compact.down") }
+                        .accessibilityIdentifier("feedback.dismiss-keyboard")
+                }
+                if destination == .compose && model.receipt == nil {
+                    Button("提交") { prepare() }
+                        .disabled(!canSubmit)
+                        .accessibilityIdentifier("support.center.submit")
+                }
+            }
+        }
+        .task { isTestFlight = await TestFlightDistribution.current() }
+        .onAppear { screenshotFeedback?.feedbackVisibilityChanged(visibilityID, visible: true) }
+        .onDisappear { screenshotFeedback?.feedbackVisibilityChanged(visibilityID, visible: false) }
+        .sheet(isPresented: $showWebsite) { SupportWebsiteView(accounts: accounts) }
+        .sheet(isPresented: $showTools, onDismiss: {
+            if let text = deferredLogin { deferredLogin = nil; requestLogin?(text) }
+        }) {
+            NavigationStack {
+                DiagnosticToolsView(logs: logs, accounts: accounts, initialIssueDescription: description)
+                    .environment(\.requestFeedbackLogin, requestLogin.map { _ in
+                        { text in deferredLogin = text; showTools = false }
+                    })
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { showTools = false } } }
+            }
+        }
+        .confirmationDialog("清除本机分享反馈记录？", isPresented: Binding(
+            get: { pendingShareClear != nil }, set: { if !$0 { pendingShareClear = nil } }),
+            titleVisibility: .visible, presenting: pendingShareClear) { request in
+            Button("清除本机记录", role: .destructive) {
+                do { try sharedHistory.clear(expected: request.context); request.completed(nil) }
+                catch { request.completed(error) }
+                pendingShareClear = nil
+            }
+            Button("取消", role: .cancel) { pendingShareClear = nil }
+        } message: { _ in Text("只清除本机保存的访问链接，不会删除支持中心的工单。") }
+        .task(id: loadID) { await model.load(destination, product: managedProduct) }
+        .loadingOverlay(model.isLoading, hasContent: model.hasLoaded || destination == .compose, label: "正在连接支持中心") {
+            await model.load(destination, product: managedProduct)
+        }
+        .onChange(of: accounts.identityGeneration) { _ in
+            browser = nil; nativeTicket = nil; confirmSubmit = false; description = ""; managedProduct = nil
+            screenshotPreview = nil
+            screenshots = []
+            deferredLogin = nil; showTools = false; showWebsite = false; pendingShareClear = nil
+            snapshot = nil; pendingSubmission = nil
+            model.identityChanged()
+        }
+        .onChange(of: destination) { _ in browser = nil; confirmSubmit = false; descriptionFocused = false }
+        .onChange(of: logs.scopeGeneration) { _ in
+            snapshot = nil; pendingSubmission = nil; confirmSubmit = false
+            model.discardPendingDiagnostics()
+        }
+        .onChange(of: category) { _ in snapshot = nil }
+        .onChange(of: product) { _ in snapshot = nil }
+        .sheet(item: $browser) { page in
+            SupportBrowserView(page: page).id(accounts.identityGeneration)
+        }
+        .sheet(item: $nativeTicket) { page in
+            SupportTicketView(page: page).id(accounts.identityGeneration)
+        }
+        .sheet(item: $screenshotPreview) { screenshot in
+            NavigationStack { ScreenshotPreview(data: screenshot.data, imageLabel: "待提交的截图预览") }
+        }
+        .sheet(isPresented: $showLogin) {
+            LoginView(continuationMessage: "登录后，支持中心会使用当前账号查看你的工单和管理权限。")
+                .environmentObject(accounts)
+        }
+        .confirmationDialog("提交这条私密反馈？", isPresented: $confirmSubmit, titleVisibility: .visible,
+                            presenting: pendingSubmission) { draft in
+            Button("提交反馈") {
+                Task {
+                    guard draft.scope == logs.scopeGeneration, draft.identity == accounts.identityGeneration else { return }
+                    await model.submit(product: draft.product, category: draft.category,
+                                       description: draft.description, screenshots: draft.screenshots, diagnostics: draft.diagnostics)
+                }
+            }
+            Button("取消", role: .cancel) { }
+        } message: { draft in
+            Text("将向\(SupportProduct.title(draft.product))支持人员发送描述、\(draft.screenshots.count) 张截图\(draft.diagnostics.map { "和 \($0.events.count) 条诊断事件" } ?? "，不含诊断信息")。")
+        }
+        .onChange(of: model.receipt?.id) { if $0 != nil { screenshots = []; snapshot = nil; description = "" } }
+        .onChange(of: confirmSubmit) { if !$0 { pendingSubmission = nil } }
         .id(accounts.identityGeneration)
         .interactiveDismissDisabled(model.isSubmitting)
-        .onDisappear { model.close() }
+        .navigationBarBackButtonHidden(model.isSubmitting)
+        .onDisappear { if !showTools && !showWebsite && browser == nil && nativeTicket == nil && screenshotPreview == nil { model.close() } }
+    }
+
+    private var canSubmit: Bool {
+        model.access != nil && !model.isSubmitting && !model.isLoading && !accounts.isRestoring &&
+        !isImportingScreenshots && (5...4000).contains(description.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count)
+    }
+
+    private func prepare() {
+        guard canSubmit else { return }
+        descriptionFocused = false
+        pendingSubmission = SubmissionDraft(product: product, category: category, description: description,
+            screenshots: screenshots, diagnostics: category == "problem" ? snapshot : nil,
+            scope: logs.scopeGeneration, identity: accounts.identityGeneration)
+        confirmSubmit = true
+    }
+
+    @ViewBuilder private var supportLinks: some View {
+        Section {
+            if accounts.user != nil { Button("我的反馈") { open(path: "tickets") } }
+            Button { descriptionFocused = false; showTools = true } label: {
+                Label("诊断与支持", systemImage: "stethoscope")
+            }.accessibilityIdentifier("feedback.tools")
+            Button { showWebsite = true } label: {
+                Label("完整支持中心", systemImage: "globe")
+            }.accessibilityIdentifier("feedback.support-website")
+            Menu("更多") {
+                Button("需求墙与路线图") { destination = .board }
+                if accounts.user != nil { Button("反馈管理") { destination = .manage } }
+            }
+        } footer: { Text("需要通过邮件或微信联系？请打开“诊断与支持”。") }
+        .disabled(model.isSubmitting || isImportingScreenshots)
+        SharedFeedbackReceiptsSection(accounts: accounts, history: sharedHistory,
+            onOpen: { nativeTicket = $0 },
+            onRequestClear: { pendingShareClear = SharedFeedbackClearRequest(context: $0, completed: $1) })
+            .id(accounts.identityGeneration)
+            .disabled(model.isSubmitting)
     }
 
     private var loadID: String { "\(accounts.identityGeneration)|\(destination.rawValue)|\(managedProduct ?? "")" }
@@ -130,6 +210,14 @@ struct SupportCenterView: View {
         if let receipt = model.receipt {
             Section {
                 Label("反馈已收到", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                switch model.attachment {
+                case .none: EmptyView()
+                case .uploading: ProgressView("正在附加诊断信息")
+                case .sent: Label("已附带诊断信息", systemImage: "checkmark")
+                case .failed:
+                    Text("诊断信息尚未确认，反馈已保存。")
+                    Button("重试上传诊断信息") { Task { await model.retryDiagnostics() } }
+                }
                 Text(receipt.id).font(.footnote.monospaced()).textSelection(.enabled)
                     .accessibilityIdentifier("support.center.receipt")
                 if let url = SupportCenterService.ticketURL(receipt) {
@@ -142,48 +230,33 @@ struct SupportCenterView: View {
                 }
             } footer: { Text("反馈内容仅支持人员可见。请在工单中查看后续回复。") }
         } else {
-            FeedbackScreenshotSection(screenshots: $screenshots, onPreview: { descriptionFocused = false; screenshotPreview = $0 },
-                                      onImportingChanged: { isImportingScreenshots = $0 })
-                .disabled(model.isSubmitting)
             Section {
-                Picker("相关产品", selection: $product) {
-                    ForEach(SupportProduct.submissionIDs, id: \.self) { Text(SupportProduct.title($0)).tag($0) }
-                }
                 Picker("反馈类型", selection: $category) {
                     Text("遇到问题").tag("problem")
                     Text("功能建议").tag("suggestion")
                     Text("其他").tag("other")
+                }.pickerStyle(.segmented)
+                TextEditor(text: $description).frame(minHeight: 120).focused($descriptionFocused)
+                    .accessibilityLabel("问题描述").accessibilityIdentifier("feedback.description")
+                Picker("相关产品", selection: $product) {
+                    ForEach(SupportProduct.submissionIDs, id: \.self) { Text(SupportProduct.title($0)).tag($0) }
                 }
-                TextEditor(text: $description).frame(minHeight: 150).focused($descriptionFocused)
-                    .accessibilityLabel("在线反馈描述").accessibilityIdentifier("support.center.description")
-                Text("\(description.utf16.count) / 4000").font(.caption).foregroundStyle(.secondary)
-                if let user = accounts.user {
-                    Label(user.displayName, systemImage: "person.crop.circle")
-                    Text("使用当前云乐坊账号，后续可在“我的工单”查看进度。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else {
-                    Text("以访客身份提交。提交后请保留当前工单页面，或先登录以便以后找回。")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    Button("登录云乐坊") { showLogin = true }
-                }
-                Button {
-                    descriptionFocused = false
-                    pendingSubmission = SubmissionDraft(product: product, category: category,
-                                                        description: description, screenshots: screenshots)
-                    confirmSubmit = true
-                } label: {
-                    Label(model.isSubmitting ? "正在提交" : "提交私密反馈", systemImage: "paperplane")
-                }
-                .disabled(model.access == nil || model.isLoading || model.isSubmitting || isImportingScreenshots
-                          || !(5...4000).contains(description.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count))
-                .accessibilityIdentifier("support.center.submit")
-                if model.isSubmitting { ProgressView() }
-            } header: { Text("告诉我们发生了什么") }
-            footer: { Text("可以写下操作步骤、预期和实际结果。请勿填写密码或验证码。反馈不会发布到公开需求墙。") }
+            } header: { Text(category == "problem" ? "遇到了什么问题？" : "告诉我们你的想法") }
+            footer: {
+                Text("\(description.utf16.count) / 4000 · 至少 5 个字符，请勿填写密码或验证码。")
+            }
             .disabled(model.isSubmitting)
-        }
-        if accounts.user != nil {
-            Section { Button("我的工单") { open(path: "tickets") }.disabled(model.access == nil) }
+            FeedbackScreenshotSection(screenshots: $screenshots, onPreview: { descriptionFocused = false; screenshotPreview = $0 },
+                                      onImportingChanged: { isImportingScreenshots = $0 })
+                .disabled(model.isSubmitting)
+            if category == "problem" {
+                FeedbackDiagnosticsSection(appName: "云乐坊", snapshot: $snapshot, capture: { logs.feedbackSnapshot(includeRequests: product == "www") })
+                    .disabled(model.isSubmitting || accounts.isRestoring || logs.accountID != accounts.user?.id)
+                    .id(logs.scopeGeneration.uuidString + product)
+            }
+            if accounts.user == nil {
+                Text("可直接以访客身份反馈。请保存提交后的私密链接，方便查看回复。").font(.footnote).foregroundStyle(.secondary)
+            }
         }
     }
 

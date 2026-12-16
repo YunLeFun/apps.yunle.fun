@@ -4,16 +4,16 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Only re-encoded pixels leave the device; original filenames and photo metadata are discarded.
-struct FeedbackScreenshot: Identifiable, Equatable, Sendable, Transferable {
+public struct FeedbackScreenshot: Identifiable, Equatable, Sendable, Transferable {
     static let maximumCount = 3
     static let maximumBytes = 1024 * 1024
     static let maximumInputBytes = 20 * 1024 * 1024
-    let id: UUID
-    let data: Data
+    public let id: UUID
+    public let data: Data
     let width: Int
     let height: Int
 
-    static var transferRepresentation: some TransferRepresentation {
+    public static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .image) { file in
             let size = try file.file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
             guard size > 0, size <= maximumInputBytes else { throw FeedbackScreenshotError.tooLarge }
@@ -23,7 +23,7 @@ struct FeedbackScreenshot: Identifiable, Equatable, Sendable, Transferable {
         }
     }
 
-    static func prepare(_ data: Data, maximumPixels: Double = 60_000_000) throws -> Self {
+    public static func prepare(_ data: Data, maximumPixels: Double = 60_000_000) throws -> Self {
         try Task.checkCancellation()
         guard !data.isEmpty, data.count <= maximumInputBytes else { throw FeedbackScreenshotError.tooLarge }
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),

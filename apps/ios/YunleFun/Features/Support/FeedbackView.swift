@@ -3,36 +3,35 @@ import UIKit
 import YunleSupportUI
 
 struct FeedbackView: View {
-    private let channel: FeedbackChannel?
-    private let sharedHistory: SharedFeedbackHistory
+    let logs: DiagnosticLogStore
+    let accounts: AccountStore
+    var initialIssueDescription = ""
+
+    var body: some View {
+        SupportCenterView(logs: logs, accounts: accounts, initialIssueDescription: initialIssueDescription)
+    }
+}
+
+struct DiagnosticToolsView: View {
     @ObservedObject private var logs: DiagnosticLogStore
     @ObservedObject private var accounts: AccountStore
     @StateObject private var upload: DiagnosticUploadStore
     @State private var issueDescription = ""
-    @State private var screenshots: [FeedbackScreenshot] = []
-    @State private var isImportingScreenshots = false
-    @State private var preset = FeedbackRangePreset.hour
-    @State private var start = Date().addingTimeInterval(-3600)
+    @State private var preset = FeedbackRangePreset.quarterHour
+    @State private var start = Date().addingTimeInterval(-900)
     @State private var end = Date()
     @State private var sheet: FeedbackSheet?
     @State private var pendingClear: FeedbackClearRequest?
-    @State private var pendingShareClear: SharedFeedbackClearRequest?
     @State private var preparationError: String?
     @State private var completedUpload: DiagnosticUploadReceipt?
     @State private var showUploadSuccess = false
-    @State private var isTestFlight = false
     @Environment(\.requestFeedbackLogin) private var requestLogin
-    @Environment(\.screenshotFeedbackCoordinator) private var screenshotFeedback
-    @State private var screenshotFeedbackVisibilityID = UUID()
     @FocusState private var descriptionFocused: Bool
     @AccessibilityFocusState(for: .voiceOver) private var errorFocused: Bool
 
     init(logs: DiagnosticLogStore, accounts: AccountStore,
          service: DiagnosticServing = DiagnosticService(), receiptDirectory: URL? = nil,
-         initialIssueDescription: String = "", channel: FeedbackChannel? = nil,
-         sharedHistory: SharedFeedbackHistory = SharedFeedbackHistory()) {
-        self.channel = channel
-        self.sharedHistory = sharedHistory
+         initialIssueDescription: String = "") {
         self.logs = logs; self.accounts = accounts
         _issueDescription = State(initialValue: initialIssueDescription)
         _upload = StateObject(wrappedValue: DiagnosticUploadStore(accounts: accounts, logs: logs,
@@ -41,18 +40,17 @@ struct FeedbackView: View {
 
     var body: some View {
         Form {
-            TestFlightFeedbackSection(appName: "云乐坊", isTestFlight: channel.map { $0 == .testFlight } ?? isTestFlight)
-                .accessibilityIdentifier("feedback.testflight")
-            descriptionSection
-            FeedbackScreenshotSection(screenshots: $screenshots, onPreview: { descriptionFocused = false; sheet = .screenshot($0) },
-                                      onImportingChanged: { isImportingScreenshots = $0 })
-                .id(accounts.identityGeneration)
-            supportCenterSection.disabled(isImportingScreenshots)
-            SharedFeedbackReceiptsSection(accounts: accounts, history: sharedHistory,
-                onOpen: { descriptionFocused = false; sheet = .sharedTicket($0) },
-                onRequestClear: { pendingShareClear = SharedFeedbackClearRequest(context: $0, completed: $1) })
-                .id(accounts.identityGeneration)
+            Section("应用信息") {
+                LabeledContent("云乐坊", value: environmentInfo)
+                Button("复制环境信息") { UIPasteboard.general.string = "云乐坊 " + environmentInfo }
+            }
             SupportContactSection(issueDescription: issueDescription, supportCode: upload.receipt?.supportCode)
+            if !issueDescription.isEmpty {
+                Section("独立上传的问题描述") {
+                    TextEditor(text: $issueDescription).focused($descriptionFocused).frame(minHeight: 70)
+                    Text("独立上传最多 500 字。这里的编辑不会修改反馈草稿。").font(.footnote)
+                }
+            }
             rangeSection
             logSection
             uploadSection
@@ -63,13 +61,7 @@ struct FeedbackView: View {
                 }
             }
         }
-        .navigationTitle("反馈与建议")
-        .task {
-            guard channel == nil else { return }
-            isTestFlight = await TestFlightDistribution.current()
-        }
-        .onAppear { screenshotFeedback?.feedbackVisibilityChanged(screenshotFeedbackVisibilityID, visible: true) }
-        .onDisappear { screenshotFeedback?.feedbackVisibilityChanged(screenshotFeedbackVisibilityID, visible: false) }
+        .navigationTitle("诊断与支持")
         .scrollDismissesKeyboard(.interactively)
         .toolbar { keyboardToolbar }
         .sheet(item: $sheet, onDismiss: {
@@ -78,16 +70,6 @@ struct FeedbackView: View {
         }) { destination in
             switch destination {
             case .login: LoginView()
-            case .support(let destination):
-                SupportCenterView(accounts: accounts, destination: destination, initialDescription: issueDescription,
-                                  initialScreenshots: screenshots, onDescriptionChanged: { issueDescription = $0 },
-                                  onScreenshotsChanged: { screenshots = $0 })
-            case .website:
-                SupportWebsiteView(accounts: accounts)
-            case .sharedTicket(let page):
-                SupportTicketView(page: page)
-            case .screenshot(let screenshot):
-                NavigationStack { ScreenshotPreview(data: screenshot.data, imageLabel: "待提交的截图预览") }
             case .review(let confirmation):
                 DiagnosticUploadReviewSheet(confirmation: confirmation, store: upload,
                                             accountName: accounts.user?.displayName ?? "云乐坊账号",
@@ -115,18 +97,6 @@ struct FeedbackView: View {
                 Text("清除当前账号或访客在此设备上的诊断日志，不影响已上传的记录或支持编号。")
             }
         .onChange(of: issueDescription) { _ in invalidateReview() }
-        .confirmationDialog("清除本机分享反馈记录？", isPresented: Binding(
-            get: { pendingShareClear != nil }, set: { if !$0 { pendingShareClear = nil } }),
-                            titleVisibility: .visible, presenting: pendingShareClear) { request in
-            Button("清除本机记录", role: .destructive) {
-                do { try sharedHistory.clear(expected: request.context); request.completed(nil) }
-                catch { request.completed(error) }
-                pendingShareClear = nil
-            }
-            Button("取消", role: .cancel) { pendingShareClear = nil }
-        } message: { _ in
-            Text("只清除本机保存的访问链接，不会删除支持中心的工单。清除前请妥善保存仍需跟进的链接。")
-        }
         .onChange(of: start) { _ in invalidateReview() }
         .onChange(of: end) { _ in invalidateReview() }
         .onChange(of: preset) { value in applyPreset(value) }
@@ -134,56 +104,16 @@ struct FeedbackView: View {
             sheet = nil; pendingClear = nil; upload.invalidateConfirmation()
         }
         .onChange(of: accounts.identityGeneration) { _ in
-            sheet = nil; pendingClear = nil; pendingShareClear = nil; issueDescription = ""
-            screenshots = []
+            sheet = nil; pendingClear = nil; issueDescription = ""
             completedUpload = nil; showUploadSuccess = false
             upload.identityChanged(); preparationError = nil
         }
     }
 
-    private var supportCenterSection: some View {
-        Section {
-            Button { descriptionFocused = false; sheet = .support(.compose) } label: {
-                SupportMenuLabel("在线反馈", icon: .system("bubble.left.and.text.bubble.right"))
-            }
-            .supportMenuRow()
-            .accessibilityIdentifier("feedback.support-center")
-            Button { descriptionFocused = false; sheet = .website } label: {
-                SupportMenuLabel("打开完整支持中心", icon: .system("globe"), external: true)
-            }
-            .supportMenuRow()
-            .accessibilityIdentifier("feedback.support-website")
-            Button { descriptionFocused = false; sheet = .support(.board) } label: {
-                SupportMenuLabel("需求墙与路线图", icon: .system("lightbulb"))
-            }
-            .supportMenuRow()
-            .accessibilityIdentifier("feedback.support-board")
-            if accounts.user != nil {
-                Button { descriptionFocused = false; sheet = .support(.manage) } label: {
-                    SupportMenuLabel("反馈管理", icon: .system("tray.full"))
-                }
-                .supportMenuRow()
-                .accessibilityIdentifier("feedback.support-manage")
-            }
-        } header: { Text("云乐坊支持中心") }
-        footer: { Text("优先使用在线反馈，问题描述会自动带入，提交后可在工单中查看回复。已登录时使用当前账号，管理权限由支持中心验证。") }
-    }
-
-    private var descriptionSection: some View {
-        Section {
-            TextEditor(text: $issueDescription)
-                .frame(minHeight: 130)
-                .focused($descriptionFocused)
-                .accessibilityLabel("问题描述")
-                .accessibilityIdentifier("feedback.description")
-            Text("已输入 \(issueDescription.utf16.count) / 500")
-                .font(.caption).foregroundStyle(.secondary)
-            if issueDescription.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count > 500 {
-                Text("上传日志的问题描述最多 500 个字符，请缩短后再试，也可以通过邮件反馈。")
-                    .accessibilityIdentifier("feedback.description-limit")
-            }
-        } header: { Text("问题描述（选填）") }
-        footer: { Text("可以写下操作步骤、预期和实际结果。请勿填写密码、验证码或其他私密内容。") }
+    private var environmentInfo: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        return "\(version) (\(build)) · iOS \(UIDevice.current.systemVersion)"
     }
 
     private var rangeSection: some View {
@@ -237,7 +167,7 @@ struct FeedbackView: View {
     private var uploadSection: some View {
         Section {
             if accounts.user == nil {
-                Text("上传诊断日志需要登录；联系反馈无需登录。")
+                Text("单独上传需要登录。返回反馈页即可随反馈附带诊断信息，无需登录。")
                 Button("登录后上传日志") {
                     descriptionFocused = false
                     upload.invalidateConfirmation()
@@ -330,20 +260,16 @@ private enum FeedbackRangePreset: String, CaseIterable, Identifiable {
     }
 }
 private enum FeedbackSheet: Identifiable {
-    case login, review(DiagnosticUploadConfirmation), support(SupportDestination), website, sharedTicket(SupportTicketPage), screenshot(FeedbackScreenshot)
+    case login, review(DiagnosticUploadConfirmation)
     var id: String {
         switch self {
         case .login: return "login"
         case .review(let snapshot): return snapshot.id.uuidString
-        case .support(let destination): return "support-" + destination.rawValue
-        case .website: return "support-website"
-        case .sharedTicket(let page): return "shared-ticket-" + page.id.uuidString
-        case .screenshot(let screenshot): return "screenshot-" + screenshot.id.uuidString
         }
     }
 }
 private struct FeedbackClearRequest { let scope: UUID; let accountGeneration: UUID }
-private struct SharedFeedbackClearRequest { let context: SharedFeedbackContext; let completed: (Error?) -> Void }
+struct SharedFeedbackClearRequest { let context: SharedFeedbackContext; let completed: (Error?) -> Void }
 
 private struct DiagnosticUploadReviewSheet: View {
     let confirmation: DiagnosticUploadConfirmation

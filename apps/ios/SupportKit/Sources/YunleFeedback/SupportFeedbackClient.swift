@@ -1,7 +1,7 @@
 import Foundation
 
 /// Shared by the host and the extension, with no UIApplication or account-store dependency.
-struct SupportFeedbackClient: SupportFeedbackSubmitting {
+public struct SupportFeedbackClient: SupportFeedbackSubmitting {
     #if DEBUG && YUNLE_FEEDBACK_LOCAL_VALIDATION && targetEnvironment(simulator)
     // Explicit local acceptance build only; this flag is absent from every shipped configuration.
     static let origin = URL(string: "https://127.0.0.1:18473")!
@@ -12,7 +12,9 @@ struct SupportFeedbackClient: SupportFeedbackSubmitting {
     static let userCookieName = "__Host-ylf-support-session"
     let session: URLSession
 
-    init(session: URLSession? = nil) {
+    public init() { self.init(session: nil) }
+
+    init(session: URLSession?) {
         if let session { self.session = session }
         else {
             let configuration = URLSessionConfiguration.ephemeral
@@ -23,7 +25,7 @@ struct SupportFeedbackClient: SupportFeedbackSubmitting {
         }
     }
 
-    func connectGuest() async throws -> SupportFeedbackAccess {
+    public func connectGuest() async throws -> SupportFeedbackAccess {
         struct Guest: Decodable { let kind: String; let csrfToken: String }
         let (guest, cookies): (Guest, [HTTPCookie]) = try await request("api/v1/feedback/guest", body: Data("{}".utf8))
         guard guest.kind == "guest", !guest.csrfToken.isEmpty, guest.csrfToken.utf8.count <= 1024,
@@ -31,7 +33,7 @@ struct SupportFeedbackClient: SupportFeedbackSubmitting {
         return SupportFeedbackAccess(csrfToken: guest.csrfToken, cookies: cookies.filter { $0.name == Self.guestCookieName })
     }
 
-    func submit(_ submission: SupportFeedbackSubmission, key: String, access: SupportFeedbackAccess) async throws -> SupportFeedbackReceipt {
+    public func submit(_ submission: SupportFeedbackSubmission, key: String, access: SupportFeedbackAccess) async throws -> SupportFeedbackReceipt {
         try submission.validate()
         guard key.range(of: #"^[A-Za-z0-9_-]{8,128}\z"#, options: .regularExpression) != nil else { throw SupportFeedbackError.invalidInput }
         let encoder = JSONEncoder(); encoder.outputFormatting = .withoutEscapingSlashes
@@ -40,6 +42,15 @@ struct SupportFeedbackClient: SupportFeedbackSubmitting {
         guard Self.identifier(result.receipt.id), result.receipt.productId == submission.productId,
               result.receipt.ticketId.map(Self.identifier) ?? true else { throw SupportFeedbackError.invalidResponse }
         return result.receipt
+    }
+
+    /// Attach only after the host confirmed the immutable snapshot. Replaying it never creates a ticket.
+    public func attach(_ snapshot: FeedbackDiagnostics, ticketID: String, access: SupportFeedbackAccess) async throws {
+        struct Acknowledgement: Decodable { let ok: Bool }
+        let attachment = try snapshot.attachment(ticketID: ticketID)
+        let (ack, _): (Acknowledgement, [HTTPCookie]) = try await request(
+            attachment.path, body: attachment.body, access: access)
+        guard ack.ok else { throw SupportFeedbackError.invalidResponse }
     }
 
     static func identifier(_ value: String) -> Bool {
@@ -51,7 +62,7 @@ struct SupportFeedbackClient: SupportFeedbackSubmitting {
             && url.user == nil && url.password == nil
     }
 
-    static func ticketURL(_ receipt: SupportFeedbackReceipt, requiringGuestAccess: Bool = false) -> URL? {
+    public static func ticketURL(_ receipt: SupportFeedbackReceipt, requiringGuestAccess: Bool = false) -> URL? {
         guard let id = receipt.ticketId, identifier(id), let raw = receipt.ticketUrl, raw.utf8.count <= 8192,
               let url = URL(string: raw), isSupportURL(url), url.path == "/tickets/" + id, url.query == nil else { return nil }
         if requiringGuestAccess {

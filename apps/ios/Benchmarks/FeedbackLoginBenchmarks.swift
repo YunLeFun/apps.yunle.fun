@@ -24,7 +24,7 @@ final class FeedbackLoginBenchmarks: XCTestCase {
             // Do not tap login.submit; verify cancellation retains the guest draft.
             phase = "cancel and verify guest draft"
             try cancelLogin(app)
-            try verifyDraft(app, expectedRange: "24 小时")
+            try verifyDraft(app, expectedRange: "15 分钟")
             try returnToMe(app)
             try revealMeIdentity(app)
             try require(app.buttons["me.login"].exists, "Canary cancellation must remain a guest")
@@ -79,7 +79,7 @@ final class FeedbackLoginBenchmarks: XCTestCase {
             try require(app.navigationBars["反馈与建议"].waitForExistence(timeout: 10),
                         "Successful login must return to a feedback destination")
             try dismissObservedPasswordSavePrompt(app)
-            try verifyDraft(app, expectedRange: "1 小时")
+            try verifyDraft(app, expectedRange: "15 分钟")
             try require(!app.buttons["feedback.confirmation.upload"].exists && !app.alerts["日志已上传"].exists,
                         "Continuation must not restore upload consent or show an upload success alert")
             resumed = true
@@ -93,7 +93,8 @@ final class FeedbackLoginBenchmarks: XCTestCase {
             let editor = app.textViews["feedback.description"]
             try reveal(editor, in: app, upward: false)
             try require((editor.value as? String) == "", "Back then a new feedback entry must have an empty draft")
-            try verifyRange("1 小时", in: app)
+            try openTools(app)
+            try verifyRange("15 分钟", in: app)
             capture(app, name: "feedback-real-login-new-entry-empty")
         } catch let error as JourneyFailure {
             failure = "\(phase): \(error.message)"
@@ -185,6 +186,7 @@ final class FeedbackLoginBenchmarks: XCTestCase {
             try disappeared(app.keyboards.firstMatch, timeout: 5, message: "Keyboard did not dismiss")
         }
         try require((editor.value as? String) == draft, "The real TextEditor must retain the exact multiline emoji fixture")
+        try openTools(app)
         let range = rangePicker(in: app)
         try reveal(range, in: app); range.tap()
         let day = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "24 小时")).firstMatch
@@ -213,7 +215,15 @@ final class FeedbackLoginBenchmarks: XCTestCase {
         let editor = app.textViews["feedback.description"]
         try reveal(editor, in: app, upward: false)
         try require((editor.value as? String) == draft, "Feedback must contain the exact original multiline emoji text")
+        try openTools(app)
         try verifyRange(expectedRange, in: app)
+        app.navigationBars["诊断与支持"].buttons["完成"].tap()
+    }
+
+    private func openTools(_ app: XCUIApplication) throws {
+        let tools = app.buttons["feedback.tools"]
+        try reveal(tools, in: app); tools.tap()
+        try require(app.navigationBars["诊断与支持"].waitForExistence(timeout: 5), "Expected diagnostic tools")
     }
 
     private func rangePicker(in app: XCUIApplication) -> XCUIElement {

@@ -1,49 +1,45 @@
 import Foundation
 
-enum SupportProduct {
-    static func title(_ id: String) -> String {
-        switch id {
-        case "www": return "云乐坊账号与服务"
-        case "cook": return "云食册 / 食用手册"
-        case "play": return "Play 游戏"
-        case "yunbox": return "云匣 YunBox"
-        case "drive": return "Drive"
-        case "cms": return "CMS"
-        case "advjs": return "AdvJS"
-        default: return id
-        }
-    }
-    static let submissionIDs = ["www", "cook", "play", "yunbox", "drive", "cms", "advjs"]
+public struct SupportFeedbackReceipt: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let productId: String
+    public let ticketId: String?
+    public let ticketUrl: String?
 }
 
-struct SupportFeedbackReceipt: Codable, Identifiable, Equatable, Sendable {
-    let id: String
-    let productId: String
-    let ticketId: String?
-    let ticketUrl: String?
-}
-
-struct SupportFeedbackAccess: Sendable {
+public struct SupportFeedbackAccess: Sendable {
     let csrfToken: String
     let cookies: [HTTPCookie]
+
+    public init(csrfToken: String, cookies: [HTTPCookie]) {
+        self.csrfToken = csrfToken
+        self.cookies = cookies.filter {
+            $0.domain == SupportFeedbackClient.origin.host && $0.isSecure && $0.isHTTPOnly && $0.path == "/" &&
+            [SupportFeedbackClient.userCookieName, SupportFeedbackClient.guestCookieName].contains($0.name)
+        }
+    }
 }
 
 /// An immutable, reviewed payload; no filenames, account credentials or photo metadata.
-struct SupportFeedbackSubmission: Equatable, Sendable, Encodable {
-    struct Context: Equatable, Sendable, Encodable { let source: String; let version: String }
-    let productId: String
+public struct SupportFeedbackSubmission: Equatable, Sendable, Encodable {
+    public struct Context: Equatable, Sendable, Encodable {
+        public let source: String
+        public let version: String
+        public init(source: String, version: String) { self.source = source; self.version = version }
+    }
+    public let productId: String
     let category: String
     let description: String
     let images: [Data]
     let context: Context?
 
-    init(product: String, category: String, description: String, screenshots: [FeedbackScreenshot], context: Context? = nil) {
+    public init(product: String, category: String, description: String, screenshots: [FeedbackScreenshot] = [], context: Context? = nil) {
         productId = product; self.category = category
         self.description = description.trimmingCharacters(in: .whitespacesAndNewlines)
         images = screenshots.map(\.data); self.context = context
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         enum Keys: String, CodingKey { case productId, category, description, screenshots, context }
         struct ImageInput: Encodable { let mimeType = "image/jpeg"; let data: String }
         var values = encoder.container(keyedBy: Keys.self)
@@ -54,8 +50,8 @@ struct SupportFeedbackSubmission: Equatable, Sendable, Encodable {
         try values.encodeIfPresent(context, forKey: .context)
     }
 
-    func validate() throws {
-        guard SupportProduct.submissionIDs.contains(productId), ["problem", "suggestion", "other"].contains(category),
+    public func validate() throws {
+        guard productId.range(of: #"^[a-z][a-z0-9_-]{0,63}\z"#, options: .regularExpression) != nil, ["problem", "suggestion", "other"].contains(category),
               (5...4000).contains(description.utf16.count) else { throw SupportFeedbackError.invalidInput }
         guard images.count <= FeedbackScreenshot.maximumCount,
               images.allSatisfy({ !$0.isEmpty && $0.count <= FeedbackScreenshot.maximumBytes }) else {
@@ -69,9 +65,9 @@ protocol SupportFeedbackSubmitting: Sendable {
     func submit(_ submission: SupportFeedbackSubmission, key: String, access: SupportFeedbackAccess) async throws -> SupportFeedbackReceipt
 }
 
-enum SupportFeedbackError: Error, Equatable {
+public enum SupportFeedbackError: Error, Equatable {
     case invalidResponse, unavailable, throttled, unauthorized, forbidden, invalidInput, invalidScreenshot
-    var message: String {
+    public var message: String {
         switch self {
         case .invalidInput: return "请填写 5 至 4000 个字符的问题描述。"
         case .invalidScreenshot: return "截图未能提交。最多 3 张，压缩后每张不超过 1 MB，请检查后重试。"

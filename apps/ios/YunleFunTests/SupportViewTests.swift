@@ -137,11 +137,8 @@ private final class SupportViewFixture {
         let content: AnyView
         switch screen {
         case .feedback:
-            let sharedHistory = SharedFeedbackHistory(directory: directory.appendingPathComponent("shared-feedback"))
-            XCTAssertNil(try sharedHistory.rememberedContext(), "Each rendering fixture starts without shared-feedback records")
             content = AnyView(NavigationStack {
-                FeedbackView(logs: logs, accounts: accounts, service: service, receiptDirectory: receiptDirectory,
-                             channel: .standard, sharedHistory: sharedHistory)
+                DiagnosticToolsView(logs: logs, accounts: accounts, service: service, receiptDirectory: receiptDirectory)
             })
         case .help:
             content = AnyView(NavigationStack { HelpView(logs: logs, accounts: accounts, navigateTab: { _ in }) })
@@ -170,10 +167,7 @@ private final class SupportViewFixture {
         var scan = ["sceneOrientation=\(window.windowScene?.interfaceOrientation.rawValue ?? -1) window=\(window.frame) safeArea=\(window.safeAreaInsets) viewSafeArea=\(controller.view.safeAreaInsets) margins=\(controller.view.layoutMargins)"]
         var sample = 0, candidateScreenshots = 0
         if scrollToFind, startAt == .contacts {
-            // This standard-channel guest fixture has no shared receipts. Its
-            // first four nonempty sections are description, screenshots, Support
-            // Center and share receipts. Materialize the contact section before
-            // spending the unchanged OCR budget on its actual visible rows.
+            // The tools form starts with environment information, then contact actions.
             XCTAssertNil(receiptFile)
             XCTAssertNil(accounts.user)
             let collection = try XCTUnwrap(scrollView(in: controller.view) as? UICollectionView)
@@ -181,7 +175,7 @@ private final class SupportViewFixture {
             let sections = (0..<collection.numberOfSections).filter {
                 collection.numberOfItems(inSection: $0) > 0
             }
-            let section = try XCTUnwrap(sections.dropFirst(4).first, "The fixture must contain its contact section")
+            let section = try XCTUnwrap(sections.dropFirst().first, "The fixture must contain its contact section")
             scan.append("Materialize first contact item: section=\(section) item=0")
             collection.scrollToItem(at: IndexPath(item: 0, section: section), at: .top, animated: false)
             try await settle()

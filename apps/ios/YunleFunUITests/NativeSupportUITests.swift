@@ -57,21 +57,24 @@ final class NativeSupportUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap(); field.typeText("Native online support draft")
         app.buttons["feedback.dismiss-keyboard"].tap()
-        let entry = app.buttons["feedback.support-center"]
-        reveal(entry, in: app); entry.tap()
-        let editor = app.textViews["support.center.description"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 10))
-        XCTAssertEqual(editor.value as? String, "Native online support draft")
-        XCTAssertEqual(app.webViews.count, 0, "The composer must use SwiftUI controls")
-        XCTAssertFalse(app.staticTexts["support.center.receipt"].exists, "Opening the editor must not submit feedback")
-        capture(app, "native-online-support-compose")
-        editor.tap(); editor.typeText(" edited")
-        let edited = editor.value as? String
-        app.buttons["完成输入"].tap()
-        app.navigationBars["在线反馈"].buttons["完成"].tap()
+        XCTAssertTrue(app.buttons["support.center.submit"].exists)
+        XCTAssertFalse(app.buttons["feedback.support-center"].exists)
+        XCTAssertFalse(app.staticTexts["support.center.receipt"].exists)
+        XCTAssertEqual(app.webViews.count, 0)
+        let attach = app.switches["feedback.attach"]
+        reveal(attach, in: app)
+        XCTAssertEqual(attach.value as? String, "0")
+        openTools(app)
+        app.navigationBars["诊断与支持"].buttons["完成"].tap()
         XCTAssertTrue(app.navigationBars["反馈与建议"].waitForExistence(timeout: 5))
-        XCTAssertTrue(edited?.contains(" edited") == true)
-        XCTAssertEqual(field.value as? String, edited, "Edits in the native center must return to the original draft")
+        reveal(field, in: app, upward: false)
+        XCTAssertEqual(field.value as? String, "Native online support draft")
+    }
+
+    private func openTools(_ app: XCUIApplication) {
+        let tools = app.buttons["feedback.tools"]
+        reveal(tools, in: app); tools.tap()
+        XCTAssertTrue(app.navigationBars["诊断与支持"].waitForExistence(timeout: 5))
     }
 
     func testHelpExplainsRuntimeAndNavigatesToDiscovery() {
@@ -93,6 +96,57 @@ final class NativeSupportUITests: XCTestCase {
         XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
     }
 
+    func testHelpAnimatedGuideSearchAndTipsReset() {
+        let app = XCUIApplication(); app.launch()
+        openMe(app)
+        reveal(app.buttons["me.help"], in: app); app.buttons["me.help"].tap()
+        XCTAssertTrue(app.navigationBars["帮助"].waitForExistence(timeout: 5))
+        capture(app, "native-help-overview")
+
+        let organizeCard = app.buttons["help.visual.home-organize"]
+        XCTAssertTrue(organizeCard.waitForExistence(timeout: 5))
+        organizeCard.tap()
+        XCTAssertTrue(app.navigationBars["整理云居与文件夹"].waitForExistence(timeout: 5))
+
+        let step0 = app.buttons["help.demo.step.0"]
+        let step1 = app.buttons["help.demo.step.1"]
+        let step2 = app.buttons["help.demo.step.2"]
+        XCTAssertTrue(step0.waitForExistence(timeout: 5))
+        XCTAssertTrue(step1.exists)
+        XCTAssertTrue(step2.exists)
+        step1.tap()
+        step2.tap()
+        let togglePlay = app.buttons["help.demo.toggle-play"]
+        if togglePlay.exists { togglePlay.tap() }
+        capture(app, "native-help-animated-guide")
+
+        app.navigationBars["整理云居与文件夹"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["帮助"].waitForExistence(timeout: 5))
+
+        let searchField = app.searchFields.firstMatch
+        XCTAssertTrue(searchField.waitForExistence(timeout: 5))
+        searchField.tap()
+        searchField.typeText("通行密钥")
+        let loginFAQ = app.buttons["help.faq.login"]
+        XCTAssertTrue(loginFAQ.waitForExistence(timeout: 5))
+
+        let cancelSearch = app.buttons.matching(NSPredicate(format: "label == '取消' OR label == 'Cancel'")).firstMatch
+        if cancelSearch.exists {
+            cancelSearch.tap()
+        } else {
+            let clearButton = searchField.buttons["清除文本"]
+            if clearButton.exists { clearButton.tap() }
+        }
+
+        if #available(iOS 17, *) {
+            let resetButton = app.buttons["help.tips.reset"]
+            reveal(resetButton, in: app)
+            resetButton.tap()
+            let notice = app.staticTexts["help.tips.reset.notice"]
+            XCTAssertTrue(notice.waitForExistence(timeout: 5))
+        }
+    }
+
     func testGuestFeedbackCanDismissKeyboardAndCancelLoginWithoutLosingDraft() {
         let app = XCUIApplication(); app.launch()
         openFeedback(app)
@@ -103,6 +157,7 @@ final class NativeSupportUITests: XCTestCase {
         XCTAssertTrue(dismiss.waitForExistence(timeout: 5)); XCTAssertTrue(dismiss.isHittable); dismiss.tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.keyboards.firstMatch)
         waitForExpectations(timeout: 5)
+        openTools(app)
         let copy = app.buttons["support.feedback.copy-content"]
         reveal(copy, in: app); copy.tap()
         reveal(app.staticTexts["support.feedback.notice"], in: app)
@@ -123,6 +178,7 @@ final class NativeSupportUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch(); openFeedback(app)
+        openTools(app)
         let copyEmail = app.buttons["support.feedback.copy-email"]
         reveal(copyEmail, in: app); XCTAssertGreaterThanOrEqual(copyEmail.frame.height, 44); copyEmail.tap()
         reveal(app.staticTexts["support.feedback.notice"], in: app)

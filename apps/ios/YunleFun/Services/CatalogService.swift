@@ -54,7 +54,9 @@ struct CatalogService: CatalogServing, ApplicationAvailabilityServing {
         var request = URLRequest(url: origin.appendingPathComponent("v1/apps/public"))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        let failures = await DiagnosticLogStore.failures
         let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse { failures.record(http, scope: "www") }
         guard let http = response as? HTTPURLResponse else { throw CatalogError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             throw CatalogError.http(http.statusCode)
@@ -70,7 +72,9 @@ struct CatalogService: CatalogServing, ApplicationAvailabilityServing {
         var request = URLRequest(url: origin.appendingPathComponent("v1/apps/public").appendingPathComponent(reference))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        let failures = await DiagnosticLogStore.failures
         let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse { failures.record(http, scope: "www") }
         guard let http = response as? HTTPURLResponse else { throw CatalogError.invalidResponse }
         guard http.mimeType?.lowercased() == "application/json" else { throw CatalogError.invalidResponse }
         if http.statusCode == 404 {

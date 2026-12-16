@@ -4,6 +4,8 @@ import Foundation
 
 @MainActor
 final class DiagnosticLogStore: ObservableObject {
+    // Rotate the buffer itself so late responses cannot enter a new session.
+    static private(set) var failures = FeedbackFailures(host: "api.yunle.fun")
     @Published private(set) var entries: [DiagnosticLogEntry] = []
     @Published private(set) var accountID: String?
     @Published private(set) var scopeGeneration = UUID()
@@ -11,6 +13,8 @@ final class DiagnosticLogStore: ObservableObject {
     private let directory: URL
     private let now: () -> Date
     private var storageBlocked = false
+    // Preserve the larger legacy read limit, but bound newly written partitions.
+    private static let partitionBudget = 128 * 1024
     private static let maximumFileBytes = 8 * 1024 * 1024
 
     init(directory: URL? = nil, now: @escaping () -> Date = Date.init) {
@@ -23,6 +27,7 @@ final class DiagnosticLogStore: ObservableObject {
     func activateAccount(_ id: String?) {
         // Publish no old partition while changing the upload boundary. A to B
         // to A invalidates a previously frozen confirmation, even for one UID.
+        Self.failures = FeedbackFailures(host: "api.yunle.fun")
         entries = []; accountID = id; scopeGeneration = UUID()
         storageError = nil; storageBlocked = false
         do {
@@ -30,7 +35,7 @@ final class DiagnosticLogStore: ObservableObject {
             guard try inspectFile(file) else { return }
             let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: file))
             guard envelope.version == 1, envelope.scope == scopeKey else { throw StorageFailure.invalid }
-            entries = normalized(envelope.entries)
+            entries = normalized(envelope.entries, fromDisk: true)
             // Rewrite the strict projection after pruning/redaction; unknown
             // fields from a modified file must not survive on disk.
             persist()
@@ -46,11 +51,30 @@ final class DiagnosticLogStore: ObservableObject {
         guard timestamp.isFinite else { return }
         let redacted = DiagnosticText.redact(message)
         guard !redacted.isEmpty else { return }
+        if let last = entries.last, last.message == redacted, last.level == level,
+           timestamp >= last.timestamp, timestamp - last.timestamp < 10_000 { return }
         entries = normalized(entries + [DiagnosticLogEntry(level: level, message: redacted, timestamp: timestamp.rounded(.towardZero))])
         persist()
     }
 
+    func feedbackSnapshot(includeRequests: Bool = false) -> FeedbackDiagnostics? {
+        let current = now()
+        let end = current.timeIntervalSince1970 * 1000
+        let events = select(startTime: end - 900_000, endTime: end)
+        return FeedbackDiagnostics(
+            version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+            build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+            events: events.map { .init(code: $0.message, time: Int64($0.timestamp)) }
+                + (includeRequests ? Self.failures.events(scope: "www") : []),
+            allowed: ["network.request.failed", "app.launched", "account.scope.activated", "feedback.share.storage.unavailable",
+                      "game.launch.failed", "game.ready", "runtime.app.unavailable", "runtime.session.opened",
+                      "catalog.updated", "catalog.load.failed", "runtime.operation.failed", "app.foregrounded",
+                      "home.sync.idle", "home.sync.syncing", "home.sync.failed", "home.sync.conflict"],
+            now: current)
+    }
+
     func clear() {
+        Self.failures = FeedbackFailures(host: "api.yunle.fun")
         entries = []; scopeGeneration = UUID()
         do {
             let file = try checkedDirectory(create: false).appendingPathComponent(scopeKey + ".json")
@@ -76,21 +100,32 @@ final class DiagnosticLogStore: ObservableObject {
         return "account-" + SHA256.hash(data: Data(accountID.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    private func normalized(_ values: [DiagnosticLogEntry]) -> [DiagnosticLogEntry] {
+    private func normalized(_ values: [DiagnosticLogEntry], fromDisk: Bool = false) -> [DiagnosticLogEntry] {
         let current = now().timeIntervalSince1970 * 1000
         guard current.isFinite else { return [] }
         let earliest = current - DiagnosticLimits.retentionMilliseconds
         let latest = current + DiagnosticLimits.futureClockSkewMilliseconds
-        return Array(values.enumerated().compactMap { index, entry -> (Int, DiagnosticLogEntry)? in
+        let sorted = Array(values.enumerated().compactMap { index, entry -> (Int, DiagnosticLogEntry)? in
             guard entry.timestamp.isFinite else { return nil }
             let timestamp = entry.timestamp.rounded(.towardZero)
             guard timestamp >= earliest, timestamp <= latest else { return nil }
-            let message = DiagnosticText.redact(entry.message)
+            let message = fromDisk ? DiagnosticText.redact(entry.message) : entry.message
             guard !message.isEmpty else { return nil }
             return (index, DiagnosticLogEntry(level: entry.level, message: message, timestamp: timestamp))
         }.sorted { left, right in
             left.1.timestamp == right.1.timestamp ? left.0 < right.0 : left.1.timestamp < right.1.timestamp
         }.suffix(DiagnosticLimits.maximumEntries).map(\.1))
+        // Account for JSON escaping only when the worst-case size would exceed the budget.
+        let remaining = Self.partitionBudget - 256
+        if sorted.reduce(0, { $0 + 96 + $1.message.utf8.count * 6 }) <= remaining { return sorted }
+        let encoder = JSONEncoder()
+        var bytes = 0
+        for (index, entry) in sorted.enumerated().reversed() {
+            guard let data = try? encoder.encode(entry) else { return [] }
+            bytes += data.count + 1
+            if bytes > remaining { return Array(sorted.dropFirst(index + 1)) }
+        }
+        return sorted
     }
 
     private func persist() {
@@ -99,7 +134,7 @@ final class DiagnosticLogStore: ObservableObject {
             let file = try checkedDirectory(create: true).appendingPathComponent(scopeKey + ".json")
             _ = try inspectFile(file)
             let data = try JSONEncoder().encode(Envelope(version: 1, scope: scopeKey, entries: entries))
-            guard data.count <= Self.maximumFileBytes else { throw StorageFailure.invalid }
+            guard data.count <= Self.partitionBudget else { throw StorageFailure.invalid }
             try data.write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
             storageError = nil
         } catch {

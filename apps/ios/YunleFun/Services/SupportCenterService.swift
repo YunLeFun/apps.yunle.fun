@@ -3,6 +3,7 @@ import Foundation
 protocol SupportCenterServing: Sendable {
     func connect(identity: AuthorizedAccount?, consent: Bool) async throws -> SupportAccess
     func disconnect(_ access: SupportAccess) async throws
+    func attach(_ snapshot: FeedbackDiagnostics, ticketID: String, access: SupportAccess) async throws
     func board(cursor: String?) async throws -> SupportPage<SupportBoardItem>
     func dashboard(product: String?, cursor: String?, access: SupportAccess) async throws -> SupportDashboard
     func submit(product: String, category: String, description: String, screenshots: [FeedbackScreenshot], key: String,
@@ -99,6 +100,13 @@ struct SupportCenterService: SupportCenterServing {
     static func pageURL(path: String) -> URL { origin.appendingPathComponent(path) }
     static func ticketURL(_ receipt: SupportFeedbackReceipt) -> URL? {
         SupportFeedbackClient.ticketURL(receipt)
+    }
+
+    func attach(_ snapshot: FeedbackDiagnostics, ticketID: String, access: SupportAccess) async throws {
+        do {
+            try await SupportFeedbackClient(session: session).attach(snapshot, ticketID: ticketID,
+                access: SupportFeedbackAccess(csrfToken: access.csrfToken, cookies: access.cookies))
+        } catch { throw Self.feedbackError(error) }
     }
 
     private func request<T: Decodable>(_ path: String, method: String = "GET", query: [String: String?] = [:],

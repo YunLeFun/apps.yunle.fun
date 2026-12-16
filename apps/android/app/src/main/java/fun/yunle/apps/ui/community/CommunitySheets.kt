@@ -75,6 +75,7 @@ internal fun ApplicationReviewsSheet(
     blockedUsers: Set<String>,
     onBlockUser: (String) -> Unit,
     onReportUser: (String) -> Unit,
+    onOpenMyReports: () -> Unit = {},
     onNavigateToMe: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -129,26 +130,21 @@ internal fun ApplicationReviewsSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${app.name} · 评分与评价",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        text = "评价仅来自云乐坊用户社区",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            Text(
+                text = "${app.name} · 评分与评价",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(
+                text = "评价仅来自云乐坊用户社区",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            FlowRow(modifier = Modifier.fillMaxWidth()) {
                 if (appKey != null) {
                     TextButton(
                         onClick = {
@@ -170,10 +166,10 @@ internal fun ApplicationReviewsSheet(
                         Text("举报应用")
                     }
                 }
-            }
-
-            app.ownerLogin?.takeIf { app.isPublic && !app.isOfficial }?.let { login ->
-                Row {
+                TextButton(onClick = onOpenMyReports, enabled = !isBusy) {
+                    Text("我的举报")
+                }
+                app.ownerLogin?.takeIf { app.isPublic && !app.isOfficial }?.let { login ->
                     TextButton(onClick = { onReportUser("举报开发者 @$login\n应用：${app.name} (${app.id})\n请补充举报原因：") }) {
                         Text("举报开发者")
                     }
@@ -612,7 +608,7 @@ internal fun ApplicationReviewsSheet(
             onNavigateToMe = onNavigateToMe,
             onDismiss = { reportTarget = null },
             onSubmitted = {
-                statusNotice = "举报已提交，我们会尽快审核处理。"
+                statusNotice = "举报已提交，可点此页“我的举报”或前往“我 › 支持与反馈 › 我的举报”查看处理状态。"
             },
         )
     }
@@ -625,6 +621,40 @@ internal fun MyReportsSheet(
     service: CommunityServing,
     onNavigateToMe: () -> Unit,
     onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "我的举报",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() },
+            )
+
+            MyReportsContent(
+                accounts = accounts,
+                service = service,
+                onNavigateToMe = onNavigateToMe,
+                onDismissBeforeLogin = onDismiss,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun MyReportsContent(
+    accounts: AccountStore,
+    service: CommunityServing,
+    onNavigateToMe: () -> Unit,
+    onDismissBeforeLogin: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val overview by accounts.overview.collectAsStateWithLifecycle()
     val identityGeneration by accounts.identityGeneration.collectAsStateWithLifecycle()
@@ -660,123 +690,107 @@ internal fun MyReportsSheet(
         loadReports()
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (overview.activeUser?.isUsable != true) {
             Text(
-                text = "我的举报",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.semantics { heading() },
+                text = "请先登录云乐坊账号后再查看你的举报记录。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-
-            if (overview.activeUser?.isUsable != true) {
-                Text(
-                    text = "请先登录云乐坊账号后再查看你的举报记录。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Button(
-                    onClick = {
-                        onDismiss()
-                        onNavigateToMe()
-                    },
-                ) {
-                    Text("前往登录")
-                }
-                return@Column
+            Button(
+                onClick = {
+                    onDismissBeforeLogin()
+                    onNavigateToMe()
+                },
+            ) {
+                Text("前往登录")
             }
+            return@Column
+        }
 
-            errorMessage?.let { msg ->
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                    modifier = Modifier.fillMaxWidth(),
+        errorMessage?.let { msg ->
+            Surface(
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(msg, style = MaterialTheme.typography.bodyMedium)
-                        OutlinedButton(onClick = { scope.launch { loadReports() } }) {
-                            Text("重试")
-                        }
+                    Text(msg, style = MaterialTheme.typography.bodyMedium)
+                    OutlinedButton(onClick = { scope.launch { loadReports() } }) {
+                        Text("重试")
                     }
                 }
             }
+        }
 
-            if (isLoading && reports.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 24.dp),
-                    contentAlignment = Alignment.Center,
+        if (isLoading && reports.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator()
+            }
+        } else if (reports.isEmpty() && errorMessage == null) {
+            Text(
+                text = "你还没有提交过举报记录。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            reports.forEach { report ->
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    CircularProgressIndicator()
-                }
-            } else if (reports.isEmpty() && errorMessage == null) {
-                Text(
-                    text = "你还没有提交过举报记录。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                reports.forEach { report ->
-                    Surface(
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                            Text(
+                                text = "${report.targetType.label} · ${report.appName ?: report.appKey ?: report.targetId}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
                             ) {
                                 Text(
-                                    text = "${report.targetType.label} · ${report.appName ?: report.appKey ?: report.targetId}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
+                                    text = report.status.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
-                                Surface(
-                                    shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
-                                ) {
-                                    Text(
-                                        text = report.status.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    )
-                                }
                             }
+                        }
+                        Text(
+                            text = "原因：${report.reason.label} · ${formatReviewDate(report.createdAt)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        report.detail?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall)
+                        }
+                        report.handledAt?.let { handled ->
                             Text(
-                                text = "原因：${report.reason.label} · ${formatReviewDate(report.createdAt)}",
+                                text = "处理时间：${formatReviewDate(handled)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            report.detail?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall)
-                            }
-                            report.handledAt?.let { handled ->
-                                Text(
-                                    text = "处理时间：${formatReviewDate(handled)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
                         }
                     }
                 }

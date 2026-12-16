@@ -92,7 +92,7 @@ final class ReviewsStore: ObservableObject {
             try await self.service.report(target: target, reason: reason, detail: detail, identity: identity)
         }
         guard writeID == operationID else { throw CommunityError.identityChanged }
-        notice = "举报已提交，可在“我的举报”查看处理状态。"
+        notice = "举报已提交，可在本页底部或“我 › 支持与反馈 › 我的举报”查看处理状态。"
     }
 }
 

@@ -540,7 +540,7 @@ private struct SecurityEditor: View {
             case .completed:
                 Text("账号已注销。")
             case .attention:
-                Text("注销申请需要进一步处理，请前往「我的」中的「反馈与建议」联系支持。")
+                Text("注销申请需要进一步处理，请前往「我的」中的「支持与反馈」联系支持。")
             case .unknown:
                 Text("暂时无法确认注销状态。")
                 Button("重新验证并查询") { authorize() }

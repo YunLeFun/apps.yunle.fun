@@ -3,37 +3,66 @@ import SwiftUI
 import YunleSupportUI
 
 struct SupportCenterView: View {
+    let logs: DiagnosticLogStore
+    let accounts: AccountStore
+    var initialIssueDescription = ""
+    var entry: SupportLink?
+    var service: SupportCenterServing = SupportCenterService()
+
+    var body: some View {
+        switch entry ?? .compose(nil) {
+        case .compose(let product):
+            FeedbackComposeView(logs: logs, accounts: accounts, initialProduct: product ?? "www",
+                                initialIssueDescription: initialIssueDescription, openedFromLink: entry != nil, service: service)
+        case .tickets(let id):
+            MyFeedbackView(accounts: accounts, requestedTicket: id, openedFromLink: true, service: service)
+        case .board(let product):
+            SupportBoardView(accounts: accounts, boardProduct: product, openedFromLink: true, service: service)
+        case .roadmap:
+            SupportBoardView(accounts: accounts, boardProduct: nil, openedFromLink: true, service: service)
+        }
+    }
+}
+
+private struct SupportErrorSection: View {
+    @ObservedObject var model: SupportCenterStore
+    let destination: SupportDestination
+    var product: String?
+
+    var body: some View {
+        if let error = model.error {
+            Section {
+                Text(error).accessibilityIdentifier("support.center.error")
+                Button(model.needsConsent ? "允许使用当前账号" : "重试连接") {
+                    Task { await model.load(destination, product: product, consent: model.needsConsent) }
+                }
+            }
+        }
+    }
+}
+
+struct FeedbackComposeView: View {
     @ObservedObject private var accounts: AccountStore
     @StateObject private var model: SupportCenterStore
-    @State private var destination: SupportDestination
     @State private var description: String
     @State private var screenshots: [FeedbackScreenshot]
     @State private var isImportingScreenshots = false
     @State private var pendingSubmission: SubmissionDraft?
     @State private var product = "www"
-    @State private var requestedTicket: String?
     @Environment(\.dismiss) private var dismiss
     private let openedFromLink: Bool
-    private let boardProduct: String?
-    private var filter: String? { destination == .board ? boardProduct : managedProduct }
-    @State private var managedProduct: String?
     @State private var category = "problem"
-    @State private var browser: SupportBrowserPage?
     @State private var nativeTicket: SupportTicketPage?
     @State private var screenshotPreview: FeedbackScreenshot?
-    @State private var showLogin = false
     @State private var confirmSubmit = false
     @ObservedObject private var logs: DiagnosticLogStore
     @State private var snapshot: FeedbackDiagnostics?
     @Environment(\.requestFeedbackLogin) private var requestLogin
     @State private var deferredLogin: String?
     @State private var showTools = false
-    @State private var showWebsite = false
     @State private var isTestFlight = false
     @State private var visibilityID = UUID()
-    @State private var pendingShareClear: SharedFeedbackClearRequest?
     @Environment(\.screenshotFeedbackCoordinator) private var screenshotFeedback
-    private let sharedHistory = SharedFeedbackHistory()
     @FocusState private var descriptionFocused: Bool
 
     private struct SubmissionDraft {
@@ -46,27 +75,13 @@ struct SupportCenterView: View {
         let identity: UUID
     }
 
-    init(logs: DiagnosticLogStore, accounts: AccountStore, initialIssueDescription: String = "",
-         entry: SupportLink? = nil, service: SupportCenterServing = SupportCenterService()) {
+    init(logs: DiagnosticLogStore, accounts: AccountStore, initialProduct: String = "www",
+         initialIssueDescription: String = "", openedFromLink: Bool = false,
+         service: SupportCenterServing = SupportCenterService()) {
         self.logs = logs
         self.accounts = accounts
-        openedFromLink = entry != nil
-        switch entry ?? .compose(nil) {
-        case .compose(let product):
-            _product = State(initialValue: product ?? "www")
-            _destination = State(initialValue: .compose)
-            boardProduct = nil
-        case .tickets(let id):
-            _requestedTicket = State(initialValue: id)
-            _destination = State(initialValue: .tickets)
-            boardProduct = nil
-        case .board(let product):
-            boardProduct = product
-            _destination = State(initialValue: .board)
-        case .roadmap:
-            boardProduct = nil
-            _destination = State(initialValue: .board)
-        }
+        self.openedFromLink = openedFromLink
+        _product = State(initialValue: initialProduct)
         _description = State(initialValue: initialIssueDescription)
         _screenshots = State(initialValue: [])
         _model = StateObject(wrappedValue: SupportCenterStore(accounts: accounts, service: service))
@@ -74,40 +89,20 @@ struct SupportCenterView: View {
 
     var body: some View {
         Form {
-            if destination == .compose {
-                if model.receipt == nil {
-                    HStack(spacing: 12) {
-                        Label("反馈仅发给应用维护者", systemImage: "lock.fill")
-                            .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                        Image("MailCloud").resizable().scaledToFit().frame(width: 100).accessibilityHidden(true)
-                    }
-                    .listRowBackground(Color.accentColor.opacity(0.08))
+            if model.receipt == nil {
+                HStack(spacing: 12) {
+                    Label("反馈仅发给应用维护者", systemImage: "lock.fill")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Image("MailCloud").resizable().scaledToFit().frame(width: 100).accessibilityHidden(true)
                 }
-                TestFlightFeedbackSection(appName: "云乐坊", isTestFlight: isTestFlight)
-                    .accessibilityIdentifier("feedback.testflight")
-            } else {
-                Button("返回反馈表单") { requestedTicket = nil; destination = .compose }
+                .listRowBackground(Color.accentColor.opacity(0.08))
             }
-            if let error = model.error {
-                Section {
-                    Text(error).accessibilityIdentifier("support.center.error")
-                    if model.needsConsent {
-                        Button("允许使用当前账号") { Task { await model.load(destination, product: filter, consent: true) } }
-                    } else {
-                        Button("重试连接") { Task { await model.load(destination, product: filter) } }
-                    }
-                }
-            }
-            switch destination {
-            case .compose: compose
-            case .tickets: tickets
-            case .board: board
-            case .manage: management
-            }
-            if destination == .compose { supportLinks }
+            SupportErrorSection(model: model, destination: .compose)
+            compose
         }
-        .navigationTitle(destination == .compose ? "反馈与建议" : destination.title)
+        .navigationTitle("提交反馈")
+        .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             if openedFromLink {
@@ -120,7 +115,7 @@ struct SupportCenterView: View {
                     Button { descriptionFocused = false } label: { Label("收起键盘", systemImage: "keyboard.chevron.compact.down") }
                         .accessibilityIdentifier("feedback.dismiss-keyboard")
                 }
-                if destination == .compose && model.receipt == nil {
+                if model.receipt == nil {
                     Button("提交") { prepare() }
                         .disabled(!canSubmit)
                         .accessibilityIdentifier("support.center.submit")
@@ -130,7 +125,6 @@ struct SupportCenterView: View {
         .task { isTestFlight = await TestFlightDistribution.current() }
         .onAppear { screenshotFeedback?.feedbackVisibilityChanged(visibilityID, visible: true) }
         .onDisappear { screenshotFeedback?.feedbackVisibilityChanged(visibilityID, visible: false) }
-        .sheet(isPresented: $showWebsite) { SupportWebsiteView(accounts: accounts) }
         .sheet(isPresented: $showTools, onDismiss: {
             if let text = deferredLogin { deferredLogin = nil; requestLogin?(text) }
         }) {
@@ -142,54 +136,33 @@ struct SupportCenterView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { showTools = false } } }
             }
         }
-        .confirmationDialog("清除本机分享反馈记录？", isPresented: Binding(
-            get: { pendingShareClear != nil }, set: { if !$0 { pendingShareClear = nil } }),
-            titleVisibility: .visible, presenting: pendingShareClear) { request in
-            Button("清除本机记录", role: .destructive) {
-                do { try sharedHistory.clear(expected: request.context); request.completed(nil) }
-                catch { request.completed(error) }
-                pendingShareClear = nil
-            }
-            Button("取消", role: .cancel) { pendingShareClear = nil }
-        } message: { _ in Text("只清除本机保存的访问链接，不会删除支持中心的工单。") }
-        .task(id: loadID) { await model.load(destination, product: filter) }
-        .loadingOverlay(model.isLoading, hasContent: model.hasLoaded || destination == .compose, label: "正在连接支持中心") {
-            await model.load(destination, product: filter)
-        }
-        .onChange(of: model.access?.userID) { _ in
-            if let ticket = requestedTicket, let access = model.access, access.userID != nil, destination == .tickets {
-                requestedTicket = nil
-                nativeTicket = SupportTicketPage(ticketID: ticket, access: access)
-            }
+        .task(id: accounts.identityGeneration) { await model.load(.compose) }
+        .loadingOverlay(model.isLoading, hasContent: true, label: "正在连接支持中心") {
+            await model.load(.compose)
         }
         .onChange(of: accounts.identityGeneration) { _ in
-            if !showLogin { requestedTicket = nil }
-            browser = nil; nativeTicket = nil; confirmSubmit = false; description = ""; managedProduct = nil
+            nativeTicket = nil
+            confirmSubmit = false
+            description = ""
             screenshotPreview = nil
             screenshots = []
-            deferredLogin = nil; showTools = false; showWebsite = false; pendingShareClear = nil
-            snapshot = nil; pendingSubmission = nil
+            deferredLogin = nil
+            showTools = false
+            snapshot = nil
+            pendingSubmission = nil
             model.identityChanged()
         }
-        .onChange(of: destination) { _ in browser = nil; confirmSubmit = false; descriptionFocused = false }
         .onChange(of: logs.scopeGeneration) { _ in
             snapshot = nil; pendingSubmission = nil; confirmSubmit = false
             model.discardPendingDiagnostics()
         }
         .onChange(of: category) { _ in snapshot = nil }
         .onChange(of: product) { _ in snapshot = nil }
-        .sheet(item: $browser) { page in
-            SupportBrowserView(page: page).id(accounts.identityGeneration)
-        }
         .sheet(item: $nativeTicket) { page in
             SupportTicketView(page: page).id(accounts.identityGeneration)
         }
         .sheet(item: $screenshotPreview) { screenshot in
             NavigationStack { ScreenshotPreview(data: screenshot.data, imageLabel: "待提交的截图预览") }
-        }
-        .sheet(isPresented: $showLogin) {
-            LoginView(continuationMessage: "登录后，支持中心会使用当前账号查看你的工单和管理权限。")
-                .environmentObject(accounts)
         }
         .confirmationDialog("提交这条私密反馈？", isPresented: $confirmSubmit, titleVisibility: .visible,
                             presenting: pendingSubmission) { draft in
@@ -209,7 +182,9 @@ struct SupportCenterView: View {
         .id(accounts.identityGeneration)
         .interactiveDismissDisabled(model.isSubmitting || isImportingScreenshots)
         .navigationBarBackButtonHidden(model.isSubmitting)
-        .onDisappear { if !showTools && !showWebsite && browser == nil && nativeTicket == nil && screenshotPreview == nil { model.close() } }
+        .onDisappear {
+            if !showTools && nativeTicket == nil && screenshotPreview == nil { model.close() }
+        }
     }
 
     private var canSubmit: Bool {
@@ -225,30 +200,6 @@ struct SupportCenterView: View {
             scope: logs.scopeGeneration, identity: accounts.identityGeneration)
         confirmSubmit = true
     }
-
-    @ViewBuilder private var supportLinks: some View {
-        Section {
-            if accounts.user != nil { Button("我的反馈") { destination = .tickets } }
-            Button { descriptionFocused = false; showTools = true } label: {
-                Label("诊断与支持", systemImage: "stethoscope")
-            }.accessibilityIdentifier("feedback.tools")
-            Button { showWebsite = true } label: {
-                Label("完整支持中心", systemImage: "globe")
-            }.accessibilityIdentifier("feedback.support-website")
-            Menu("更多") {
-                Button("需求墙与路线图") { destination = .board }
-                if accounts.user != nil { Button("反馈管理") { destination = .manage } }
-            }
-        } footer: { Text("需要通过邮件或微信联系？请打开“诊断与支持”。") }
-        .disabled(model.isSubmitting || isImportingScreenshots)
-        SharedFeedbackReceiptsSection(accounts: accounts, history: sharedHistory,
-            onOpen: { nativeTicket = $0 },
-            onRequestClear: { pendingShareClear = SharedFeedbackClearRequest(context: $0, completed: $1) })
-            .id(accounts.identityGeneration)
-            .disabled(model.isSubmitting)
-    }
-
-    private var loadID: String { "\(accounts.identityGeneration)|\(destination.rawValue)|\(filter ?? "")" }
 
     @ViewBuilder private var compose: some View {
         if let receipt = model.receipt {
@@ -298,16 +249,124 @@ struct SupportCenterView: View {
                     .disabled(model.isSubmitting || accounts.isRestoring || logs.accountID != accounts.user?.id)
                     .id(logs.scopeGeneration.uuidString + product)
             }
+            Section {
+                Button { descriptionFocused = false; showTools = true } label: {
+                    SupportMenuLabel("诊断与支持", icon: .system("stethoscope"))
+                }
+                .tint(.primary)
+                .supportMenuRow()
+                .accessibilityIdentifier("feedback.tools")
+            } footer: { Text("需要上传完整诊断日志，或通过邮件、微信联系支持？可打开“诊断与支持”。") }
+            .disabled(model.isSubmitting || isImportingScreenshots)
+            if isTestFlight {
+                Section {
+                    DisclosureGroup("TestFlight 截图反馈指引") {
+                        Text("截屏后打开系统截屏预览，选择“共享 Beta 版反馈”。也可以在 TestFlight 中选择云乐坊，点“发送反馈”，再选择“包括截屏”。提交前请遮挡个人信息。")
+                            .font(.subheadline)
+                        Link(destination: URL(string: "https://support.yunle.fun/testflight")!) {
+                            SupportMenuLabel("查看截图反馈指引", icon: .system("viewfinder"), external: true)
+                        }
+                        .supportMenuRow()
+                        .accessibilityIdentifier("feedback.testflight.guide")
+                        Link(destination: URL(string: "https://testflight.apple.com/")!) {
+                            SupportMenuLabel("Apple 官方 TestFlight 指引", icon: .system("apple.logo"), external: true)
+                        }
+                        .supportMenuRow()
+                        .accessibilityIdentifier("feedback.testflight.official")
+                    }
+                }
+                .accessibilityIdentifier("feedback.testflight.section")
+            }
             if accounts.user == nil {
                 Text("可直接以访客身份反馈。请保存提交后的私密链接，方便查看回复。").font(.footnote).foregroundStyle(.secondary)
             }
         }
     }
+}
+
+struct MyFeedbackView: View {
+    @ObservedObject private var accounts: AccountStore
+    @StateObject private var model: SupportCenterStore
+    @State private var requestedTicket: String?
+    @Environment(\.dismiss) private var dismiss
+    private let openedFromLink: Bool
+    @State private var nativeTicket: SupportTicketPage?
+    @State private var showLogin = false
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var sharedModel = SharedFeedbackReceiptsModel()
+    @State private var pendingShareClear: SharedFeedbackContext?
+
+    init(accounts: AccountStore, requestedTicket: String? = nil, openedFromLink: Bool = false,
+         service: SupportCenterServing = SupportCenterService()) {
+        self.accounts = accounts
+        self.openedFromLink = openedFromLink
+        _requestedTicket = State(initialValue: requestedTicket)
+        _model = StateObject(wrappedValue: SupportCenterStore(accounts: accounts, service: service))
+    }
+
+    var body: some View {
+        Form {
+            if accounts.user != nil { SupportErrorSection(model: model, destination: .tickets) }
+            tickets
+            SharedFeedbackReceiptsSection(model: sharedModel, reload: reloadShared,
+                onOpen: { nativeTicket = $0 }, onRequestClear: { pendingShareClear = $0 })
+        }
+        .navigationTitle("我的反馈")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if openedFromLink {
+                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
+            }
+        }
+        .task(id: accounts.identityGeneration) {
+            reloadShared()
+            if accounts.user != nil { await model.load(.tickets) }
+        }
+        .onChange(of: accounts.isRestoring) { _ in reloadShared() }
+        .onChange(of: scenePhase) { if $0 == .active { reloadShared() } }
+        .loadingOverlay(model.isLoading, hasContent: model.hasLoaded || !sharedModel.records.isEmpty, label: "正在连接支持中心") {
+            await model.load(.tickets)
+        }
+        .onChange(of: model.access?.userID) { _ in
+            if let ticket = requestedTicket, let access = model.access, access.userID != nil {
+                requestedTicket = nil
+                nativeTicket = SupportTicketPage(ticketID: ticket, access: access)
+            }
+        }
+        .onChange(of: accounts.identityGeneration) { _ in
+            if !showLogin { requestedTicket = nil }
+            showLogin = false
+            nativeTicket = nil
+            pendingShareClear = nil
+            model.identityChanged()
+        }
+        .confirmationDialog("清除本机分享反馈记录？", isPresented: Binding(
+            get: { pendingShareClear != nil }, set: { if !$0 { pendingShareClear = nil } }),
+            titleVisibility: .visible, presenting: pendingShareClear) { request in
+            Button("清除本机记录", role: .destructive) {
+                sharedModel.clear(request)
+                pendingShareClear = nil
+            }
+            Button("取消", role: .cancel) { pendingShareClear = nil }
+        } message: { _ in Text("只清除本机保存的访问链接，不会删除支持中心的工单。") }
+        .sheet(item: $nativeTicket) { page in
+            SupportTicketView(page: page).id(accounts.identityGeneration)
+        }
+        .sheet(isPresented: $showLogin) {
+            LoginView(continuationMessage: "登录后，支持中心会使用当前账号查看你的工单。")
+                .environmentObject(accounts)
+        }
+        .onDisappear { if !showLogin && nativeTicket == nil { model.close() } }
+    }
+
+    private func reloadShared() {
+        sharedModel.reload(userID: accounts.user?.id, isRestoring: accounts.isRestoring)
+    }
 
     @ViewBuilder private var tickets: some View {
         if accounts.user == nil {
             Section {
-                Text("请使用提交反馈时的账号登录。访客请打开保存的私密链接。")
+                Text("登录后可查看当前账号提交的反馈工单。通过系统分享提交的访客工单会显示在下方。")
                 Button("登录云乐坊") { showLogin = true }
             }
         } else if let page = model.tickets, let access = model.access {
@@ -322,6 +381,7 @@ struct SupportCenterView: View {
                             Text("\(SupportProduct.title(ticket.productId)) · \(ticket.statusTitle)").font(.caption).foregroundStyle(.secondary)
                         }
                     }
+                    .tint(.primary)
                 }
                 if page.nextCursor != nil {
                     Button("加载更多工单") { Task { await model.load(.tickets, more: true) } }.disabled(model.isLoading)
@@ -329,21 +389,166 @@ struct SupportCenterView: View {
             }
         }
     }
+}
+
+struct SupportBoardView: View {
+    @ObservedObject private var accounts: AccountStore
+    @StateObject private var model: SupportCenterStore
+    @Environment(\.dismiss) private var dismiss
+    private let openedFromLink: Bool
+    private let boardProduct: String?
+    @State private var browser: SupportBrowserPage?
+    @State private var selectedItem: SupportBoardItem?
+
+    init(accounts: AccountStore, boardProduct: String? = nil, openedFromLink: Bool = false,
+         service: SupportCenterServing = SupportCenterService()) {
+        self.accounts = accounts
+        self.openedFromLink = openedFromLink
+        self.boardProduct = boardProduct
+        _model = StateObject(wrappedValue: SupportCenterStore(accounts: accounts, service: service))
+    }
+
+    var body: some View {
+        Form {
+            SupportErrorSection(model: model, destination: .board, product: boardProduct)
+            board
+        }
+        .navigationTitle("需求墙与路线图")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if openedFromLink {
+                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
+            }
+        }
+        .navigationDestination(isPresented: Binding(
+            get: { selectedItem != nil },
+            set: { if !$0 { selectedItem = nil } }
+        )) {
+            if let item = selectedItem {
+                SupportBoardDetail(item: item, accounts: accounts)
+            }
+        }
+        .task(id: "\(accounts.identityGeneration)|\(boardProduct ?? "")") {
+            await model.load(.board, product: boardProduct)
+        }
+        .loadingOverlay(model.isLoading, hasContent: model.hasLoaded, label: "正在连接支持中心") {
+            await model.load(.board, product: boardProduct)
+        }
+        .onChange(of: accounts.identityGeneration) { _ in
+            browser = nil
+            selectedItem = nil
+            model.identityChanged()
+        }
+        .sheet(item: $browser) { page in
+            SupportBrowserView(page: page).id(accounts.identityGeneration)
+        }
+        .onDisappear { if browser == nil && selectedItem == nil { model.close() } }
+    }
 
     @ViewBuilder private var board: some View {
         Section {
             if model.hasLoaded && model.board.isEmpty { Text("暂时没有公开需求。").foregroundStyle(.secondary) }
             ForEach(model.board) { item in
-                NavigationLink {
-                    SupportBoardDetail(item: item, access: model.access)
-                } label: { boardRow(item) }
+                Button { selectedItem = item } label: {
+                    HStack(spacing: 12) {
+                        boardRow(item)
+                        Spacer(minLength: 8)
+                        rowChevron
+                    }
+                    .contentShape(Rectangle())
+                }
+                .tint(.primary)
             }
             if model.boardCursor != nil {
                 Button("加载更多需求") { Task { await model.load(.board, product: boardProduct, more: true) } }.disabled(model.isLoading)
             }
         } header: { Text("公开需求与产品进展") }
         footer: { Text("查看大家关心的问题。投票与完整路线图可在支持中心网页中继续。") }
-        Section { Button("查看路线图") { open(path: "roadmap") } }
+        Section {
+            Button { open(path: "roadmap") } label: {
+                SupportMenuLabel("查看路线图", icon: .system("globe"), external: true)
+            }
+            .tint(.primary)
+            .supportMenuRow()
+        }
+    }
+
+    private func open(path: String) { browser = SupportBrowserPage(url: SupportCenterService.pageURL(path: path), access: model.access) }
+}
+
+struct SupportManagementView: View {
+    @ObservedObject private var accounts: AccountStore
+    @StateObject private var model: SupportCenterStore
+    @Environment(\.dismiss) private var dismiss
+    private let openedFromLink: Bool
+    @State private var managedProduct: String?
+    @State private var showLogin = false
+    @State private var browser: SupportBrowserPage?
+    @State private var detail: DetailDestination?
+
+    private enum DetailDestination {
+        case board(SupportBoardItem)
+        case privateFeedback(SupportPrivateItem)
+    }
+
+    init(accounts: AccountStore, openedFromLink: Bool = false,
+         service: SupportCenterServing = SupportCenterService()) {
+        self.accounts = accounts
+        self.openedFromLink = openedFromLink
+        _model = StateObject(wrappedValue: SupportCenterStore(accounts: accounts, service: service))
+    }
+
+    var body: some View {
+        Form {
+            if accounts.user != nil { SupportErrorSection(model: model, destination: .manage, product: managedProduct) }
+            management
+        }
+        .navigationTitle("反馈管理")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if openedFromLink {
+                ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } }
+            }
+        }
+        .navigationDestination(isPresented: Binding(
+            get: { detail != nil },
+            set: { if !$0 { detail = nil } }
+        )) {
+            switch detail {
+            case .privateFeedback(let item):
+                SupportPrivateDetail(item: item, accounts: accounts)
+            case .board(let item):
+                SupportBoardDetail(item: item, accounts: accounts)
+            case nil:
+                EmptyView()
+            }
+        }
+        .task(id: "\(accounts.identityGeneration)|\(managedProduct ?? "")") {
+            guard accounts.user != nil else { return }
+            await model.load(.manage, product: managedProduct)
+        }
+        .loadingOverlay(model.isLoading, hasContent: model.hasLoaded, label: "正在连接支持中心") {
+            await model.load(.manage, product: managedProduct)
+        }
+        .onChange(of: accounts.identityGeneration) { _ in
+            browser = nil
+            detail = nil
+            managedProduct = nil
+            showLogin = false
+            model.identityChanged()
+        }
+        .sheet(item: $browser) { page in
+            SupportBrowserView(page: page).id(accounts.identityGeneration)
+        }
+        .sheet(isPresented: $showLogin) {
+            LoginView(continuationMessage: "登录后，支持中心会使用当前账号查看你的工单和管理权限。")
+                .environmentObject(accounts)
+        }
+        .onDisappear {
+            if browser == nil && !showLogin && detail == nil {
+                model.close()
+            }
+        }
     }
 
     @ViewBuilder private var management: some View {
@@ -361,14 +566,18 @@ struct SupportCenterView: View {
             Section("私密反馈") {
                 if dashboard.privateFeedback.items.isEmpty { Text("当前没有私密反馈。").foregroundStyle(.secondary) }
                 ForEach(dashboard.privateFeedback.items) { item in
-                    NavigationLink {
-                        SupportPrivateDetail(item: item, access: model.access)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(item.description).lineLimit(3)
-                            Text("\(item.sourceSummary) · \(item.statusTitle)").font(.caption).foregroundStyle(.secondary)
-                        }.padding(.vertical, 4)
+                    Button { detail = .privateFeedback(item) } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(item.description).foregroundStyle(.primary).lineLimit(3)
+                                Text("\(item.sourceSummary) · \(item.statusTitle)").font(.caption).foregroundStyle(.secondary)
+                            }.padding(.vertical, 4)
+                            Spacer(minLength: 8)
+                            rowChevron
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .tint(.primary)
                 }
                 if dashboard.privateFeedback.nextCursor != nil {
                     Button("下一页私密反馈") { Task { await model.load(.manage, product: dashboard.productId, more: true) } }
@@ -377,27 +586,47 @@ struct SupportCenterView: View {
             }
             Section("公开需求") {
                 ForEach(dashboard.feedback.items) { item in
-                    NavigationLink { SupportBoardDetail(item: item, access: model.access) } label: { boardRow(item) }
+                    Button { detail = .board(item) } label: {
+                        HStack(spacing: 12) {
+                            boardRow(item)
+                            Spacer(minLength: 8)
+                            rowChevron
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .tint(.primary)
                 }
-                Button("打开完整反馈管理") { open(path: "manage") }
+                Button { open(path: "manage") } label: {
+                    SupportMenuLabel("打开完整反馈管理", icon: .system("globe"), external: true)
+                }
+                .tint(.primary)
+                .supportMenuRow()
             }
         }
     }
 
-    private func boardRow(_ item: SupportBoardItem) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(item.title).font(.headline)
-            Text("\(SupportProduct.title(item.productId)) · \(item.statusTitle) · \(item.voteCount) 票")
-                .font(.caption).foregroundStyle(.secondary)
-        }.padding(.vertical, 4)
-    }
     private func open(path: String) { browser = SupportBrowserPage(url: SupportCenterService.pageURL(path: path), access: model.access) }
+}
+
+private var rowChevron: some View {
+    Image(systemName: "chevron.right")
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(.tertiary)
+        .accessibilityHidden(true)
+}
+
+private func boardRow(_ item: SupportBoardItem) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+        Text(item.title).font(.headline).foregroundStyle(.primary)
+        Text("\(SupportProduct.title(item.productId)) · \(item.statusTitle) · \(item.voteCount) 票")
+            .font(.caption).foregroundStyle(.secondary)
+    }.padding(.vertical, 4)
 }
 
 private struct SupportBoardDetail: View {
     let item: SupportBoardItem
-    let access: SupportAccess?
-    @State private var browser: SupportBrowserPage?
+    @ObservedObject var accounts: AccountStore
+    @State private var showWebsite = false
     var body: some View {
         List {
             Section {
@@ -408,20 +637,25 @@ private struct SupportBoardDetail: View {
             }
             if let response = item.officialResponse, !response.isEmpty { Section("官方回复") { Text(response).textSelection(.enabled) } }
             Section {
-                Button("在支持中心继续") {
-                    browser = SupportBrowserPage(url: SupportCenterService.pageURL(path: "feedback/" + item.id), access: access)
+                Button { showWebsite = true } label: {
+                    SupportMenuLabel("在支持中心继续", icon: .system("globe"), external: true)
                 }
+                .tint(.primary)
+                .supportMenuRow()
             }
         }
         .navigationTitle("需求详情").navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $browser) { SupportBrowserView(page: $0) }
+        .sheet(isPresented: $showWebsite) {
+            SupportWebsiteView(accounts: accounts, url: SupportCenterService.pageURL(path: "feedback/" + item.id))
+        }
+        .onChange(of: accounts.identityGeneration) { _ in showWebsite = false }
     }
 }
 
 private struct SupportPrivateDetail: View {
     let item: SupportPrivateItem
-    let access: SupportAccess?
-    @State private var browser: SupportBrowserPage?
+    @ObservedObject var accounts: AccountStore
+    @State private var showWebsite = false
     var body: some View {
         List {
             Section {
@@ -435,13 +669,17 @@ private struct SupportPrivateDetail: View {
                 Text(item.id).font(.caption.monospaced()).textSelection(.enabled)
             }
             Section {
-                Button("处理工单与回复") {
-                    let path = item.ticketId.map { "manage/tickets/" + $0 } ?? "manage"
-                    browser = SupportBrowserPage(url: SupportCenterService.pageURL(path: path), access: access)
+                Button { showWebsite = true } label: {
+                    SupportMenuLabel("处理工单与回复", icon: .system("globe"), external: true)
                 }
+                .tint(.primary)
+                .supportMenuRow()
             }
         }
         .navigationTitle("私密反馈").navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $browser) { SupportBrowserView(page: $0) }
+        .sheet(isPresented: $showWebsite) {
+            SupportWebsiteView(accounts: accounts, url: SupportCenterService.pageURL(path: item.ticketId.map { "manage/tickets/" + $0 } ?? "manage"))
+        }
+        .onChange(of: accounts.identityGeneration) { _ in showWebsite = false }
     }
 }

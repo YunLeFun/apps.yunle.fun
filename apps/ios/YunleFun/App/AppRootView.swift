@@ -312,7 +312,7 @@ struct AppRootView: View {
                 awaitingGamePresentationDismissal = false
                 drainDeferredGameLaunch()
             }) { intent in
-                LoginView(continuationMessage: "登录后返回反馈与建议，并保留问题描述。上传前仍需重新预览并确认。",
+                LoginView(continuationMessage: "登录后返回提交反馈，并保留问题描述。上传前仍需重新预览并确认。",
                           continuation: intent.continuation,
                           onCommitted: { success in
                     feedbackLogin.committed(success, current: accountBoundary, isUsable: accounts.user?.isUsable == true,

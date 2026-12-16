@@ -15,6 +15,9 @@ final class ScreenshotPreviewOrientationUITests: XCTestCase {
         let app = XCUIApplication(); app.launch()
         XCTAssertTrue(app.tabBars.buttons["我"].waitForExistence(timeout: 20)); app.tabBars.buttons["我"].tap()
         let entry = app.buttons["me.feedback"]; reveal(entry, in: app); entry.tap()
+        let compose = app.buttons["support.compose"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 5))
+        compose.tap()
         let field = app.textViews["feedback.description"]
         XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("Synthetic landscape preview draft")
         app.buttons["feedback.dismiss-keyboard"].tap()

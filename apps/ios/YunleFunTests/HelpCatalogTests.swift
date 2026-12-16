@@ -168,4 +168,11 @@ final class HelpCatalogTests: XCTestCase {
             }
         }
     }
+
+    func testReportsFAQCanBeFoundByKeywordAndHasValidSymbol() throws {
+        let results = HelpCatalog.filter(query: "举报").faqs
+        XCTAssertTrue(results.contains { $0.id == "reports" })
+        let reports = try XCTUnwrap(results.first { $0.id == "reports" })
+        XCTAssertNotNil(UIImage(systemName: reports.systemImage))
+    }
 }

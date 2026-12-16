@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `fun`.yunle.apps.account.AccountStore
+import `fun`.yunle.apps.community.CommunityServing
 import `fun`.yunle.apps.diagnostics.DiagnosticClientContext
 import `fun`.yunle.apps.diagnostics.DiagnosticLogEntry
 import `fun`.yunle.apps.diagnostics.DiagnosticLogLevel
@@ -96,6 +97,7 @@ import `fun`.yunle.apps.support.SupportTicketScreenshot
 import `fun`.yunle.apps.support.SupportTicketServing
 import `fun`.yunle.apps.support.SupportTicketSnapshot
 import `fun`.yunle.apps.support.SupportUrlRules
+import `fun`.yunle.apps.ui.community.MyReportsContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -116,6 +118,7 @@ private data class TicketViewerTarget(
 internal fun SupportCenterSheet(
     accounts: AccountStore,
     supportService: SupportCenterServing,
+    communityService: CommunityServing,
     ticketService: SupportTicketServing,
     shareHistory: SharedFeedbackHistoryStore,
     appVersionName: String,
@@ -208,7 +211,9 @@ internal fun SupportCenterSheet(
             lastActiveAccountId = overview.activeID
             controller.identityChanged()
         }
-        controller.load(destination = destination, product = manageProduct)
+        if (destination != SupportDestination.REPORTS) {
+            controller.load(destination = destination, product = manageProduct)
+        }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -225,7 +230,7 @@ internal fun SupportCenterSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "支持中心",
+                    text = "支持与反馈",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics { heading() },
@@ -255,60 +260,62 @@ internal fun SupportCenterSheet(
                 }
             }
 
-            if (needsConsent) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+            if (destination != SupportDestination.REPORTS) {
+                if (needsConsent) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = "需要授权支持中心读取当前云乐坊账号身份，以提交账号工单或查看历史记录。",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    controller.load(
-                                        destination = destination,
-                                        product = manageProduct,
-                                        consent = true,
-                                    )
-                                }
-                            },
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("授权并连接")
+                            Text(
+                                text = "需要授权支持中心读取当前云乐坊账号身份，以提交账号工单或查看历史记录。",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        controller.load(
+                                            destination = destination,
+                                            product = manageProduct,
+                                            consent = true,
+                                        )
+                                    }
+                                },
+                            ) {
+                                Text("授权并连接")
+                            }
                         }
                     }
-                }
-            } else if (!error.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                } else if (!error.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = error.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = {
-                                scope.launch {
-                                    controller.load(destination = destination, product = manageProduct)
-                                }
-                            },
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("重试")
+                            Text(
+                                text = error.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        controller.load(destination = destination, product = manageProduct)
+                                    }
+                                },
+                            ) {
+                                Text("重试")
+                            }
                         }
                     }
                 }
@@ -512,6 +519,15 @@ internal fun SupportCenterSheet(
                     }
                 }
 
+                SupportDestination.REPORTS -> MyReportsContent(
+                    accounts = accounts,
+                    service = communityService,
+                    onNavigateToMe = onNavigateToMe,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 200.dp, max = 480.dp)
+                        .verticalScroll(rememberScrollState()),
+                )
                 SupportDestination.BOARD -> {
                     Box(
                         modifier = Modifier
@@ -1040,7 +1056,7 @@ internal fun HelpAndDiagnosticsSheet(
                             onDismiss()
                             onOpenSupportCenter()
                         }) {
-                            Text("打开支持中心")
+                            Text("打开支持与反馈")
                         }
                     }
                     Row(

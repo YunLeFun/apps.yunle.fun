@@ -318,6 +318,15 @@ enum HelpCatalog {
             tint: .green,
             action: .feedback(title: "前往反馈与建议", accessibilityID: "help.faq.action.feedback"),
             keywords: ["反馈", "截图", "诊断", "访客", "工单", "回复", "截屏", "邮件", "微信", "诊断与支持"]
+        ),
+        HelpFAQItem(
+            id: "reports",
+            question: "如何举报应用或评价，在哪里查看进度？",
+            answer: "在应用详情页进入「评分与评价」即可举报应用或单条评价。提交后，可直接在评价页底部或前往「我 › 支持与反馈 › 我的举报」查看处理状态。",
+            systemImage: "flag.fill",
+            tint: .orange,
+            action: nil,
+            keywords: ["举报", "我的举报", "违规", "审核", "评价", "进度"]
         )
     ]
 

@@ -692,6 +692,7 @@ internal class SupportCenterController(
     ) {
         if (accounts.currentBoundary != boundary) identityChanged()
         if (_isSubmitting.value) return
+        if (destination == SupportDestination.REPORTS) return
         val opBoundary = boundary
         val op = UUID.randomUUID()
         operationId = op
@@ -704,6 +705,7 @@ internal class SupportCenterController(
         }
         try {
             when (destination) {
+                SupportDestination.REPORTS -> Unit
                 SupportDestination.BOARD -> {
                     if (!more) {
                         _board.value = emptyList()

@@ -125,7 +125,6 @@ internal fun MeScreen(
     onOpenLegacyMigration: () -> Unit = {},
     onOpenMyWorkshops: () -> Unit = {},
     onOpenWorkshopLookup: () -> Unit = {},
-    onOpenMyReports: () -> Unit = {},
     onOpenWallet: () -> Unit = {},
     onOpenMyApplications: () -> Unit = {},
     onOpenAssistant: () -> Unit = {},
@@ -405,12 +404,6 @@ internal fun MeScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MeMenuRow(
-                        title = "我的举报",
-                        subtitle = "查看应用或评价举报与审核结果",
-                        onClick = onOpenMyReports,
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    MeMenuRow(
                         title = "我的应用发布",
                         subtitle = "新建、编辑、投稿审核与管理云应用",
                         onClick = onOpenMyApplications,
@@ -437,8 +430,8 @@ internal fun MeScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MeMenuRow(
-                        title = "支持中心与反馈",
-                        subtitle = "提交问题反馈、查看需求墙与我的反馈工单",
+                        title = "支持与反馈",
+                        subtitle = "提交问题反馈、查看举报记录与需求墙",
                         onClick = onOpenSupportCenter,
                     )
                 }

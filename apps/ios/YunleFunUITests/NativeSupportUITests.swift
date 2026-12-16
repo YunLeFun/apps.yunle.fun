@@ -31,14 +31,31 @@ final class NativeSupportUITests: XCTestCase {
         reveal(add, in: app); add.tap()
         let cancel = app.buttons.matching(NSPredicate(format: "label == 'Cancel' OR label == '取消'")).firstMatch
         XCTAssertTrue(cancel.waitForExistence(timeout: 10)); cancel.tap()
-        XCTAssertTrue(app.navigationBars["反馈与建议"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["提交反馈"].waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Keep this screenshot feedback draft")
         XCTAssertFalse(app.buttons["feedback.screenshot.preview.0"].exists)
     }
 
+    func testSupportHubShowsDestinationsAndHidesAccountReportsForGuests() {
+        let app = XCUIApplication()
+        app.launch()
+        openSupportHub(app)
+        for id in ["support.compose", "support.tickets", "support.tools", "support.board", "feedback.support-website"] {
+            XCTAssertTrue(app.buttons[id].exists, id)
+        }
+        XCTAssertFalse(app.buttons["support.reports"].exists)
+        XCTAssertFalse(app.buttons["support.manage"].exists)
+        app.buttons["support.tickets"].tap()
+        let tickets = app.navigationBars["我的反馈"]
+        XCTAssertTrue(tickets.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["登录云乐坊"].exists)
+        tickets.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["支持与反馈"].waitForExistence(timeout: 5))
+    }
+
     func testCompleteSupportWebsiteOpensInsideTheApp() {
         let app = XCUIApplication(); app.launch()
-        openFeedback(app)
+        openSupportHub(app)
         let entry = app.buttons["feedback.support-website"]
         reveal(entry, in: app); entry.tap()
         let website = app.webViews.firstMatch
@@ -47,7 +64,7 @@ final class NativeSupportUITests: XCTestCase {
         XCTAssertTrue(app.buttons["support.browser.close"].exists)
         capture(app, "support-complete-website-in-app")
         app.buttons["support.browser.close"].tap()
-        XCTAssertTrue(app.navigationBars["反馈与建议"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["支持与反馈"].waitForExistence(timeout: 5))
     }
 
     func testOnlineFeedbackUsesNativeEditorAndPreservesExistingDraft() {
@@ -66,7 +83,7 @@ final class NativeSupportUITests: XCTestCase {
         XCTAssertEqual(attach.value as? String, "0")
         openTools(app)
         app.navigationBars["诊断与支持"].buttons["完成"].tap()
-        XCTAssertTrue(app.navigationBars["反馈与建议"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["提交反馈"].waitForExistence(timeout: 5))
         reveal(field, in: app, upward: false)
         XCTAssertEqual(field.value as? String, "Native online support draft")
     }
@@ -175,7 +192,7 @@ final class NativeSupportUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["登录并继续"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "上传前仍需重新预览并确认")).firstMatch.exists)
         app.buttons["取消"].tap()
-        XCTAssertTrue(app.navigationBars["反馈与建议"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["提交反馈"].waitForExistence(timeout: 5))
         reveal(field, in: app, upward: false)
         XCTAssertEqual(field.value as? String, "Native support draft")
         capture(app, "native-feedback-guest-draft")
@@ -231,10 +248,18 @@ final class NativeSupportUITests: XCTestCase {
         app.tabBars.buttons["我"].tap()
         XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
     }
-    private func openFeedback(_ app: XCUIApplication) {
+    private func openSupportHub(_ app: XCUIApplication) {
         openMe(app)
         let entry = app.buttons["me.feedback"]; reveal(entry, in: app); entry.tap()
-        XCTAssertTrue(app.navigationBars["反馈与建议"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["支持与反馈"].waitForExistence(timeout: 5))
+    }
+
+    private func openFeedback(_ app: XCUIApplication) {
+        openSupportHub(app)
+        let compose = app.buttons["support.compose"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 5))
+        compose.tap()
+        XCTAssertTrue(app.navigationBars["提交反馈"].waitForExistence(timeout: 5))
     }
     private func reveal(_ element: XCUIElement, in app: XCUIApplication, upward: Bool = true) {
         for _ in 0..<32 {

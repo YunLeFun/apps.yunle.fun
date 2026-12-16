@@ -98,12 +98,12 @@ final class ShareFeedbackEndToEndUITests: XCTestCase {
         capture(extensionUI, "share-received")
         extensionUI.buttons["share.feedback.done"].firstMatch.tap()
         app.activate()
-        openFeedback(app)
+        openMyFeedback(app)
         let ticket = app.buttons["feedback.shared.ticket"].firstMatch
         reveal(ticket, in: app); XCTAssertTrue(ticket.exists)
         capture(app, "share-receipt-in-app")
         // The same receipt must survive termination and account restoration.
-        app.terminate(); app.launch(); openFeedback(app)
+        app.terminate(); app.launch(); openMyFeedback(app)
         let restored = app.buttons["feedback.shared.ticket"].firstMatch
         reveal(restored, in: app); restored.tap()
         XCTAssertTrue(app.navigationBars["反馈工单"].waitForExistence(timeout: 25))
@@ -178,10 +178,26 @@ final class ShareFeedbackEndToEndUITests: XCTestCase {
         XCTAssertEqual((after["events"] as? [[String: Any]])?.count, (before["events"] as? [[String: Any]])?.count)
     }
 
-    private func openFeedback(_ app: XCUIApplication) {
+    private func openSupportHub(_ app: XCUIApplication) {
         XCTAssertTrue(app.tabBars.buttons["我"].waitForExistence(timeout: 20)); app.tabBars.buttons["我"].tap()
         let entry = app.buttons["me.feedback"]; reveal(entry, in: app); entry.tap()
-        XCTAssertTrue(app.navigationBars["反馈与建议"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["支持与反馈"].waitForExistence(timeout: 5))
+    }
+
+    private func openFeedback(_ app: XCUIApplication) {
+        openSupportHub(app)
+        let compose = app.buttons["support.compose"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 5))
+        compose.tap()
+        XCTAssertTrue(app.navigationBars["提交反馈"].waitForExistence(timeout: 5))
+    }
+
+    private func openMyFeedback(_ app: XCUIApplication) {
+        openSupportHub(app)
+        let tickets = app.buttons["support.tickets"]
+        XCTAssertTrue(tickets.waitForExistence(timeout: 5))
+        tickets.tap()
+        XCTAssertTrue(app.navigationBars["我的反馈"].waitForExistence(timeout: 5))
     }
 
     private func verifyNativeZoom(in app: XCUIApplication) {

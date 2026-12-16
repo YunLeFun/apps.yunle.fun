@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 
 internal enum class SupportDestination(val title: String) {
     COMPOSE("在线反馈"),
+    REPORTS("我的举报"),
     BOARD("需求墙"),
     MANAGE("反馈管理"),
 }

@@ -9,7 +9,7 @@ struct FeedbackView: View {
     var initialIssueDescription = ""
 
     var body: some View {
-        SupportCenterView(logs: logs, accounts: accounts, initialIssueDescription: initialIssueDescription)
+        FeedbackComposeView(logs: logs, accounts: accounts, initialIssueDescription: initialIssueDescription)
     }
 }
 
@@ -271,7 +271,6 @@ private enum FeedbackSheet: Identifiable {
     }
 }
 private struct FeedbackClearRequest { let scope: UUID; let accountGeneration: UUID }
-struct SharedFeedbackClearRequest { let context: SharedFeedbackContext; let completed: (Error?) -> Void }
 
 private struct DiagnosticUploadReviewSheet: View {
     let confirmation: DiagnosticUploadConfirmation

@@ -252,7 +252,7 @@ private struct ReportEditor: View {
                         ForEach(ReportReason.allCases) { Text($0.label).tag($0) }
                     }
                     TextEditor(text: $detail).frame(minHeight: 140).focused($editing).accessibilityLabel("补充说明（选填）")
-                } footer: { Text("补充说明 \(detail.utf16.count)/500 字符。举报提交后可在“我的举报”查看处理状态。") }
+                } footer: { Text("补充说明 \(detail.utf16.count)/500 字符。举报提交后可在本页底部或“我 › 支持与反馈 › 我的举报”查看处理状态。") }
                 if let error { Section {
                     Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red).accessibilityFocused($errorFocused)
                 } }

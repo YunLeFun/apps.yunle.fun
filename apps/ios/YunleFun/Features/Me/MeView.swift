@@ -18,7 +18,7 @@ struct MeView: View {
     private enum Shortcut: Hashable { case messages, wallet, applications, workshops }
 
     private enum Entry: Hashable {
-        case friends, code, security, profile, login, membership, history, accounts, settings, about, reports, help, feedback
+        case friends, code, security, profile, login, membership, history, accounts, settings, about, help, feedback
         case shortcut(Shortcut)
     }
 
@@ -101,13 +101,10 @@ struct MeView: View {
                     HelpView(logs: diagnostics, accounts: accounts, navigateTab: navigateTab)
                 }
                 .accessibilityIdentifier("me.help")
-                navigationRow("反馈与建议", systemImage: "bubble.left.and.bubble.right.fill", color: .blue, entry: .feedback) {
-                    FeedbackView(logs: diagnostics, accounts: accounts)
+                navigationRow("支持与反馈", systemImage: "bubble.left.and.bubble.right.fill", color: .blue, entry: .feedback) {
+                    SupportHubView(logs: diagnostics, accounts: accounts)
                 }
                 .accessibilityIdentifier("me.feedback")
-                if user != nil {
-                    navigationRow("我的举报", systemImage: "flag.fill", color: .blue, entry: .reports) { MyReportsView() }
-                }
                 navigationRow("关于云乐坊", systemImage: "info.circle", color: .gray, entry: .about) { AboutView() }
                     .accessibilityIdentifier("me.about")
             }
@@ -364,13 +361,8 @@ struct SettingsView: View {
 struct AboutView: View {
     @Environment(\.openURL) private var openURL
 
-    @State private var website: Website?
+    @State private var website: SupportWebsite?
     @State private var copyNotice: String?
-
-    private struct Website: Identifiable {
-        let url: URL
-        var id: URL { url }
-    }
 
     var body: some View {
         Form {
@@ -383,7 +375,7 @@ struct AboutView: View {
                 Text("下拉云居搜索应用和开发者，编辑后可撤销上一步。在正在运行列表中可一次结束所有会话。")
             }
             SupportSocialSection { url in
-                website = Website(url: url)
+                website = SupportWebsite(url: url)
             } copyOfficialAccount: { name in
                 UIPasteboard.general.string = name
                 let notice = "公众号名称已复制，请在微信中搜索“\(name)”。"
@@ -396,10 +388,7 @@ struct AboutView: View {
             SupportAppsSection(currentProductID: "yunlefun") { url in
                 openURL(url)
             }
-            Section {
-                Link("隐私政策", destination: SupportContactLinks.privacy)
-                Link("服务条款", destination: SupportContactLinks.terms)
-            }
+            LegalLinksSection(website: $website)
         }
         .navigationTitle("关于")
         .sheet(item: $website) { SafariView(url: $0.url) }

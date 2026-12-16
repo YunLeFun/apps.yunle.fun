@@ -615,7 +615,6 @@ class MainActivity : ComponentActivity() {
                                 onOpenLegacyMigration = { showLegacyMigration = true },
                                 onOpenMyWorkshops = { showMyWorkshops = true },
                                 onOpenWorkshopLookup = { showWorkshopLookup = true },
-                                onOpenMyReports = { showMyReports = true },
                                 onOpenWallet = { showWallet = true },
                                 onOpenMyApplications = { showMyApplications = true },
                                 onOpenAssistant = { showAssistant = true },
@@ -766,6 +765,10 @@ class MainActivity : ComponentActivity() {
                             onNavigateToMe = {
                                 reviewsApp = null
                                 selectedTab = AppTab.ME
+                            },
+                            onOpenMyReports = {
+                                reviewsApp = null
+                                showMyReports = true
                             },
                             onDismiss = { reviewsApp = null },
                         )
@@ -931,6 +934,7 @@ class MainActivity : ComponentActivity() {
                         SupportCenterSheet(
                             accounts = YunleContainer.accounts,
                             supportService = YunleContainer.supportService,
+                            communityService = YunleContainer.communityService,
                             ticketService = YunleContainer.supportTicketClient,
                             shareHistory = YunleContainer.sharedFeedbackHistory,
                             appVersionName = appVersionName,

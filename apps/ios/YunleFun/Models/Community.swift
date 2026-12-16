@@ -9,7 +9,7 @@ enum CommunityError: Error, Equatable {
         case .unauthorized: return "登录状态已失效，请重新登录。"
         case .forbidden: return "当前账号不能执行此操作。"
         case .notFound: return "应用或评价已不可用，请刷新查看。"
-        case .duplicate: return "你已举报过该内容，可在“我的举报”查看状态。"
+        case .duplicate: return "你已举报过该内容，可在本页底部或“我 › 支持与反馈 › 我的举报”查看状态。"
         case .throttled: return "操作较频繁，请稍后再试。"
         case .unavailable: return "暂时无法连接服务，请稍后重试。"
         case .identityChanged: return "账号已变化，请重新打开此页面。"

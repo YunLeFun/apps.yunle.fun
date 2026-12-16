@@ -1,5 +1,6 @@
 package `fun`.yunle.apps
 
+import `fun`.yunle.apps.account.AccountStore
 import `fun`.yunle.apps.account.AuthorizedAccount
 import `fun`.yunle.apps.diagnostics.DiagnosticClientContext
 import `fun`.yunle.apps.diagnostics.DiagnosticError
@@ -14,9 +15,11 @@ import `fun`.yunle.apps.diagnostics.DiagnosticUploadRules
 import `fun`.yunle.apps.support.FeedbackScreenshot
 import `fun`.yunle.apps.support.SharedFeedbackHistoryStore
 import `fun`.yunle.apps.support.SharedFeedbackRecord
+import `fun`.yunle.apps.support.SupportCenterController
 import `fun`.yunle.apps.support.SupportCenterError
 import `fun`.yunle.apps.support.SupportCenterException
 import `fun`.yunle.apps.support.SupportCenterService
+import `fun`.yunle.apps.support.SupportDestination
 import `fun`.yunle.apps.support.SupportFeedbackReceipt
 import `fun`.yunle.apps.support.SupportFeedbackSubmission
 import `fun`.yunle.apps.support.SupportTicketClient
@@ -140,6 +143,26 @@ class M6SupportDiagnosticsTest {
         override fun close() {
             runCatching { server.close() }
             pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun reportsDestinationSkipsSupportCenterRequests() = runBlocking {
+        assertEquals("我的举报", SupportDestination.REPORTS.title)
+        LocalStubHttp { HttpRes(status = 500) }.use { server ->
+            val controller = SupportCenterController(
+                accounts = AccountStore(),
+                service = SupportCenterService(origin = server.origin),
+                scope = this,
+            )
+
+            controller.load(SupportDestination.REPORTS)
+
+            assertTrue(server.requests.isEmpty())
+            assertFalse(controller.isLoading.value)
+            assertFalse(controller.hasLoaded.value)
+            assertFalse(controller.needsConsent.value)
+            assertNull(controller.error.value)
         }
     }
 

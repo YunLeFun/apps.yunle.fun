@@ -412,3 +412,48 @@ final class SupportLinkTests: XCTestCase {
         }
     }
 }
+
+@MainActor
+final class SharedFeedbackReceiptsModelTests: XCTestCase {
+    func testGuestReloadFindsFirstShareWithoutRenderingASection() throws {
+        let directory = try sharedFeedbackTestDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let history = SharedFeedbackHistory(directory: directory)
+        let context = try history.prepareForShare(channel: .standard)
+        let record = sharedFeedbackTestRecord()
+        try history.save(record, expected: context)
+        let model = SharedFeedbackReceiptsModel(history: history, channel: .standard)
+
+        model.reload(userID: nil, isRestoring: true)
+        XCTAssertTrue(model.records.isEmpty)
+        model.reload(userID: nil, isRestoring: false)
+        XCTAssertEqual(model.records, [record])
+        XCTAssertNil(model.error)
+
+        model.clear(context)
+        XCTAssertTrue(model.records.isEmpty)
+        XCTAssertTrue(try history.records(expected: context).isEmpty)
+    }
+
+    func testEmptyDirectoryHasNoRecordsOrError() throws {
+        let directory = try sharedFeedbackTestDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = SharedFeedbackReceiptsModel(history: SharedFeedbackHistory(directory: directory), channel: .standard)
+        model.reload(userID: nil, isRestoring: false)
+        XCTAssertTrue(model.records.isEmpty)
+        XCTAssertNil(model.error)
+    }
+
+    func testCorruptReceiptsSurfaceAnErrorWithoutOverwritingTheFile() throws {
+        let directory = try sharedFeedbackTestDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("receipts.json")
+        let corrupt = Data("{broken".utf8)
+        try corrupt.write(to: file)
+        let model = SharedFeedbackReceiptsModel(history: SharedFeedbackHistory(directory: directory), channel: .standard)
+        model.reload(userID: nil, isRestoring: false)
+        XCTAssertTrue(model.records.isEmpty)
+        XCTAssertNotNil(model.error)
+        XCTAssertEqual(try Data(contentsOf: file), corrupt)
+    }
+}

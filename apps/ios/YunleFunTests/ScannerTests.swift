@@ -266,14 +266,35 @@ final class QRScannerModelTests: XCTestCase {
         model.sceneIsActive(false)
         XCTAssertGreaterThan(camera.stops, stops); XCTAssertFalse(model.torchOn); XCTAssertFalse(model.torchAvailable)
         model.sceneIsActive(true); await running(camera, model)
-        model.pickerIsPresented(true)
+        model.beginInput()
         XCTAssertEqual(model.cameraState, .paused)
         let starts = camera.starts.count
         model.sceneIsActive(true)
         XCTAssertEqual(camera.starts.count, starts, "Returning active while Photos is open must not restart capture")
-        model.pickerCancelled(); await running(camera, model)
+        model.cancelInput(); await running(camera, model)
         model.disappear(); XCTAssertEqual(model.cameraState, .paused); XCTAssertFalse(model.torchOn)
     }
+    func testManualInputIgnoresLateCodesAndResumesOnlyOnCancel() async {
+        let camera = ScannerCamera()
+        let model = QRScannerModel(purpose: .general, permission: ScannerPermission(.authorized), camera: camera)
+        model.appear()
+        await running(camera, model)
+        model.beginInput()
+        XCTAssertTrue(model.previewSession === camera.session)
+        camera.emit(.codes(["stale"]))
+        model.sceneIsActive(false)
+        model.sceneIsActive(true)
+        await Task.yield()
+        XCTAssertTrue(model.candidates.isEmpty)
+        XCTAssertEqual(camera.starts.count, 1)
+        model.cancelInput()
+        await running(camera, model)
+        model.beginInput()
+        model.readEntry("  yunlefun://feature/settings  ")
+        XCTAssertEqual(model.candidates.map(\.payload), ["yunlefun://feature/settings"])
+        XCTAssertEqual(camera.starts.count, 2)
+    }
+
     func testDimCameraAndMultipleSelection() async {
         let camera = ScannerCamera(), model = QRScannerModel(purpose: .general, permission: ScannerPermission(.authorized), camera: camera)
         model.appear(); await running(camera, model)

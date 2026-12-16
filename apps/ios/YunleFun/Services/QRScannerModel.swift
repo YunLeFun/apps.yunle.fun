@@ -22,12 +22,13 @@ final class QRScannerModel: ObservableObject {
     private let decoder: PhotoQRCodeDecoding
     private var visible = false
     private var sceneActive = true
-    private var pickingPhoto = false
+    private var inputPresented = false
     private var cameraID: UUID?
     private var permissionID: UUID?
     private var photoID: UUID?
     private var photoTask: Task<Void, Never>?
-    var session: AVCaptureSession { camera.session }
+    // Keep the configured preview attached while capture stops for a sheet.
+    @Published private(set) var previewSession: AVCaptureSession?
 
     init(purpose: ScanPurpose, permission: CameraPermissionChecking = CameraPermissionService(),
          camera: CameraQRReading = CameraQRReader(), decoder: PhotoQRCodeDecoding = PhotoQRCodeDecoder()) {
@@ -43,22 +44,21 @@ final class QRScannerModel: ObservableObject {
         sceneActive = active
         if active { activate() } else { pauseCamera() }
     }
-    func pickerIsPresented(_ presented: Bool) {
-        pickingPhoto = presented
-        if presented { pauseCamera() }
-        // Cancel resumes only when the view confirms there is no selection.
+    func beginInput() {
+        inputPresented = true
+        pauseCamera()
     }
     func readEntry(_ entry: String) {
-        pickingPhoto = false
+        inputPresented = false
         let value = entry.trimmingCharacters(in: .whitespacesAndNewlines)
         if purpose == .general, NativeGameRoomIntent.validCode(value.uppercased()),
            let room = try? NativeGameRoomIntent(input: value) {
             receive([room.url.absoluteString])
         } else { receive([value]) }
     }
-    func pickerCancelled() { pickingPhoto = false; activate() }
+    func cancelInput() { inputPresented = false; activate() }
     func enableCamera() async {
-        guard visible, sceneActive, !pickingPhoto, !isReadingPhoto, candidates.isEmpty, permissionID == nil else { return }
+        guard visible, sceneActive, !inputPresented, !isReadingPhoto, candidates.isEmpty, permissionID == nil else { return }
         guard permission.isAvailable else { cameraState = .unavailable; return }
         if permission.status != .notDetermined { activate(); return }
         let id = UUID(); permissionID = id; cameraState = .checking
@@ -76,7 +76,7 @@ final class QRScannerModel: ObservableObject {
     @discardableResult
     func readPhoto(load: @escaping () async throws -> Data) -> Task<Void, Never>? {
         guard visible else { return nil }
-        pickingPhoto = false; pauseCamera(); permissionID = nil
+        inputPresented = false; pauseCamera(); permissionID = nil
         photoTask?.cancel()
         let id = UUID(); photoID = id; isReadingPhoto = true; candidates = []; issue = nil
         photoTask = Task { [weak self] in
@@ -97,7 +97,7 @@ final class QRScannerModel: ObservableObject {
         return photoTask
     }
     private func activate() {
-        guard visible, sceneActive, !pickingPhoto, !isReadingPhoto, candidates.isEmpty, permissionID == nil else { return }
+        guard visible, sceneActive, !inputPresented, !isReadingPhoto, candidates.isEmpty, permissionID == nil else { return }
         guard permission.isAvailable else { cameraState = .unavailable; return }
         switch permission.status {
         case .notDetermined: cameraState = .permissionRequired
@@ -116,9 +116,12 @@ final class QRScannerModel: ObservableObject {
         if cameraState == .running || cameraState == .checking || cameraState == .interrupted { cameraState = .paused }
     }
     private func receive(id: UUID, event: CameraReaderEvent) {
-        guard cameraID == id, visible, sceneActive, !pickingPhoto, !isReadingPhoto, candidates.isEmpty else { return }
+        guard cameraID == id, visible, sceneActive, !inputPresented, !isReadingPhoto, candidates.isEmpty else { return }
         switch event {
-        case .running(let available): cameraState = .running; torchAvailable = available
+        case .running(let available):
+            if previewSession == nil { previewSession = camera.session }
+            cameraState = .running
+            torchAvailable = available
         case .dark(let dark): lowLight = dark
         case .located(let codes): pauseCamera(); locate(codes, camera: true)
         case .codes(let payloads): pauseCamera(); receive(payloads)

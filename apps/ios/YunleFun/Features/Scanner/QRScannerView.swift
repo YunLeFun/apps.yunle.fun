@@ -44,7 +44,7 @@ private struct QRScannerContent: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var manual = false
-    @State private var entry = ""
+    @State private var pendingEntry: String?
 
     private var showingResults: Bool { !model.candidates.isEmpty }
 
@@ -83,10 +83,15 @@ private struct QRScannerContent: View {
             else { ProgressView("正在识别图片") }
         } else {
             ZStack {
-                Color.black.ignoresSafeArea()
-                if model.cameraState == .running {
-                    CameraPreview(session: model.session) { model.previewRotation = $0 }
+                LinearGradient(colors: [Color.indigo.opacity(0.22), .cyan.opacity(0.12), .clear],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .background(.black).ignoresSafeArea()
+                if let session = model.previewSession {
+                    CameraPreview(session: session) { model.previewRotation = $0 }
                         .ignoresSafeArea().accessibilityHidden(true)
+                        .opacity(model.cameraState == .running || manual || pickingPhoto ? 1 : 0)
+                }
+                if model.cameraState == .running || (manual && model.previewSession != nil) {
                     viewfinder
                 } else {
                     ScrollView {
@@ -120,12 +125,12 @@ private struct QRScannerContent: View {
                         Text(scanHint).font(.subheadline).multilineTextAlignment(.center)
                     }
                     if #available(iOS 26, *) {
-                        GlassEffectContainer(spacing: 12) { tools.buttonStyle(.glass) }
-                    } else { tools.buttonStyle(.bordered) }
+                        GlassEffectContainer(spacing: 12) { tools }
+                    } else { tools }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 18)
                 .frame(maxWidth: .infinity)
-                .background(Color.black.opacity(0.76).ignoresSafeArea(edges: .bottom))
+                .foregroundStyle(.white)
             }
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -135,31 +140,44 @@ private struct QRScannerContent: View {
 
     private var viewfinder: some View {
         GeometryReader { proxy in
-            let side = min(320, min(proxy.size.width, proxy.size.height) * 0.79)
-            let frame = RoundedRectangle(cornerRadius: 28, style: .continuous)
+            let side = max(0, min(340, proxy.size.width * 0.76, proxy.size.height * 0.84))
+            let radius = min(side * 0.1, 30)
+            let frame = RoundedRectangle(cornerRadius: radius, style: .circular)
             ZStack {
-                Color.black.opacity(0.48)
+                LinearGradient(colors: [.black.opacity(0.68), .black.opacity(0.32), .black.opacity(0.78)],
+                               startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea()
                     .overlay(frame.frame(width: side, height: side).blendMode(.destinationOut))
                     .compositingGroup()
-                frame.stroke(.white.opacity(0.55), lineWidth: 1).frame(width: side, height: side)
-                Image(systemName: "viewfinder")
-                    .resizable().font(.system(size: 100, weight: .ultraLight))
-                    .frame(width: side + 8, height: side + 8).foregroundStyle(.white)
-                if !reduceMotion {
-                    TimelineView(.animation(minimumInterval: 1 / 30)) { context in
-                        let phase = context.date.timeIntervalSinceReferenceDate * 2
-                        Capsule().fill(.cyan).frame(width: side - 42, height: 2)
-                            .shadow(color: .cyan, radius: 6)
-                            .offset(y: CGFloat(sin(phase)) * (side / 2 - 30))
+                ZStack {
+                    frame.stroke(.white.opacity(0.32), lineWidth: 1)
+                    ForEach(0..<4) { corner in
+                        Path { path in
+                            path.move(to: CGPoint(x: 0, y: radius * 1.6))
+                            path.addArc(tangent1End: .zero, tangent2End: CGPoint(x: side, y: 0), radius: radius)
+                            path.addLine(to: CGPoint(x: radius * 1.6, y: 0))
+                        }
+                        .stroke(.white, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(Double(corner) * 90))
+                    }
+                    if !reduceMotion && model.cameraState == .running {
+                        TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+                            let phase = context.date.timeIntervalSinceReferenceDate * 2
+                            Capsule().fill(LinearGradient(colors: [.clear, .cyan, .white, .cyan, .clear],
+                                                          startPoint: .leading, endPoint: .trailing))
+                                .frame(height: 2).shadow(color: .cyan, radius: 5)
+                                .offset(y: CGFloat(sin(phase)) * side * 0.42)
+                        }
                     }
                 }
+                .frame(width: side, height: side)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private func pickPhoto() {
         photoItem = nil
-        model.pickerIsPresented(true)
+        model.beginInput()
         pickingPhoto = true
     }
 
@@ -184,10 +202,10 @@ private struct QRScannerContent: View {
     }
 
     private var tools: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 20) {
             Button {
                 if purpose == .room || purpose == .friend { dismiss() }
-                else { entry = ""; model.pickerIsPresented(true); manual = true }
+                else { model.beginInput(); manual = true }
             } label: { Label("输入", systemImage: "keyboard") }
             .accessibilityLabel("手动输入").accessibilityIdentifier("scanner.manual")
             .disabled(model.isReadingPhoto)
@@ -195,28 +213,35 @@ private struct QRScannerContent: View {
                 Button { model.toggleTorch() } label: {
                     Label(model.torchOn ? "关灯" : "照明", systemImage: model.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
                 }
+                .foregroundStyle(model.torchOn ? Color.yellow : .white)
                 .accessibilityLabel(model.torchOn ? "关闭手电筒" : "打开手电筒")
                 .accessibilityIdentifier("scanner.torch")
             }
             photoButton
         }
-        .labelStyle(ScannerToolLabel()).buttonBorderShape(.capsule)
+        .labelStyle(ScannerToolLabel()).buttonStyle(.plain)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     var body: some View {
         scanner
         .navigationTitle(scannerTitle).navigationBarTitleDisplayMode(.inline)
-        .alert("手动输入", isPresented: $manual) {
-            TextField(purpose == .workshop ? "工坊编号或链接" : "房间号或链接", text: $entry)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Button("取消", role: .cancel) { model.pickerCancelled() }
-            Button("识别") { model.readEntry(entry) }
-                .disabled(entry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .sheet(isPresented: $manual, onDismiss: {
+            // Let the keyboard and sheet finish dismissing before routing or restarting capture.
+            if let pendingEntry {
+                self.pendingEntry = nil
+                model.readEntry(pendingEntry)
+            } else {
+                model.cancelInput()
+            }
+        }) {
+            ScannerEntryView(prompt: purpose == .workshop ? "工坊编号或链接" : "房间号或链接") {
+                pendingEntry = $0
+            }
         }
         .photosPicker(isPresented: $pickingPhoto, selection: $photoItem, matching: .images, preferredItemEncoding: .current)
         .onChange(of: pickingPhoto) { presented in
-            if !presented && photoItem == nil { model.pickerCancelled() }
+            if !presented && photoItem == nil { model.cancelInput() }
         }
         .onChange(of: photoItem) { selected in
             guard let selected else { return }
@@ -229,7 +254,7 @@ private struct QRScannerContent: View {
         .onAppear {
             if let initialImage, !consumedImage {
                 consumedImage = true
-                model.pickerIsPresented(true)
+                model.beginInput()
                 model.appear()
                 model.readPhoto {
                     guard let data = initialImage.pngData() else { throw ScanImageError.invalidImage }
@@ -348,13 +373,62 @@ private struct QRScannerContent: View {
         switch destination { case .user: return "查看个人主页"; case .workshop: return "打开个人工坊"; case .application: return "查看云应用"; case .developer: return "查看作者主页" }
     }
 }
+private struct ScannerEntryView: View {
+    let prompt: String
+    let onSubmit: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var entry = ""
+    @FocusState private var focused: Bool
+
+    private var value: String { entry.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField(prompt, text: $entry)
+                    .focused($focused)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.go)
+                    .onSubmit(submit)
+                    .accessibilityIdentifier("scanner.entry")
+            }
+            .navigationTitle("手动输入")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }.accessibilityIdentifier("scanner.cancel")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("识别", action: submit).disabled(value.isEmpty)
+                        .accessibilityIdentifier("scanner.submit")
+                }
+            }
+            .onAppear { focused = true }
+        }
+        .presentationDetents([.height(200), .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func submit() {
+        guard !value.isEmpty else { return }
+        onSubmit(value)
+        dismiss()
+    }
+}
+
 private struct ScannerToolLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 5) {
-            configuration.icon.font(.title2)
+            let icon = configuration.icon.font(.title2.weight(.medium)).frame(width: 56, height: 56)
+            if #available(iOS 26, *) {
+                icon.glassEffect(.regular.interactive(), in: Circle())
+            } else {
+                icon.background(.thinMaterial, in: Circle())
+            }
             configuration.title.font(.caption).lineLimit(1).minimumScaleFactor(0.75)
         }
-        .frame(minWidth: 46, minHeight: 48)
+        .frame(minWidth: 64).contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
 }

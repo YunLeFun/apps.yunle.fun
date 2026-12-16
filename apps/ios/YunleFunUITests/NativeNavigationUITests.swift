@@ -192,11 +192,33 @@ final class NativeNavigationUITests: XCTestCase {
         XCTAssertTrue(app.buttons["scanner.photos"].waitForExistence(timeout: 5))
         let scanner = XCTAttachment(screenshot: app.screenshot())
         scanner.name = "home-scan"; scanner.lifetime = .keepAlways; add(scanner)
+        verifyManualEntry(in: app)
+    }
+
+    func testScannerManualInput() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["home.options"].waitForExistence(timeout: 12))
+        app.buttons["home.options"].tap()
+        app.buttons["home.scan"].tap()
+        XCTAssertTrue(app.buttons["scanner.manual"].waitForExistence(timeout: 5))
+        verifyManualEntry(in: app)
+    }
+
+    private func verifyManualEntry(in app: XCUIApplication) {
         app.buttons["scanner.manual"].tap()
-        XCTAssertTrue(app.alerts["手动输入"].waitForExistence(timeout: 5))
-        app.alerts.textFields.firstMatch.tap()
-        app.alerts.textFields.firstMatch.typeText("yunlefun://feature/settings")
-        app.alerts.buttons["识别"].tap()
+        let field = app.textFields["scanner.entry"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["scanner.submit"].isEnabled)
+        field.typeText("123")
+        app.buttons["scanner.cancel"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        app.buttons["scanner.manual"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["scanner.submit"].isEnabled)
+        field.typeText("yunlefun://feature/settings")
+        app.buttons["scanner.submit"].tap()
         XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
     }
 

@@ -711,6 +711,14 @@ final class NativeWebRuntime: ObservableObject {
             if usesPlayAccount, controller.websiteDataStore == nil {
                 controller.websiteDataStore = .nonPersistent()
             }
+            if #available(iOS 17, *), !usesPlayAccount, let profile, let store = controller.websiteDataStore,
+               store.identifier == profile.identifier, let site = WebAuthorizationSite(launchURL: url), let accounts {
+                controller.webAuthorization = WebAuthorizationCoordinator(site: site, store: store, accounts: accounts, profileID: profileAccountID) {
+                    [weak self, weak catalog, weak library] in
+                    guard let self, let catalog, let library else { return }
+                    self.open(app, catalog: catalog, library: library)
+                }
+            }
             controller.url = url
             if let game = gameContexts[app.id] {
                 controller.usesGameInteractionPolicy = true

@@ -3,6 +3,8 @@ import SwiftUI
 struct LoginView: View {
     var authorizationApplication: String? = nil
     var onSignedIn: (() -> Void)? = nil
+    // Identity-bound presenters can disappear as soon as AccountStore publishes.
+    var onIdentityPublished: (() -> Void)? = nil
     var continuationMessage: String? = nil
     var continuation: AccountSignInContinuation? = nil
     var onCommitted: ((AccountSignInSuccess) -> Void)? = nil
@@ -109,7 +111,10 @@ struct LoginView: View {
                     continuation: continuation,
                     attemptID: attempt,
                     onCommitted: committed,
-                    onAuthenticated: { authenticationCommitted = true }
+                    onAuthenticated: {
+                        authenticationCommitted = true
+                        if !continuationCancelled { onIdentityPublished?() }
+                    }
                 ) {
                     let pkce = YunleAuthService.makePKCEChallenge()
                     let authorizeURL = try authService.authorizationURL(

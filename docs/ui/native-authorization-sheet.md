@@ -1,5 +1,16 @@
 # 原生应用授权面板设计规范
 
+## iOS 组件与接入边界
+
+`DesignSystem/AuthorizationSheet.swift` 提供 UIKit 面板、展示模型与选择结果。调用方创建
+`AuthorizationSheetContent`，展示 `AuthorizationConsentViewController`，处理当前账号、其他账号或取消。
+关闭、下滑和调用方主动失效都只完成一次。面板不持有账号服务、网页或 OIDC 凭据。
+
+管理后台和支持中心共用此面板。
+`WebAuthorizationSite` 按精确来源定义站点、允许的页面、授权文案和会话 Cookie。`WebAuthorizationCoordinator` 负责登录续接、切号、取消与超时，
+`AdminWebAuthorization` 负责 Admin 的 OIDC 回调与换码。支持中心通过 `SupportCenterService` 换取站点会话。其他站点可以复用面板，
+需要单独审查站点来源、权限、回调及会话边界。旧版宿主签票流程仍已退役。
+
 ## 目的
 
 授权面板是云乐坊 App 的可信系统界面，用于回答四个问题：哪个应用正在申请登录、将使用哪个
@@ -112,9 +123,7 @@ Android 主 Activity 使用 `singleTop` 配合 `FLAG_ACTIVITY_REORDER_TO_FRONT`�
 
 ## 授权生命周期与可观测性
 
-当前版本不保存长期 grant：每次 `prompt: 'consent'` 都由用户确认，因此暂不需要“已授权应用”撤销
-页面。未来若保存长期授权，必须同时上线授权时间、scope、设备/客户端、撤销入口和策略版本，
-不能只增加“记住授权”开关。
+原生面板本身不保存长期授权。每次 `prompt: 'consent'` 都由用户确认，云乐网盘、云栈和云居的网页授权由认证中心管理，可在账号安全页查看和撤销。撤销不会立即清除站点独立会话。
 
 宿主通过既有 Tencent RUM 上报以下脱敏事件：
 

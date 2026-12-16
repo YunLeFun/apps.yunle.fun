@@ -303,6 +303,33 @@ extension YunleAuthServiceTests {
         XCTAssertEqual(try XCTUnwrap(precise.loginDate).timeIntervalSince(start), 0.5, accuracy: 0.001)
     }
 
+    func testApplicationGrantManagementUsesOnlySecurityToken() async throws {
+        let host = "auth.yunle.fun"
+        let fixture = AuthHTTPFixture(replies: [
+            (200, #"{"grants":[{"clientId":"home-web","name":"云居","permissions":["读取账号基本资料"]}]}"#),
+            (200, #"{"ok":true}"#)
+        ])
+        AuthHTTPProtocol.register(host, fixture: fixture)
+        defer { AuthHTTPProtocol.unregister(host) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AuthHTTPProtocol.self]
+        let session = URLSession(configuration: config)
+        let api = AccountSecurityService(grant: .security, token: "security", userID: "uid", session: session)
+        let contacts = AccountSecurityService(grant: .contacts, token: "contacts", userID: "uid", session: session)
+        do {
+            try await contacts.submit(.revokeGrant, ["clientId": "home-web"])
+            XCTFail("Wrong grant")
+        } catch { XCTAssertEqual(error as? AccountError, .invalidResponse) }
+        let list: ApplicationGrants = try await api.call(.grants)
+        let entry = try XCTUnwrap(list.grants.first)
+        XCTAssertEqual(entry.name, "云居")
+        try await api.submit(.revokeGrant, ["clientId": entry.id])
+        XCTAssertEqual(fixture.requests.map { $0.url?.path }, ["/account/security/grants", "/account/security/grants/revoke"])
+        XCTAssertEqual(fixture.requests.map { $0.httpMethod }, ["GET", "POST"])
+        XCTAssertTrue(fixture.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer security" })
+        XCTAssertEqual(try jsonBody(fixture.requests[1])["clientId"], "home-web")
+    }
+
     func testContactCodeAndDeletionRequestsNeverShareTokens() async throws {
         let auth = "auth.yunle.fun", platform = "api.yunle.fun"
         let fixture = AuthHTTPFixture(replies: [

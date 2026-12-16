@@ -15,6 +15,54 @@ if (window.ylf?.inYunleApp) {
 }
 ```
 
+## 第一方站点原生授权
+
+在 iOS 17 及以上的独立账号数据仓内，已注册站点可以请求原生面板。先检查站点已有会话，
+管理后台和支持中心在需要登录时调用以下入口。网页不传账号、权限、域名、令牌或回调地址。
+
+```js
+const result = await window.ylf?.authorizeWebsite?.() ?? 'unsupported'
+```
+
+- `ok` 表示原生已写入站点 Cookie。页面仍需重新获取会话并确认身份，再返回站内目标路径。
+- `unsupported` 表示当前站点或客户端未接入，可以继续既有网页登录。
+- `cancelled` 表示用户取消或请求失效，保留页面，等待用户主动重试。
+- `unavailable`、`failed` 或调用抛错时，允许重试，避免自动拉起第二次登录。
+- 管理后台还会返回 `account_mismatch`、`not_allowed` 或 `phone_verification_required`，
+  分别表示账号不匹配、管理员未获准入或需要验证手机号。
+
+| 站点 | 触发方式 | 认证方式 |
+| --- | --- | --- |
+| 管理后台 | `/login` 确认缺少会话且收到 `login_required` 时自动请求一次，或点击授权按钮 | 系统浏览器 OIDC + PKCE，服务端核对 UID、手机号验证状态与管理员权限 |
+| 支持中心 | 在工单、管理、联系、反馈和信任安全页面点击登录 | 确认后使用已有原生 Support 服务建立当前账号的独立站点会话 |
+| 云乐网盘、云栈、云居 | 点击各站登录按钮 | 使用下方的网页 PKCE 流程，授权范围由宿主固定 |
+| Play | 沿用游戏启动时的会话交换 | 独立路径，不开放此授权入口 |
+
+### 站点 SDK 与会话边界
+
+Admin 和 Support 共用 `@yunlefun/auth/host` 的 `createHostLogin`。在包含该入口的 SDK 首次发布前，
+两站使用从同一源码生成的快照。每个登录界面持有一个实例，通过 `verifySession` 获取最新站点会话，
+通过 `isCurrent` 标记页面离开。并发点击共享一个请求。与底层 JSAPI 相比，SDK 的 `ok` 还要求站点会话复核成功。
+
+Drive、CMS 和 Home 使用 `@yunlefun/auth` 的 `startWebsiteLogin` 和 `receiveWebsiteLogin`。
+未发布的宿主适配器由 `packages/auth/scripts/sync-host.mjs` 生成。网站持有 verifier，只将 state 和 S256
+挑战交给 `authorizeWebsitePKCE`。宿主按当前顶层文档和独立数据仓确定站点，打开公共面板和系统浏览器。
+网站回调页只把带有专属 state 前缀、签发方匹配的结果交给对应的系统会话。原生再次校验回调来源、
+state 与当前身份，向原文档返回一次性授权码、原 state 和账号绑定摘要。网页使用站点自己的 verifier 换码，
+Drive 和 CMS 在服务端建立会话前校验账号，Home 在本地保存前校验。摘要仅用于防止错绑，服务端以认证中心
+返回的用户信息决定身份和权限。用户取消后停留在原页面，缺少宿主能力时按普通网页流程登录。
+
+原生授权和浏览器静默登录分开处理。站点有有效会话时直接使用。只有浏览器能访问认证中心的会话且无需交互时，
+OIDC 的 [`prompt=none`](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest) 才能成功。
+父域提示 Cookie 只用于决定是否尝试。自动尝试需要能写入并读取防循环标记。
+原生登录使用[系统浏览器会话](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession)，
+遵循 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html#section-4) 的外部浏览器原则。
+新增消费端应按 [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700.html#section-2) 审查 PKCE、回跳和令牌受众，
+不能因某个站点有交换接口就把通用 App 令牌传给它。
+
+宿主只接受启动来源与当前主文档来源相符、路径已注册且数据仓一致的请求。切号时重新经过应用打开检查。
+其他站点不能通过声明应用名称或传入参数取得能力。新增站点需要审查其登录协议和凭据接收范围。
+
 ## 展示形态
 
 内嵌浏览器形态由应用声明或用户设置决定（沉浸为官方应用专属，普通应用走标题栏 / 手机内置），

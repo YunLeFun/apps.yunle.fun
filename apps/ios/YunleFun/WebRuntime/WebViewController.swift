@@ -73,6 +73,7 @@ class WebViewController: UIViewController {
     /// Presentation can finish before an asynchronous host has submitted its first navigation.
     private(set) var isPreparingInitialContent = false
     var initialContentFailure: ((WKWebView) -> Void)?
+    var webAuthorization: WebAuthorizationCoordinator?
     /// Native hosts may provide an identity-bound store before the view loads.
     var websiteDataStore: WKWebsiteDataStore?
     var customTitle: String = "" {
@@ -1730,6 +1731,7 @@ class WebViewController: UIViewController {
     }
 
     private func rejectPendingAuthorizations(_ reason: String) {
+        webAuthorization?.cancel()
         systemAuthenticationSession?.cancel()
         systemAuthenticationSession = nil
         systemExternalAuthorization = nil
@@ -1873,6 +1875,8 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
             "close": .open,
             "openPaperStarHostMenu": .open,
             "openAuthSession": .trusted,
+            "authorizeWebsite": .trusted,
+            "authorizeWebsitePKCE": .trusted,
             "haptic": .trusted,
             "setClipboard": .trusted,
         ]
@@ -1937,6 +1941,10 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
     ) {
         switch method {
         case "canIUse":
+            if let name = params["method"] as? String, ["authorizeWebsite", "authorizeWebsitePKCE"].contains(name) {
+                let compatible = (name == "authorizeWebsitePKCE") == (webAuthorization?.site.webClient != nil)
+                return reply(trusted && compatible && webAuthorization?.permits(origin: sourceOrigin, document: currentDocumentURL, dataStore: websiteDataStore) == true, nil)
+            }
             // 方法存在 + 当前来源有权调用，二合一应答，页面无需单独关心权限
             let access = Self.jsapiRegistry[params["method"] as? String ?? ""]
             reply(access == .open || (access == .trusted && trusted), nil)
@@ -1984,8 +1992,16 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
             moreTapped()
             reply(nil, nil)
 
+        case "authorizeWebsite", "authorizeWebsitePKCE":
+            guard trusted, let webAuthorization, systemAuthenticationSession == nil,
+                  webAuthorization.permits(origin: sourceOrigin, document: currentDocumentURL, dataStore: websiteDataStore)
+            else { return reply("unavailable", nil) }
+            let request = WebsitePKCE(site: webAuthorization.site, params: params)
+            guard (method == "authorizeWebsitePKCE") == (request != nil) else { return reply("unavailable", nil) }
+            webAuthorization.begin(from: self, webRequest: request) { reply($0, nil) }
+
         case "openAuthSession":
-            guard let sourceOrigin = sourceOrigin else {
+            guard webAuthorization?.isPending != true, let sourceOrigin = sourceOrigin else {
                 reply(nil, "authorization broker unavailable")
                 return
             }
@@ -2150,6 +2166,7 @@ extension WebViewController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
+        webAuthorization?.cancel()
         hideLoadingFailure()
         progressView.isHidden = launchLoadingView != nil
         progressView.setProgress(0, animated: false)

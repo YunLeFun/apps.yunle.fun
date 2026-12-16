@@ -43,6 +43,16 @@ struct SecuritySnapshot: Decodable {
     }
 }
 
+struct ApplicationGrants: Decodable {
+    let grants: [Entry]
+    struct Entry: Decodable, Identifiable {
+        let clientId: String
+        let name: String
+        let permissions: [String]
+        var id: String { clientId }
+    }
+}
+
 struct SecuritySessions: Decodable {
     let sessions: [Entry]
     struct Entry: Decodable {
@@ -108,7 +118,8 @@ struct AccountSecurityService {
     }
 
     enum Action: String {
-        case begin, verify, status, sessions, identities
+        case begin, verify, status, sessions, identities, grants
+        case revokeGrant = "grants/revoke"
         case nonce = "identities/nonce"
         case link = "identities/link"
         case unlink = "identities/unlink"
@@ -131,7 +142,7 @@ struct AccountSecurityService {
 
         var method: String {
             switch self {
-            case .status, .sessions, .options, .deletionStatus, .identities: return "GET"
+            case .status, .sessions, .grants, .options, .deletionStatus, .identities: return "GET"
             case .cancelDeletion: return "DELETE"
             default: return "POST"
             }

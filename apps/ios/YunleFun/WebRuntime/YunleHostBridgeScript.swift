@@ -12,6 +12,11 @@ enum YunleHostBridgeScript {
         inYunleApp: true,
         invoke: invoke,
         canIUse: function (method) { return invoke('canIUse', { method: method }) },
+        authorizeWebsite: async function () {
+          if (!await invoke('canIUse', { method: 'authorizeWebsite' })) { return 'unsupported' }
+          const result = await invoke('authorizeWebsite')
+          return result === 'retry' ? invoke('authorizeWebsite') : result
+        },
         openAuthSession: function (params) { return invoke('openAuthSession', params) },
         getEnv: function () { return invoke('getEnv') },
         hideCapsule: function () { return invoke('setCapsuleVisible', { visible: false }) },

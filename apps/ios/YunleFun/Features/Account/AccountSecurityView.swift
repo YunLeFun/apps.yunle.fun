@@ -2,7 +2,7 @@ import AuthenticationServices
 import SwiftUI
 
 private enum SecurityPage: String, CaseIterable, Identifiable {
-    case phone = "手机号", email = "邮箱", password = "登录密码", keys = "通行密钥", identities = "第三方账号", devices = "登录设备", deletion = "注销账号"
+    case phone = "手机号", email = "邮箱", password = "登录密码", keys = "通行密钥", identities = "第三方账号", devices = "登录设备", grants = "已授权应用", deletion = "注销账号"
     var id: Self { self }
     var grant: SettingsGrant {
         switch self {
@@ -19,6 +19,7 @@ private enum SecurityPage: String, CaseIterable, Identifiable {
         case .keys: return "person.badge.key"
         case .identities: return "link"
         case .devices: return "desktopcomputer"
+        case .grants: return "square.grid.2x2"
         case .deletion: return "person.crop.circle.badge.minus"
         }
     }
@@ -83,7 +84,12 @@ struct AccountSecurityView: View {
                     Text("敏感操作需通过系统授权窗口确认当前账号。")
                 }
             }
-            if securityReady == true { Section { row(.devices) } }
+            if securityReady == true {
+                Section {
+                    row(.devices)
+                    row(.grants).accessibilityIdentifier("security.grants")
+                }
+            }
             Section {
                 row(.deletion).accessibilityIdentifier("security.deletion")
             }
@@ -146,6 +152,9 @@ private struct SecurityEditor: View {
     @State private var snapshot: SecuritySnapshot?
     @State private var identities: IdentityStatus?
     @State private var unlinkProvider = ""
+    @State private var grants: [ApplicationGrants.Entry] = []
+    @State private var pendingGrant: ApplicationGrants.Entry?
+    @State private var revokedName: String?
     @State private var sessions: SecuritySessions?
     @State private var deletion: DeletionStatus?
     @State private var target = ""
@@ -179,6 +188,7 @@ private struct SecurityEditor: View {
                 case .keys: passkeyForm(service)
                 case .identities: identityForm(service)
                 case .devices: deviceForm(service)
+                case .grants: grantForm(service)
                 case .deletion: deletionForm(service)
                 }
             } else {
@@ -253,6 +263,10 @@ private struct SecurityEditor: View {
             case .password, .keys: snapshot = try await api.call(.status)
             case .identities: identities = try await api.call(.identities)
             case .devices: sessions = try await api.call(.sessions)
+            case .grants:
+                pendingGrant = nil
+                revokedName = nil
+                try await loadGrants(api)
             case .deletion: deletion = try await api.call(.deletionStatus)
             default: break
             }
@@ -433,6 +447,48 @@ private struct SecurityEditor: View {
                     }
                 }
             }
+        }
+    }
+
+    private func loadGrants(_ api: AccountSecurityService) async throws {
+        let response: ApplicationGrants = try await api.call(.grants)
+        try checkIdentity()
+        grants = response.grants
+    }
+
+    @ViewBuilder private func grantForm(_ api: AccountSecurityService) -> some View {
+        Section {
+            AccountIdentityLabel(user: user)
+            if let revokedName {
+                Label("已撤销“" + revokedName + "”的授权", systemImage: "checkmark.circle")
+                    .foregroundStyle(.green)
+            }
+            if grants.isEmpty { Text("暂无已授权的网页应用").foregroundStyle(.secondary) }
+            Button("刷新列表") { perform { try await loadGrants(api) } }
+        } footer: {
+            Text("这里显示使用云乐坊账号登录的云乐网盘、云栈和云居。")
+        }
+        ForEach(grants) { item in
+            Section {
+                ForEach(item.permissions, id: \.self) { permission in
+                    Label(permission, systemImage: "checkmark")
+                }
+                Button("撤销授权", role: .destructive) { pendingGrant = item }
+                    .accessibilityLabel("撤销" + item.name + "的授权")
+            } header: { Text(item.name) }
+        }
+        .alert(item: $pendingGrant) { item in
+            Alert(title: Text("撤销“" + item.name + "”的授权？"),
+                  message: Text("下次登录需重新授权。现有站点会话可能继续有效，若要立即退出，请在该应用中退出登录。"),
+                  primaryButton: .destructive(Text("撤销授权")) {
+                      perform {
+                          try await api.submit(.revokeGrant, ["clientId": item.clientId])
+                          try checkIdentity()
+                          grants.removeAll { $0.id == item.id }
+                          revokedName = item.name
+                          UIAccessibility.post(notification: .announcement, argument: "已撤销" + item.name + "的授权")
+                      }
+                  }, secondaryButton: .cancel(Text("取消")))
         }
     }
 

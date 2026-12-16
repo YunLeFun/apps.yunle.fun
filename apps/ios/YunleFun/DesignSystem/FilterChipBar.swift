@@ -66,6 +66,9 @@ struct FilterChipBar<ID: Hashable>: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 2)
             }
+            .onAppear {
+                proxy.scrollTo(selection, anchor: .center)
+            }
             .onChange(of: selection) { next in
                 withAnimation(Motion.standard(reduceMotion: reduceMotion)) {
                     proxy.scrollTo(next, anchor: .center)

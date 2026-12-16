@@ -6,7 +6,60 @@ struct RoomInviteFriend: Decodable, Identifiable {
     let userId: String
     let login: String?
     let nickname: String
+    let avatar: String?
+    let isMember: Bool?
+    let isFollowing: Bool?
+    let hasAvatarField: Bool
+
     var id: String { userId }
+
+    private enum CodingKeys: String, CodingKey {
+        case playing, inviteCode, userId, login, nickname, avatar, isMember, isFollowing
+    }
+
+    init(playing: Bool? = nil, inviteCode: String? = nil, userId: String, login: String? = nil,
+         nickname: String, avatar: String? = nil, isMember: Bool? = nil, isFollowing: Bool? = nil,
+         hasAvatarField: Bool = true) {
+        self.playing = playing
+        self.inviteCode = inviteCode
+        self.userId = userId
+        self.login = login
+        self.nickname = nickname
+        self.avatar = avatar
+        self.isMember = isMember
+        self.isFollowing = isFollowing
+        self.hasAvatarField = hasAvatarField
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        userId = try container.decode(String.self, forKey: .userId)
+        nickname = (try? container.decodeIfPresent(String.self, forKey: .nickname)) ?? ""
+        login = try? container.decodeIfPresent(String.self, forKey: .login)
+        playing = try? container.decodeIfPresent(Bool.self, forKey: .playing)
+        inviteCode = try? container.decodeIfPresent(String.self, forKey: .inviteCode)
+        hasAvatarField = container.contains(.avatar)
+        avatar = try? container.decodeIfPresent(String.self, forKey: .avatar)
+        isMember = try? container.decodeIfPresent(Bool.self, forKey: .isMember)
+        isFollowing = try? container.decodeIfPresent(Bool.self, forKey: .isFollowing)
+    }
+
+    var displayName: String {
+        nickname.trimmed.nilIfEmpty ?? login?.trimmed.nilIfEmpty ?? "云乐坊用户"
+    }
+
+    var normalizedLogin: String? {
+        login?.trimmed.nilIfEmpty
+    }
+
+    var resolvedAvatarURLString: String? {
+        avatar?.trimmed.nilIfEmpty
+    }
+
+    func accountUser(fallbackAvatar: String? = nil) -> AccountUser {
+        AccountUser(id: userId, name: displayName, username: normalizedLogin,
+                    picture: resolvedAvatarURLString ?? fallbackAvatar)
+    }
 }
 
 struct RoomInviteMessage: Decodable, Identifiable {
@@ -287,6 +340,15 @@ enum FriendGroup: String, CaseIterable {
         case .following: return "关注"
         case .followers: return "粉丝"
         case .recent: return "最近玩伴"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .mutual: return "person.2.fill"
+        case .following: return "person.badge.plus"
+        case .followers: return "person.wave.2"
+        case .recent: return "gamecontroller"
         }
     }
 }

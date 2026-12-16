@@ -86,7 +86,13 @@ struct RoomInviteInbox: View {
                 RoomInviteList(emptyTitle: "暂无新动态", emptyIcon: "bell", fetch: notifications) { (item: SocialNotice, _) in
                     if let actor = item.actor {
                         NavigationLink { SocialProfileView(identifier: actor.userId) } label: {
-                            Label("\(actor.nickname) 关注了你", systemImage: "person.badge.plus")
+                            HStack(spacing: 12) {
+                                FriendAvatar(friend: actor, size: 36, service: service)
+                                Text("\(actor.displayName) 关注了你")
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.vertical, 2)
                         }
                     } else {
                         Label(item.reward?.rewardName ?? "收到奖励", systemImage: "gift")
@@ -338,23 +344,35 @@ struct MutualFriendInvitePicker: View {
         NavigationStack {
             RoomInviteList(emptyTitle: "还没有互关好友", emptyIcon: "person.2", fetch: fetch,
                            actionError: sendError) { (friend: RoomInviteFriend, _: Bool) in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(verbatim: friend.nickname)
-                        if let login = friend.login { Text("@\(login)").font(.caption).foregroundStyle(.secondary) }
+                HStack(spacing: 12) {
+                    FriendAvatar(friend: friend, size: 40, service: service)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: friend.displayName)
+                            .font(.body.weight(.medium))
+                        if let login = friend.normalizedLogin {
+                            Text("@\(login)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
                     if sent.contains(friend.id) {
-                        Text("已发送").foregroundStyle(.secondary)
+                        Text("已发送")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     } else if sending?.id == friend.id {
                         ProgressView().accessibilityLabel("正在发送")
                     } else {
-                        Button("发送") { sending = friend }.buttonStyle(.bordered)
+                        Button("发送") { sending = friend }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .buttonBorderShape(.capsule)
                             .disabled(sending != nil)
-                            .accessibilityLabel("发送邀请给\(friend.nickname)")
+                            .accessibilityLabel("发送邀请给\(friend.displayName)")
                             .accessibilityIdentifier(sendIdentifier)
                     }
                 }
+                .padding(.vertical, 2)
             }
             .navigationTitle("邀请好友")
             .navigationBarTitleDisplayMode(.inline)

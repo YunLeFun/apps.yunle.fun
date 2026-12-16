@@ -194,12 +194,125 @@ extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }
 
-struct PublicAccountProfile: Decodable, Sendable {
+struct PublicCloudAchievement: Decodable, Equatable, Identifiable, Sendable {
+    let id: String
+    let name: String
+    let description: String?
+    let effect: String?
+    let condition: String?
+    let goal: Int?
+    let progress: Int?
+    let unlockedAt: Double?
+
+    var isUnlocked: Bool {
+        if unlockedAt != nil { return true }
+        if let progress, let goal, goal > 0 { return progress >= goal }
+        return false
+    }
+}
+
+struct PublicCloudAchievements: Decodable, Equatable, Sendable {
+    let items: [PublicCloudAchievement]
+    let equippedId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case items, equippedId
+    }
+
+    init(items: [PublicCloudAchievement] = [], equippedId: String? = nil) {
+        self.items = items
+        self.equippedId = equippedId
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        items = (try? container.decodeIfPresent([PublicCloudAchievement].self, forKey: .items)) ?? []
+        equippedId = try? container.decodeIfPresent(String.self, forKey: .equippedId)
+    }
+
+    var unlockedItems: [PublicCloudAchievement] {
+        let unlocked = items.filter(\.isUnlocked)
+        guard let equippedId,
+              let index = unlocked.firstIndex(where: { $0.id == equippedId }) else {
+            return unlocked
+        }
+        var ordered = unlocked
+        let equippedItem = ordered.remove(at: index)
+        ordered.insert(equippedItem, at: 0)
+        return ordered
+    }
+
+    var equipped: PublicCloudAchievement? {
+        guard let equippedId else { return nil }
+        return unlockedItems.first { $0.id == equippedId }
+    }
+}
+
+struct PublicAccountProfile: Decodable, Equatable, Sendable {
     let userId: String
     let nickname: String?
     let login: String?
     let avatar: String?
     let description: String?
+    let followersCount: Int?
+    let followingCount: Int?
+    let hideFollowers: Bool?
+    let hideFollowing: Bool?
+    let isMember: Bool?
+    let cloudAchievements: PublicCloudAchievements?
+
+    private enum CodingKeys: String, CodingKey {
+        case userId, nickname, login, avatar, description
+        case followersCount, followingCount, hideFollowers, hideFollowing, isMember, cloudAchievements
+    }
+
+    init(userId: String, nickname: String? = nil, login: String? = nil, avatar: String? = nil,
+         description: String? = nil, followersCount: Int? = nil, followingCount: Int? = nil,
+         hideFollowers: Bool? = nil, hideFollowing: Bool? = nil, isMember: Bool? = nil,
+         cloudAchievements: PublicCloudAchievements? = nil) {
+        self.userId = userId
+        self.nickname = nickname
+        self.login = login
+        self.avatar = avatar
+        self.description = description
+        self.followersCount = followersCount
+        self.followingCount = followingCount
+        self.hideFollowers = hideFollowers
+        self.hideFollowing = hideFollowing
+        self.isMember = isMember
+        self.cloudAchievements = cloudAchievements
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        userId = try container.decode(String.self, forKey: .userId)
+        nickname = try container.decodeIfPresent(String.self, forKey: .nickname)
+        login = try container.decodeIfPresent(String.self, forKey: .login)
+        avatar = try container.decodeIfPresent(String.self, forKey: .avatar)
+        description = try container.decodeIfPresent(String.self, forKey: .description)
+        followersCount = try? container.decodeIfPresent(Int.self, forKey: .followersCount)
+        followingCount = try? container.decodeIfPresent(Int.self, forKey: .followingCount)
+        hideFollowers = try? container.decodeIfPresent(Bool.self, forKey: .hideFollowers)
+        hideFollowing = try? container.decodeIfPresent(Bool.self, forKey: .hideFollowing)
+        isMember = try? container.decodeIfPresent(Bool.self, forKey: .isMember)
+        cloudAchievements = try? container.decodeIfPresent(PublicCloudAchievements.self, forKey: .cloudAchievements)
+    }
+
+    var displayName: String {
+        nickname?.trimmed.nilIfEmpty ?? login?.trimmed.nilIfEmpty ?? "云乐坊用户"
+    }
+
+    var trimmedBio: String? {
+        description?.trimmed.nilIfEmpty
+    }
+
+    var visibleFollowingCount: Int? {
+        hideFollowing != true ? followingCount.flatMap { $0 >= 0 ? $0 : nil } : nil
+    }
+
+    var visibleFollowersCount: Int? {
+        hideFollowers != true ? followersCount.flatMap { $0 >= 0 ? $0 : nil } : nil
+    }
 
     func applying(to identity: AccountUser) throws -> AccountUser {
         guard userId == identity.id else { throw AccountError.invalidResponse }

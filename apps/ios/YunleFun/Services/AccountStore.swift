@@ -21,7 +21,9 @@ final class AccountStore: ObservableObject {
     @Published private(set) var selectionOperationGeneration = UUID()
     @Published private(set) var initialRestorePhase = AccountInitialRestorePhase.unprepared
     @Published private(set) var isAwaitingInitialLocalIdentity = false
+    #if os(iOS)
     private(set) var friendDirectory = FriendDirectoryCache()
+    #endif
     private let session: AccountSession
     private let signInOverview: @Sendable (AccountSession, AccountSignInCommit) async throws -> AccountOverview
     private let initialRestoreReconciliationOverview: @Sendable (AccountSession) async throws -> AccountOverview
@@ -380,7 +382,9 @@ final class AccountStore: ObservableObject {
         guard next.revision >= overview.revision else { return }
         if next == overview { return }
         if next.activeID != overview.activeID {
+            #if os(iOS)
             friendDirectory = FriendDirectoryCache()
+            #endif
             identityGeneration = UUID()
             if notifyIdentityChange {
                 identityDidChange(next.activeID)

@@ -75,7 +75,7 @@ struct ApplicationShareExporter {
     }
 
     func application(slug: String) async throws -> CloudApplication {
-        guard NativeLink.validAppKey(slug) else { throw ApplicationShareExportError.invalidSlug }
+        guard CloudApplication.validAppKey(slug) else { throw ApplicationShareExportError.invalidSlug }
         let app = try await catalog.application(reference: slug)
         guard app.accessWorkshopID == nil, app.accessOwnerID == nil, app.personalMarketOwnerLogin == nil,
               app.isPublic != false, app.isUnavailable != true, app.audience == nil || app.audience == "public"

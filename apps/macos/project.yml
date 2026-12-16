@@ -37,7 +37,6 @@ targets:
       - path: ../ios/YunleFun/Models/AccountSignIn.swift
       - path: ../ios/YunleFun/Models/CloudApplication.swift
       - path: ../ios/YunleFun/Models/DeveloperProfile.swift
-      - path: ../ios/YunleFun/Models/ScanResult.swift
       - path: ../ios/YunleFun/Services/AccountSession.swift
       - path: ../ios/YunleFun/Services/AccountStore.swift
       - path: ../ios/YunleFun/Services/OidcBrowserSession.swift

@@ -212,3 +212,9 @@ struct CatalogBrowseResults {
         if sortByName { items.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
     }
 }
+
+extension CloudApplication {
+    static func validAppKey(_ key: String) -> Bool {
+        key.utf8.count <= 256 && key.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil
+    }
+}

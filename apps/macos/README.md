@@ -25,7 +25,7 @@ Codex 的 Run 按钮绑定同一脚本。它只停止本工作区的已启动应
 
 Mac 与 iOS 共享目录、账号、Keychain、网页数据隔离和 OIDC 登录实现。
 
-为收敛共享依赖，只将 `AccountRequestBoundary` 移到 `AccountSignIn.swift`、将 `WorkshopLink` 移到 `ScanResult.swift`；行为不变。UIKit 视图和 iOS 网页控制器不进入 Mac target。目录、认证协议、账号并发和交互登录测试也共享原文件；移动端反馈、云居及移动登录倒计时测试仍只在 iOS 运行。
+应用标识校验由两端共用的 `CloudApplication.validAppKey` 提供。Mac target 不编译 iOS 扫码路由、游戏房间、好友缓存和反馈日志。共享账号与目录服务中涉及这些功能的代码仅在 iOS 编译。目录、认证协议、账号并发和交互登录测试也共享原文件；移动端反馈、云居及移动登录倒计时测试仍只在 iOS 运行。
 
 ## 当前行为
 

@@ -39,7 +39,7 @@ struct DeveloperProfile: Decodable, Equatable {
             // The server resolves the login to a UID, then aggregates that UID's
             // public publications. Individual records may retain an old alias
             // or no login; they are not a second identity or permission proof.
-            guard NativeLink.validAppKey(app.id), !app.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            guard CloudApplication.validAppKey(app.id), !app.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   app.audience == "public", app.isPublic == true,
                   app.accessOwnerID == nil, app.accessWorkshopID == nil, app.personalMarketOwnerLogin == nil,
                   app.isUnavailable != true,

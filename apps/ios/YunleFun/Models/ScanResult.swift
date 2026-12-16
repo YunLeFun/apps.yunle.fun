@@ -113,12 +113,9 @@ enum NativeLink {
         guard segments.count == 3, segments[0] == "" else { return nil }
         let key = String(segments[2])
         if segments[1] == "w", let id = WorkshopLink.normalize(key) { return .workshop(id) }
-        if segments[1] == "app", validAppKey(key) { return .application(key) }
+        if segments[1] == "app", CloudApplication.validAppKey(key) { return .application(key) }
         if segments[1] == "developer", DeveloperProfile.normalizedLogin(key) == key { return .developer(key) }
         return nil
-    }
-    static func validAppKey(_ key: String) -> Bool {
-        key.utf8.count <= 256 && key.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil
     }
     static func publicApplication(key: String, in applications: [CloudApplication]) -> CloudApplication? {
         // A publisher's legacy slug is not a globally unique public identifier.

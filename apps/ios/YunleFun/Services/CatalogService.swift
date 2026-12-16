@@ -50,13 +50,23 @@ struct CatalogService: CatalogServing, ApplicationAvailabilityServing {
         }
     }
 
+    private func fetch(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        #if os(iOS)
+        // Capture the current account's feedback buffer before the request suspends.
+        let failures = await DiagnosticLogStore.failures
+        let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse { failures.record(http, scope: "www") }
+        return (data, response)
+        #else
+        return try await session.data(for: request)
+        #endif
+    }
+
     func applications() async throws -> [CloudApplication] {
         var request = URLRequest(url: origin.appendingPathComponent("v1/apps/public"))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let failures = await DiagnosticLogStore.failures
-        let (data, response) = try await session.data(for: request)
-        if let http = response as? HTTPURLResponse { failures.record(http, scope: "www") }
+        let (data, response) = try await fetch(request)
         guard let http = response as? HTTPURLResponse else { throw CatalogError.invalidResponse }
         guard (200..<300).contains(http.statusCode) else {
             throw CatalogError.http(http.statusCode)
@@ -72,9 +82,7 @@ struct CatalogService: CatalogServing, ApplicationAvailabilityServing {
         var request = URLRequest(url: origin.appendingPathComponent("v1/apps/public").appendingPathComponent(reference))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let failures = await DiagnosticLogStore.failures
-        let (data, response) = try await session.data(for: request)
-        if let http = response as? HTTPURLResponse { failures.record(http, scope: "www") }
+        let (data, response) = try await fetch(request)
         guard let http = response as? HTTPURLResponse else { throw CatalogError.invalidResponse }
         guard http.mimeType?.lowercased() == "application/json" else { throw CatalogError.invalidResponse }
         if http.statusCode == 404 {

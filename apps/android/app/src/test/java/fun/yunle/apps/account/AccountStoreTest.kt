@@ -3,6 +3,7 @@ package `fun`.yunle.apps.account
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -52,6 +53,7 @@ private class FakeAccountApi : AccountAuthenticating {
         userID: String,
         name: String,
         description: String,
+        avatar: String?,
         accessToken: String,
         deviceID: String,
     ) {
@@ -115,6 +117,27 @@ class AccountStoreTest {
         YunleOidcAuthBroker.cancel(cancelled)
         val thrown = runCatching { cancelled.await() }.exceptionOrNull() as? AccountException
         assertEquals(AccountError.CANCELLED, thrown?.error)
+    }
+
+    @Test
+    fun `stale callbacks leave the current browser sign-in pending`() = runBlocking {
+        val current = YunleOidcAuthBroker.begin("current")
+        try {
+            val redirect = YunleAuthService.REDIRECT_URI
+            for (query in listOf(
+                "code=x&state=old", "error=access_denied&state=old",
+                "code=x", "code=x&state=old&state=current", "state=%",
+            )) {
+                assertFalse(YunleOidcAuthBroker.deliver("$redirect?$query"))
+                assertFalse(current.isCompleted)
+            }
+            val valid = "$redirect?code=ok&state=current"
+            assertTrue(YunleOidcAuthBroker.deliver(valid))
+            assertEquals(valid, current.await())
+            assertFalse(YunleOidcAuthBroker.deliver(valid))
+        } finally {
+            YunleOidcAuthBroker.cancel(current)
+        }
     }
 
     @Test

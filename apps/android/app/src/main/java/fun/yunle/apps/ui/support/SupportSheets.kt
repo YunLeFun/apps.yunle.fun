@@ -1265,10 +1265,16 @@ internal fun HelpAndDiagnosticsSheet(
             onDismissRequest = { pendingConfirm = null },
             title = { Text("确认上传诊断日志") },
             text = {
-                Text(
-                    "本次将上传 ${confirmation.payload.logs.size} 条已脱敏日志（约 ${(confirmation.sizeBytes / 1024).coerceAtLeast(1)} KB），" +
-                        "上传后将生成有效期 7 天的 12 位支持编号供客服排查问题。",
-                )
+                LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        Text("请核对以下内容。确认后将上传 ${confirmation.payload.logs.size} 条脱敏日志，生成有效期 7 天的支持编号。")
+                        Text(confirmation.payload.issueDescription)
+                        Text(confirmation.payload.client.toJson().toString(2))
+                    }
+                    items(confirmation.payload.logs) { entry ->
+                        Text(entry.toJson().toString(2), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
             },
             confirmButton = {
                 Button(

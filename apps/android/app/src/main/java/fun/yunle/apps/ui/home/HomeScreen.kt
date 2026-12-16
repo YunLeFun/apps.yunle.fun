@@ -1,6 +1,9 @@
 package `fun`.yunle.apps.ui.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -72,6 +76,11 @@ import `fun`.yunle.apps.ui.catalog.ResumeSessionBanner
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(
+    onSearch: () -> Unit = {},
+    offline: Boolean = false,
+    onRetryCatalog: () -> Unit = {},
+    canUndo: Boolean = false,
+    onUndo: () -> Unit = {},
     snapshot: HomeLibrarySnapshot,
     storageError: String?,
     syncPhase: HomeSyncPhase = HomeSyncPhase.Idle,
@@ -132,7 +141,31 @@ internal fun HomeScreen(
         }
     }
 
+    val pullThreshold = with(androidx.compose.ui.platform.LocalDensity.current) { 80.dp.toPx() }
+    val lookupGesture = remember(editing, inWorkshopMode, pullThreshold) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            private var distance = 0f
+
+            override fun onPostScroll(
+                consumed: androidx.compose.ui.geometry.Offset,
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                    distance = if (consumed.y < 0) 0f else (distance + available.y).coerceAtLeast(0f)
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (!editing && !inWorkshopMode && distance >= pullThreshold) onSearch()
+                distance = 0f
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
+    }
     Scaffold(
+        modifier = Modifier.nestedScroll(lookupGesture),
         contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
@@ -201,6 +234,15 @@ internal fun HomeScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            if (!inWorkshopMode) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    if (!editing) TextButton(onSearch) { Text("搜索应用与设置") }
+                    if (canUndo) TextButton(onUndo) { Text("撤销上次编辑") }
+                }
+            }
+            if (offline && !editing) {
+                TextButton(onRetryCatalog) { Text("工坊未刷新，搜索可用本机缓存 · 重试") }
+            }
             if (runningSessions.size > 1) {
                 RunningSessionsStrip(
                     sessions = runningSessions,
@@ -302,6 +344,7 @@ internal fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .verticalScroll(rememberScrollState())
                         .padding(24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1005,13 +1048,34 @@ private fun RunningSessionsStrip(
     onResumeSession: (String) -> Unit,
     onCloseSession: (String) -> Unit,
 ) {
+    var confirmClose by remember { mutableStateOf(false) }
+    if (confirmClose) AlertDialog(
+        onDismissRequest = { confirmClose = false },
+        title = { Text("关闭全部会话？") },
+        text = { Text("未保存的内容可能丢失。") },
+        confirmButton = {
+            TextButton({
+                confirmClose = false
+                sessions.forEach { onCloseSession(it.sessionKey) }
+            }) { Text("全部关闭") }
+        },
+        dismissButton = { TextButton({ confirmClose = false }) { Text("取消") } },
+    )
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        item { TextButton({ confirmClose = true }) { Text("全部关闭") } }
         items(sessions, key = { it.sessionKey }) { session ->
             Surface(
+                modifier = Modifier.pointerInput(session.sessionKey) {
+                    var dy = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dy = 0f },
+                        onDragEnd = { if (dy < -48.dp.toPx()) onCloseSession(session.sessionKey) },
+                    ) { _, delta -> dy += delta }
+                },
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.secondaryContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -1021,6 +1085,10 @@ private fun RunningSessionsStrip(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    session.preview?.let { image ->
+                        Image(image.asImageBitmap(), null,
+                            Modifier.height(54.dp).clickable { onResumeSession(session.sessionKey) })
+                    }
                     Text(
                         text = "运行中 · ${session.appName}",
                         style = MaterialTheme.typography.labelLarge,

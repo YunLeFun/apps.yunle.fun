@@ -2,6 +2,7 @@ package `fun`.yunle.apps
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import `fun`.yunle.apps.account.YunleOidcAuthBroker
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -34,6 +35,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -121,6 +123,8 @@ class CatalogSessionFlowTest {
         add(
             CatalogApp(
                 id = "app_cook",
+                isPublic = true,
+                audience = "public",
                 key = "cook",
                 name = "今天来做菜",
                 description = "菜谱与下厨灵感",
@@ -170,6 +174,179 @@ class CatalogSessionFlowTest {
                     immersive = false,
                 ),
             )
+        }
+    }
+
+    @Test
+    fun relayIOSLayout() {
+        val payload = InstrumentationRegistry.getArguments().getString("layout")
+        org.junit.Assume.assumeNotNull(payload)
+        val dir = java.nio.file.Files.createTempDirectory(instrumentation.targetContext.cacheDir.toPath(), "relay").toFile()
+        try {
+            val library = `fun`.yunle.apps.home.HomeLibrary(dir)
+            library.activateAccount("fixture")
+            val json = java.util.Base64.getDecoder().decode(payload!!).decodeToString()
+            val remote = `fun`.yunle.apps.home.RemoteHomeScreen.fromJson(org.json.JSONObject(json))
+            remote.validate()
+            library.adopt(remote, "fixture")
+            val first = library.snapshot.value
+            assertEquals(listOf("a", "b", "c", "d"), first.installedIds)
+            assertEquals(listOf("c", "d"), first.dockIds)
+            val folder = first.configuration.folders.single()
+            assertEquals("日常", folder.name)
+            assertEquals(listOf("a", "b"), folder.appIds)
+            library.renameFolder(folder.id, "跨端")
+            library.reorderFolder(folder.id, listOf("b", "a"))
+            library.reorder(listOf("d", "c"), inDock = true)
+            val reopened = `fun`.yunle.apps.home.HomeLibrary(dir)
+            reopened.activateAccount("fixture")
+            val write = checkNotNull(reopened.pendingWrite()).first
+            assertEquals(remote.revision, write.baseRevision)
+            val result = remote.copy(configuration = write.configuration, revision = "b".repeat(64))
+            result.validate()
+            val encoded = java.util.Base64.getEncoder().encodeToString(result.toJson().toString().toByteArray())
+            instrumentation.sendStatus(0, Bundle().apply { putString("layoutReply", encoded) })
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun launcherAliasSwitchesAndRestoresDefault() {
+        val context = instrumentation.targetContext
+        val icon = `fun`.yunle.apps.ui.account.LauncherIcon(context)
+        val initial = icon.usesNight
+        try {
+            for (night in listOf(true, false)) {
+                icon.change(night)
+                assertEquals(night, icon.usesNight)
+                val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                val name = if (night) "NightLauncher" else "StandardLauncher"
+                assertEquals("fun.yunle.apps." + name, launch?.component?.className)
+            }
+        } finally {
+            icon.change(initial)
+        }
+    }
+
+    @Test
+    fun callbackActivityRejectsOldLoginAfterRetry() {
+        fun redirect(state: String) {
+            val context = instrumentation.targetContext
+            context.startActivity(Intent(context, OAuthCallbackActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .setData(android.net.Uri.parse("yunlefun://auth/callback?state=$state&code=fixture")))
+            instrumentation.waitForIdleSync()
+        }
+        val abandoned = YunleOidcAuthBroker.begin("abandoned")
+        YunleOidcAuthBroker.cancel(abandoned)
+        val current = YunleOidcAuthBroker.begin("current")
+        try {
+            redirect("abandoned")
+            assertFalse(current.isCompleted)
+            redirect("current")
+            waitFor(10) { current.isCompleted }
+            val result = kotlinx.coroutines.runBlocking { current.await() }
+            assertEquals("current", android.net.Uri.parse(result).getQueryParameter("state"))
+        } finally {
+            YunleOidcAuthBroker.cancel(current)
+        }
+    }
+
+    @Test
+    fun guestCanCancelCustomTabAndRetry() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("isolatedChrome") == "1")
+        CatalogRepository.overrideForTesting = CatalogDataSource { testCatalog() }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            clickMatching { nodeText(it) == "我" }
+            clickMatching { nodeText(it) == "登录" }
+            val target = instrumentation.targetContext.packageName
+            fun activePackage() = uiAutomation.rootInActiveWindow?.packageName?.toString()
+            // Never dump a browser accessibility tree, even when the network is slow.
+            fun awaitState(label: String, test: () -> Boolean) {
+                repeat(200) {
+                    if (test()) return
+                    Thread.sleep(100)
+                }
+                throw AssertionError("Timed out waiting for $label")
+            }
+            repeat(2) {
+                awaitState("enabled login button") {
+                    activePackage() == target && findNode {
+                        it.packageName == target && nodeText(it) == "通过云乐坊统一登录" && it.isEnabled
+                    }?.let(::clickNode) == true
+                }
+                awaitState("Chrome custom tab") { activePackage() == "com.android.chrome" }
+                try {
+                    awaitState("authorization origin") {
+                        findNode { it.packageName == "com.android.chrome" &&
+                            nodeText(it)?.contains("auth.yunle.fun") == true } != null
+                    }
+                } finally {
+                    if (activePackage() == "com.android.chrome") {
+                        uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                    }
+                }
+                awaitState("guest login sheet") {
+                    activePackage() == target && findNode {
+                        it.packageName == target && it.className == "android.widget.ProgressBar"
+                    } == null && findNode { nodeText(it) == "通过云乐坊统一登录" } != null
+                }
+                assertNull(YunleContainer.accounts.user)
+            }
+        }
+    }
+
+    @Test
+    fun systemEntrySearchUsesLocalCatalogAndSettings() {
+        CatalogRepository.overrideForTesting = CatalogDataSource { testCatalog() }
+        val intent = Intent(instrumentation.targetContext, MainActivity::class.java)
+            .setData(android.net.Uri.parse(SearchWidget.SEARCH))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<MainActivity>(intent).use {
+            val search = awaitNode { it.isEditable }
+            setNodeText(search, "不存在的词")
+            awaitNode { nodeText(it) == "没有找到匹配内容" }
+            setNodeText(awaitNode { it.isEditable }, "做菜")
+            clickMatching { nodeText(it) == "今天来做菜" }
+            awaitNode { nodeText(it) == "应用详情" }
+        }
+    }
+
+    @Test
+    fun localContainerTiming() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("measureHost") == "1")
+        val app = testCatalog().first()
+        CatalogRepository.overrideForTesting = CatalogDataSource { listOf(app) }
+        val activity = instrumentation.startActivitySync(
+            Intent(instrumentation.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        ) as MainActivity
+        val output = File(activity.cacheDir, "host-times.csv")
+        output.writeText("attached,interactive,resumed,pssKiB\n")
+        fun now() = android.os.SystemClock.elapsedRealtime()
+        try {
+            awaitNode { nodeText(it) == "我的云居" }
+            repeat(10) {
+                val start = onMain { now().also { HostSession.open(activity, app) } }
+                waitFor(15) {
+                    onMain { HostSession.current()?.window?.decorView?.let(::findWeb)?.isShown == true }
+                }
+                val attached = now() - start
+                val host = onMain { HostSession.current()!! }
+                waitFor(15) { evalJs(host, "document.getElementById('app')?.textContent") == "catalog-flow-ready" }
+                val interactive = now() - start
+                evalJs(host, "window.__session = 'kept'")
+                onMain { host.minimize() }
+                waitFor(20) { onMain { activity.hasWindowFocus() && HostSession.isMinimized(host) } }
+                val resumeStart = onMain { now().also { check(HostSession.resume(activity)) } }
+                waitFor(10) { onMain { host.hasWindowFocus() && !HostSession.isMinimized(host) } }
+                assertEquals("kept", evalJs(host, "window.__session"))
+                output.appendText("$attached,$interactive,${now() - resumeStart},${android.os.Debug.getPss()}\n")
+                onMain { HostSession.closeAll() }
+                waitFor(10) { onMain { activity.hasWindowFocus() && host.isDestroyed } }
+            }
+        } finally {
+            onMain { HostSession.closeAll(); activity.finish() }
         }
     }
 
@@ -326,9 +503,14 @@ class CatalogSessionFlowTest {
             clickMatching { nodeText(it) == "我" }
             awaitNode { nodeText(it) == "登录云乐坊" }
             clickMatching { nodeText(it) == "登录" }
-            awaitNode { nodeText(it) == "手机号" }
-            awaitNode { nodeText(it) == "邮箱" }
-            awaitNode { nodeText(it) == "密码" }
+            awaitNode { nodeText(it) == "通过云乐坊统一登录" }
+            awaitNode { nodeText(it)?.contains("手机号、邮箱与密码") == true }
+            uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            clickMatching { nodeText(it) == "浏览历史" }
+            awaitNode { nodeText(it) == "今天来做菜" }
+            clickMatching { nodeText(it) == "删除" }
+            waitFor(10) { findNode { nodeText(it) == "今天来做菜" } == null }
+            awaitNode { nodeText(it) == "浏览历史" }
         }
     }
 

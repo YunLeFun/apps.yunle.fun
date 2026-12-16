@@ -33,7 +33,7 @@ private class SyncTestAccountApi : AccountAuthenticating {
         request: OidcSignInRequest,
         deviceID: String,
     ): AuthTokenResponse {
-        val id = "user_alice"
+        val id = if (request.code == "bob") "user_bob" else "user_alice"
         val token = "acc_${id}_${++refreshCounter}"
         usersByToken[token] = AccountUser(
             id = id,
@@ -74,6 +74,7 @@ private class SyncTestAccountApi : AccountAuthenticating {
         userID: String,
         name: String,
         description: String,
+        avatar: String?,
         accessToken: String,
         deviceID: String,
     ) {}
@@ -86,6 +87,8 @@ private class FakeHomeSyncService(
         configuration = HomeConfiguration(),
     ),
 ) : HomeSyncServing {
+    var duringLoad: suspend () -> Unit = {}
+    var duringSave: (HomeScreenWrite) -> Unit = {}
     var loadCalls = 0
     var saveCalls = 0
     var rejectToken: String? = null
@@ -94,6 +97,7 @@ private class FakeHomeSyncService(
 
     override suspend fun load(identity: AuthorizedAccount): RemoteHomeScreen {
         loadCalls += 1
+        duringLoad()
         if (rejectToken != null && identity.accessToken == rejectToken) {
             throw HomeSyncException(HomeSyncError.UNAUTHORIZED)
         }
@@ -102,6 +106,7 @@ private class FakeHomeSyncService(
 
     override suspend fun save(write: HomeScreenWrite, identity: AuthorizedAccount): RemoteHomeScreen {
         saveCalls += 1
+        duringSave(write)
         if (rejectToken != null && identity.accessToken == rejectToken) {
             throw HomeSyncException(HomeSyncError.UNAUTHORIZED)
         }
@@ -143,6 +148,192 @@ class HomeSyncTest {
         immersive = false,
         slug = slug,
     )
+
+    private suspend fun AccountStore.login(code: String) {
+        signInWithOidc(OidcSignInRequest(code, "verifier", YunleAuthService.REDIRECT_URI))
+    }
+
+    private fun race(test: suspend (HomeLibrary, FakeHomeSyncService, AccountStore, HomeSyncCoordinator) -> Unit) = runBlocking {
+        val library = HomeLibrary(tempFolder.newFolder())
+        val service = FakeHomeSyncService()
+        val store = AccountStore(session = AccountSession(api = SyncTestAccountApi()),
+            identityDidChange = { library.activateAccount(it) })
+        store.login("alice")
+        library.setAutoSyncEnabled(false)
+        val coordinator = HomeSyncCoordinator(service, library, store, scope = this)
+        test(library, service, store, coordinator)
+    }
+
+    @Test
+    fun failedDiskWriteCannotReportSuccessfulDownload() = runBlocking {
+        val dir = tempFolder.newFolder()
+        val library = HomeLibrary(dir)
+        val store = AccountStore(session = AccountSession(api = SyncTestAccountApi()),
+            identityDidChange = { library.activateAccount(it) })
+        store.login("alice")
+        val service = FakeHomeSyncService(remoteLayout())
+        val sync = HomeSyncCoordinator(service, library, store, scope = this)
+        val obstructed = File(dir, library.currentFileName + ".tmp")
+        assertTrue(obstructed.mkdir())
+        sync.synchronize()!!.join()
+        assertTrue(sync.phase.value is HomeSyncPhase.Failed)
+        assertTrue(library.snapshot.value.installedIds.isEmpty())
+        assertTrue(obstructed.delete())
+        sync.synchronize()!!.join()
+        assertEquals(HomeSyncPhase.Idle, sync.phase.value)
+        assertEquals(listOf("private"), library.snapshot.value.installedIds)
+    }
+
+    @Test
+    fun restoreCannotReplaceUnbackedLayout() {
+        val dir = tempFolder.newFolder()
+        val library = HomeLibrary(dir)
+        library.add(sampleCatalogApp("local"))
+        val generation = library.generation.value
+        assertTrue(File(dir, library.currentFileName).renameTo(File(dir, "saved.json")))
+        assertFalse(library.restoreBackup(HomeLibrarySnapshot(), false, "rollback", null, generation))
+        assertEquals(listOf("local"), library.snapshot.value.installedIds)
+        assertEquals(generation, library.generation.value)
+    }
+
+    @Test
+    fun concurrentEditsRequireRevisionAndRestoreCanBeSynced() = runBlocking {
+        val first = HomeLibrary(tempFolder.newFolder())
+        val otherDirectory = tempFolder.newFolder()
+        val second = HomeLibrary(otherDirectory)
+        val store = AccountStore(session = AccountSession(api = SyncTestAccountApi()),
+            identityDidChange = { first.activateAccount(it); second.activateAccount(it) })
+        store.login("alice")
+        first.setAutoSyncEnabled(false)
+        second.setAutoSyncEnabled(false)
+        val service = FakeHomeSyncService()
+        service.duringSave = { write ->
+            if (write.baseRevision != service.remote.revision) {
+                throw HomeSyncException(HomeSyncError.CONFLICT, remoteConflict = service.remote)
+            }
+            service.nextRevision = service.saveCalls.toString(16).padStart(64, '0')
+        }
+        val one = HomeSyncCoordinator(service, first, store, scope = this)
+        val two = HomeSyncCoordinator(service, second, store, scope = this)
+        for (id in listOf("a", "b", "c", "d")) first.add(sampleCatalogApp(id))
+        val folder = checkNotNull(first.createFolder("shared", listOf("a", "b"), "a"))
+        first.setPinned(sampleCatalogApp("c"), true)
+        first.setPinned(sampleCatalogApp("d"), true)
+        one.synchronize()!!.join()
+        two.synchronize()!!.join()
+        first.renameFolder(folder, "first")
+        second.renameFolder(folder, "second")
+        second.reorderFolder(folder, listOf("b", "a"))
+        second.reorder(listOf("d", "c"), inDock = true)
+        one.synchronize()!!.join()
+        two.synchronize()!!.join()
+        assertTrue(two.phase.value is HomeSyncPhase.Conflict)
+        assertEquals("first", service.remote.configuration.folders.single().name)
+        two.resolve(HomeSyncResolution.CLOUD)
+        assertEquals(first.snapshot.value.configuration, second.snapshot.value.configuration)
+        val repo = HomeBackupRepository(otherDirectory)
+        val owner = second.currentFileName
+        val backup = repo.preview(repo.list(owner).single { it.kind == HomeBackupKind.CONFLICT }.id, owner)
+        assertTrue(second.restoreBackup(backup.snapshot, false, "restore", "user_alice", second.generation.value))
+        two.synchronize()!!.join()
+        one.synchronize()!!.join()
+        assertEquals("second", first.snapshot.value.configuration.folders.single().name)
+        assertEquals(listOf("b", "a"), first.snapshot.value.configuration.folders.single().appIds)
+        assertEquals(listOf("d", "c"), first.snapshot.value.dockIds)
+        assertEquals(service.remote.revision, first.snapshot.value.base?.revision)
+    }
+
+    @Test
+    fun editDuringUploadUsesAcknowledgedRevision() = race { library, service, _, sync ->
+        library.add(sampleCatalogApp("first"))
+        val writes = mutableListOf<HomeScreenWrite>()
+        service.duringSave = {
+            writes.add(it)
+            if (writes.size == 1) library.add(sampleCatalogApp("second"))
+        }
+        sync.synchronize()!!.join()
+        assertEquals(2, writes.size)
+        assertEquals(service.nextRevision, writes.last().baseRevision)
+        assertEquals(listOf("first", "second"), service.remote.configuration.installedApps.map { it.appId })
+        assertFalse(library.snapshot.value.hasPendingChanges)
+    }
+
+    @Test
+    fun disablingAndReenablingInvalidatesOldRetry() = race { library, service, store, sync ->
+        val token = store.authorization(false).accessToken
+        service.rejectToken = token
+        service.duringLoad = {
+            library.setSyncEnabled(false)
+            library.setSyncEnabled(true)
+        }
+        sync.synchronize()!!.join()
+        assertEquals(token, store.authorization(false).accessToken)
+        assertEquals(1, service.loadCalls)
+        assertEquals(HomeSyncPhase.Idle, sync.phase.value)
+    }
+
+    @Test
+    fun undoSurvivesAcknowledgementButNeverCrossesAccounts() = race { library, _, store, sync ->
+        library.add(sampleCatalogApp("first"))
+        library.add(sampleCatalogApp("second"))
+        sync.synchronize()!!.join()
+        library.undoLayout()
+        assertEquals(listOf("first"), library.snapshot.value.installedIds)
+        assertTrue(library.snapshot.value.hasPendingChanges)
+        library.add(sampleCatalogApp("third"))
+        store.login("bob")
+        assertFalse(library.canUndo.value)
+        library.undoLayout()
+        assertTrue(library.snapshot.value.installedIds.isEmpty())
+    }
+
+    @Test
+    fun staleConflictChoiceCannotOverwriteLaterEdit() = race { library, service, _, sync ->
+        library.add(sampleCatalogApp("first"))
+        service.remote = remoteLayout()
+        service.conflictNextSave = true
+        sync.synchronize()!!.join()
+        val original = sync.phase.value
+        library.add(sampleCatalogApp("second"))
+        sync.resolve(HomeSyncResolution.CLOUD, original)
+        assertEquals(listOf("first", "second"), library.snapshot.value.installedIds)
+        assertTrue(sync.phase.value is HomeSyncPhase.Conflict && sync.phase.value != original)
+        sync.resolve(HomeSyncResolution.CLOUD, original)
+        assertEquals(listOf("first", "second"), library.snapshot.value.installedIds)
+        sync.resolve(HomeSyncResolution.CLOUD)
+        assertEquals(listOf("private"), library.snapshot.value.installedIds)
+    }
+
+    @Test
+    fun backupFailureDoesNotEraseDeviceLayout() {
+        val directory = tempFolder.newFolder()
+        val library = HomeLibrary(directory)
+        library.add(sampleCatalogApp("first"))
+        assertTrue(File(directory, library.currentFileName).renameTo(File(directory, "moved.json")))
+        assertFalse(library.keepCloud(remoteLayout(), null))
+        assertEquals(listOf("first"), library.snapshot.value.installedIds)
+    }
+
+    private fun remoteLayout() = RemoteHomeScreen(3, "a".repeat(64),
+        HomeConfiguration(installedApps = listOf(HomeAppReference("private")), updatedAt = 123L))
+
+    @Test
+    fun disablingSyncDropsLateRead() = race { library, service, _, sync ->
+        service.remote = remoteLayout()
+        service.duringLoad = { library.setSyncEnabled(false) }
+        sync.synchronize()!!.join()
+        assertTrue(library.snapshot.value.installedIds.isEmpty())
+        assertEquals(HomeSyncPhase.Idle, sync.phase.value)
+    }
+
+    @Test
+    fun lateReadAfterSwitchCannotEnterBob() = race { library, service, store, sync ->
+        service.remote = remoteLayout()
+        service.duringLoad = { store.login("bob") }
+        sync.synchronize()!!.join()
+        assertEquals("user_bob", store.user?.id)
+        assertTrue(library.snapshot.value.installedIds.isEmpty())
+    }
 
     @Test
     fun `AccountUser fromJson resolves direct and user_metadata avatar fields`() {

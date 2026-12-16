@@ -28,7 +28,7 @@ internal sealed class HomeSyncPhase {
     data object Idle : HomeSyncPhase()
     data object Syncing : HomeSyncPhase()
     data class Failed(val error: HomeSyncError, val message: String) : HomeSyncPhase()
-    data class Conflict(val remote: RemoteHomeScreen) : HomeSyncPhase()
+    data class Conflict(val remote: RemoteHomeScreen, val mutationId: String, val identity: UUID) : HomeSyncPhase()
 }
 
 internal class HomeSyncCoordinator(
@@ -47,7 +47,10 @@ internal class HomeSyncCoordinator(
     private var scheduledJob: Job? = null
     private var activeSyncJob: Job? = null
 
+    private var syncEpoch = UUID.randomUUID()
+
     init {
+        library.onSyncDisabled = ::identityChanged
         library.onUserChange = {
             schedule()
         }
@@ -55,6 +58,7 @@ internal class HomeSyncCoordinator(
 
     fun identityChanged() {
         synchronized(jobLock) {
+            syncEpoch = UUID.randomUUID()
             scheduledJob?.cancel()
             scheduledJob = null
             activeSyncJob?.cancel()
@@ -106,9 +110,10 @@ internal class HomeSyncCoordinator(
                 return null
             }
             val expectedGeneration = accounts.identityGeneration.value
+            val epoch = syncEpoch
             val job = scope.launch {
                 syncMutex.withLock {
-                    runSyncLocked(expectedGeneration = expectedGeneration, expectedAccountId = accountId)
+                    runSyncLocked(expectedGeneration, accountId, epoch)
                 }
             }
             activeSyncJob = job
@@ -116,8 +121,16 @@ internal class HomeSyncCoordinator(
         }
     }
 
-    fun resolve(resolution: HomeSyncResolution): Job? {
-        val conflict = (_phase.value as? HomeSyncPhase.Conflict)?.remote ?: return null
+    fun resolve(resolution: HomeSyncResolution, compared: HomeSyncPhase = _phase.value): Job? {
+        val choice = compared as? HomeSyncPhase.Conflict ?: return null
+        if (_phase.value != choice || choice.identity != accounts.identityGeneration.value) return null
+        val conflict = choice.remote
+        val snapshot = library.snapshot.value
+        if (!snapshot.syncEnabled) return null
+        if (choice.mutationId != snapshot.mutationId) {
+            _phase.value = choice.copy(mutationId = snapshot.mutationId)
+            return null
+        }
         val accountId = accounts.overview.value.activeID ?: return null
         val expectedGeneration = accounts.identityGeneration.value
         if (accounts.user == null) return null
@@ -125,20 +138,26 @@ internal class HomeSyncCoordinator(
         return when (resolution) {
             HomeSyncResolution.DEVICE -> {
                 library.keepDevice(conflict, accountId)
-                synchronize()
+                val error = library.storageError.value
+                if (error == null) synchronize() else {
+                    _phase.value = HomeSyncPhase.Failed(HomeSyncError.UNAVAILABLE, error)
+                    null
+                }
             }
             HomeSyncResolution.CLOUD -> {
-                library.keepCloud(conflict, accountId, catalogProvider())
+                val saved = library.keepCloud(conflict, accountId, catalogProvider(), choice.mutationId)
                 if (accounts.identityGeneration.value == expectedGeneration) {
-                    _phase.value = HomeSyncPhase.Idle
+                    _phase.value = if (saved) HomeSyncPhase.Idle else HomeSyncPhase.Failed(
+                        HomeSyncError.UNAVAILABLE, "无法备份或替换本机云居，已保留原布局。请检查存储空间后重试。",
+                    )
                 }
                 null
             }
         }
     }
 
-    private suspend fun runSyncLocked(expectedGeneration: UUID, expectedAccountId: String) {
-        if (!isCurrent(expectedGeneration, expectedAccountId)) return
+    private suspend fun runSyncLocked(expectedGeneration: UUID, expectedAccountId: String, epoch: UUID) {
+        if (!isCurrent(expectedGeneration, expectedAccountId, epoch)) return
         if (!library.snapshot.value.syncEnabled) {
             _phase.value = HomeSyncPhase.Idle
             return
@@ -146,7 +165,7 @@ internal class HomeSyncCoordinator(
         _phase.value = HomeSyncPhase.Syncing
 
         try {
-            while (isCurrent(expectedGeneration, expectedAccountId)) {
+            while (isCurrent(expectedGeneration, expectedAccountId, epoch)) {
                 val snap = library.snapshot.value
                 if (!snap.syncEnabled) {
                     _phase.value = HomeSyncPhase.Idle
@@ -155,23 +174,29 @@ internal class HomeSyncCoordinator(
                 val pending = library.pendingWrite()
                 if (pending != null) {
                     val (write, writeGeneration) = pending
-                    val saved = authorized(expectedGeneration, expectedAccountId) { identity ->
+                    val saved = authorized(expectedGeneration, expectedAccountId, epoch) { identity ->
                         service.save(write, identity)
                     }
-                    if (!isCurrent(expectedGeneration, expectedAccountId)) return
+                    if (!isCurrent(expectedGeneration, expectedAccountId, epoch)) return
                     library.acknowledge(saved, writeGeneration, expectedAccountId)
+                    library.storageError.value?.let { message ->
+                        _phase.value = HomeSyncPhase.Failed(HomeSyncError.UNAVAILABLE, message)
+                        return
+                    }
                     if (!library.snapshot.value.hasPendingChanges) {
                         _phase.value = HomeSyncPhase.Idle
                         return
                     }
                 } else {
-                    val remote = authorized(expectedGeneration, expectedAccountId) { identity ->
+                    val remote = authorized(expectedGeneration, expectedAccountId, epoch) { identity ->
                         service.load(identity)
                     }
-                    if (!isCurrent(expectedGeneration, expectedAccountId)) return
+                    if (!isCurrent(expectedGeneration, expectedAccountId, epoch)) return
                     if (!library.snapshot.value.hasPendingChanges) {
                         library.adopt(remote, expectedAccountId, catalogProvider())
-                        _phase.value = HomeSyncPhase.Idle
+                        val error = library.storageError.value
+                        _phase.value = if (error == null) HomeSyncPhase.Idle
+                        else HomeSyncPhase.Failed(HomeSyncError.UNAVAILABLE, error)
                         return
                     }
                 }
@@ -179,20 +204,20 @@ internal class HomeSyncCoordinator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: HomeSyncException) {
-            if (!isCurrent(expectedGeneration, expectedAccountId)) return
+            if (!isCurrent(expectedGeneration, expectedAccountId, epoch)) return
             _phase.value = if (e.error == HomeSyncError.CONFLICT && e.remoteConflict != null) {
-                HomeSyncPhase.Conflict(e.remoteConflict)
+                HomeSyncPhase.Conflict(e.remoteConflict, library.snapshot.value.mutationId, expectedGeneration)
             } else {
                 HomeSyncPhase.Failed(e.error, e.error.userMessage)
             }
         } catch (e: AccountException) {
-            if (!isCurrent(expectedGeneration, expectedAccountId)) return
+            if (!isCurrent(expectedGeneration, expectedAccountId, epoch)) return
             _phase.value = HomeSyncPhase.Failed(
                 error = HomeSyncError.UNAUTHORIZED,
                 message = AccountError.messageFor(e),
             )
         } catch (_: Throwable) {
-            if (!isCurrent(expectedGeneration, expectedAccountId)) return
+            if (!isCurrent(expectedGeneration, expectedAccountId, epoch)) return
             _phase.value = HomeSyncPhase.Failed(
                 error = HomeSyncError.UNAVAILABLE,
                 message = HomeSyncError.UNAVAILABLE.userMessage,
@@ -203,25 +228,28 @@ internal class HomeSyncCoordinator(
     private suspend fun <T> authorized(
         expectedGeneration: UUID,
         expectedAccountId: String,
+        epoch: UUID,
         block: suspend (AuthorizedAccount) -> T,
     ): T {
         val identity = accounts.authorization(forceRefresh = false)
-        if (!isCurrent(expectedGeneration, expectedAccountId) || identity.userID != expectedAccountId) {
+        if (!isCurrent(expectedGeneration, expectedAccountId, epoch) || identity.userID != expectedAccountId) {
             throw CancellationException("Identity changed")
         }
         return try {
             block(identity)
         } catch (e: HomeSyncException) {
             if (e.error != HomeSyncError.UNAUTHORIZED) throw e
+            if (!isCurrent(expectedGeneration, expectedAccountId, epoch)) throw CancellationException("Sync stopped")
             val refreshed = accounts.authorization(forceRefresh = true)
-            if (!isCurrent(expectedGeneration, expectedAccountId) || refreshed.userID != expectedAccountId) {
+            if (!isCurrent(expectedGeneration, expectedAccountId, epoch) || refreshed.userID != expectedAccountId) {
                 throw CancellationException("Identity changed")
             }
             block(refreshed)
         }
     }
 
-    private fun isCurrent(expectedGeneration: UUID, expectedAccountId: String): Boolean =
+    private fun isCurrent(expectedGeneration: UUID, expectedAccountId: String, epoch: UUID): Boolean =
+        epoch == syncEpoch && library.snapshot.value.syncEnabled &&
         accounts.identityGeneration.value == expectedGeneration &&
             accounts.overview.value.activeID == expectedAccountId &&
             accounts.user != null

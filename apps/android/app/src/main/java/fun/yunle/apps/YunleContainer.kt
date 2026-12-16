@@ -236,11 +236,9 @@ object YunleContainer {
             val shareHistory = `fun`.yunle.apps.support.SharedFeedbackHistoryStore(
                 file = File(appContext.noBackupFilesDir, "Support/share-history.json"),
             )
-            shareHistory.activate(null)
             val diagLogs = `fun`.yunle.apps.diagnostics.DiagnosticLogStore(
                 directory = File(appContext.noBackupFilesDir, "Diagnostics/Logs"),
             )
-            diagLogs.activateAccount(null)
             val session = accountSession ?: AccountSession(api = YunleAuthService(), vault = KeystoreAccountVault(appContext))
             var coordinator: HomeSyncCoordinator? = null
             var diagUploads: `fun`.yunle.apps.diagnostics.DiagnosticUploadStore? = null

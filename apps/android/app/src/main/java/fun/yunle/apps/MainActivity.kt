@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.RequiresApi
 import androidx.browser.customtabs.CustomTabsIntent
+import `fun`.yunle.apps.home.BrowsingHistory
+import `fun`.yunle.apps.ui.home.HomeLookup
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,6 +114,7 @@ import java.util.UUID
 /** Android renders its 4-tab Material 3 shell and cloud application runtime host. */
 class MainActivity : ComponentActivity() {
     private var launchedFromApp by mutableStateOf(false)
+    private var externalSearch by mutableStateOf(false)
     private var externalDetailRequest by mutableStateOf<String?>(null)
     private var pendingDestination by mutableStateOf<NativeDestination?>(null)
     private var showScreenshotBanner by mutableStateOf(false)
@@ -166,6 +169,8 @@ class MainActivity : ComponentActivity() {
 
             YunleTheme(darkTheme = darkTheme) {
                 val viewModel: CatalogViewModel = viewModel()
+                val index = remember { `fun`.yunle.apps.catalog.PublicIndex(java.io.File(cacheDir, "public-index-v1.json")) }
+                var cachedIndex by remember { mutableStateOf(emptyList<CatalogApp>()) }
                 val unfilteredUiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val blockedUsers by YunleContainer.preferences.blockedCommunityUsers.collectAsStateWithLifecycle()
                 fun appIsVisible(app: CatalogApp): Boolean = app.isOfficial || "developer:${app.ownerLogin}" !in blockedUsers
@@ -178,6 +183,7 @@ class MainActivity : ComponentActivity() {
                 val isRestoringAccount by YunleContainer.accounts.isRestoring.collectAsStateWithLifecycle()
                 val accountNotice by YunleContainer.accounts.notice.collectAsStateWithLifecycle()
                 val homeSnapshot by YunleContainer.homeLibrary.snapshot.collectAsStateWithLifecycle()
+                val canUndo by YunleContainer.homeLibrary.canUndo.collectAsStateWithLifecycle()
                 val homeStorageError by YunleContainer.homeLibrary.storageError.collectAsStateWithLifecycle()
                 val homeSyncPhase by YunleContainer.homeSync.phase.collectAsStateWithLifecycle()
                 val runningSessions by HostSession.runningSessions.collectAsStateWithLifecycle()
@@ -227,6 +233,27 @@ class MainActivity : ComponentActivity() {
                     if (initialDetailKey != null) DetailRoute(initialDetailKey) else CatalogRoute
                 }
                 val workshopBackStack = rememberNavBackStack(startRoute)
+                val owner = accountOverview.activeID
+                val visits = remember { getSharedPreferences("detail-visits", MODE_PRIVATE) }
+                val visitKey = BrowsingHistory.key(owner)
+                var history by remember(visitKey) { mutableStateOf(BrowsingHistory.decode(visits.getString(visitKey, null))) }
+                var showHistory by rememberSaveable(visitKey) { mutableStateOf(false) }
+                var showSearch by rememberSaveable(visitKey) { mutableStateOf(false) }
+                fun updateVisits(next: BrowsingHistory) {
+                    if (owner != YunleContainer.accounts.overview.value.activeID || history == next) return
+                    history = next
+                    visits.edit().putString(visitKey, next.encode()).apply()
+                }
+                LaunchedEffect(showSearch, showCreateRoom, showGameResources) {
+                    if (showSearch || showCreateRoom || showGameResources) YunleContainer.nativeGameCatalogStore.load()
+                }
+                val detail = (workshopBackStack.lastOrNull() as? DetailRoute)?.appId
+                val visited = detail?.let { uiState.findApp(it) ?: transientDetailApps[it] }
+                LaunchedEffect(visited?.id, visited?.isPublic, selectedTab, isRestoringAccount) {
+                    if (!isRestoringAccount && selectedTab == AppTab.WORKSHOP && visited != null && appIsVisible(visited)) {
+                        updateVisits(history.visit(visited))
+                    }
+                }
                 fun openSupportReport(description: String) {
                     supportDraft = description
                     showSupportCenter = true
@@ -312,16 +339,37 @@ class MainActivity : ComponentActivity() {
                 }
 
                 LaunchedEffect(accountOverview.activeID) {
+                    transientDetailApps = emptyMap()
                     activeWorkspaceId = null
                     activeWorkspaceName = null
                     activeWorkshopApps = null
                 }
 
                 LaunchedEffect(unfilteredUiState.feed) {
-                    val loaded = unfilteredUiState.feed as? CatalogFeedState.Loaded ?: return@LaunchedEffect
-                    YunleContainer.updateCatalogApps(loaded.apps)
+                    val loaded = unfilteredUiState.feed as? CatalogFeedState.Loaded
+                    if (loaded != null) {
+                        YunleContainer.updateCatalogApps(loaded.apps)
+                        cachedIndex = emptyList()
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching { index.save(loaded.apps) }
+                        }
+                    } else if (unfilteredUiState.feed == CatalogFeedState.Error) {
+                        cachedIndex = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { index.load() }
+                    }
                 }
 
+                LaunchedEffect(externalSearch) {
+                    if (externalSearch) {
+                        showHistory = false
+                        showSearch = true
+                        externalSearch = false
+                    }
+                }
+                LaunchedEffect(Unit) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        SearchWidget.register(applicationContext)
+                    }
+                }
                 val requestedKey = externalDetailRequest
                 LaunchedEffect(requestedKey) {
                     if (requestedKey != null) {
@@ -387,6 +435,11 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (selectedTab) {
                             AppTab.HOME -> HomeScreen(
+                                onSearch = { showSearch = true },
+                                offline = uiState.feed == CatalogFeedState.Error,
+                                onRetryCatalog = viewModel::retry,
+                                canUndo = canUndo,
+                                onUndo = { YunleContainer.homeLibrary.undoLayout() },
                                 snapshot = homeSnapshot,
                                 storageError = homeStorageError,
                                 syncPhase = homeSyncPhase,
@@ -435,7 +488,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onSyncNow = { YunleContainer.homeSync.synchronize() },
                                 onResolveSyncConflict = { resolution ->
-                                    YunleContainer.homeSync.resolve(resolution)
+                                    YunleContainer.homeSync.resolve(resolution, homeSyncPhase)
                                 },
                                 onOpenSyncSettings = {
                                     openSyncSettingsInMe = true
@@ -443,7 +496,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 runningSessions = runningSessions,
                                 onResumeRunningSession = { sessionKey ->
-                                    HostSession.resumeSession(this@MainActivity, sessionKey)
+                                    if (!HostSession.resumeSession(this@MainActivity, sessionKey)) {
+                                        android.widget.Toast.makeText(this@MainActivity, "会话已结束，请重新打开应用", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
                                 },
                                 onCloseRunningSession = { sessionKey ->
                                     HostSession.closeSession(sessionKey)
@@ -530,6 +585,7 @@ class MainActivity : ComponentActivity() {
                             )
 
                             AppTab.ME -> MeScreen(
+                                onOpenHistory = { showHistory = true },
                                 overview = accountOverview,
                                 isRestoring = isRestoringAccount,
                                 notice = accountNotice,
@@ -553,7 +609,7 @@ class MainActivity : ComponentActivity() {
                                 onSyncEnabledChange = YunleContainer.homeLibrary::setSyncEnabled,
                                 onAutoSyncEnabledChange = YunleContainer.homeLibrary::setAutoSyncEnabled,
                                 onResolveSyncConflict = { resolution ->
-                                    YunleContainer.homeSync.resolve(resolution)
+                                    YunleContainer.homeSync.resolve(resolution, homeSyncPhase)
                                 },
                                 onOpenHomeBackups = { showHomeBackups = true },
                                 onOpenLegacyMigration = { showLegacyMigration = true },
@@ -892,6 +948,25 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    if (showHistory || showSearch) {
+                        fun closeLookup() {
+                            showSearch = false
+                            showHistory = false
+                        }
+                        val apps = (homeSnapshot.applications + homeSnapshot.dockApplications +
+                            homeSnapshot.recentApplications + (uiState.feed as? CatalogFeedState.Loaded)?.apps.orEmpty() + cachedIndex)
+                            .filter(::appIsVisible).distinctBy { it.id }
+                        HomeLookup(
+                            if (showHistory) history else null, ::updateVisits, apps, nativeGames,
+                            offline = uiState.feed == CatalogFeedState.Error,
+                            open = { closeLookup(); openTransientAppDetail(it) },
+                            developer = { closeLookup(); activeDeveloperLogin = it },
+                            settings = { closeLookup(); openSyncSettingsInMe = true; selectedTab = AppTab.ME },
+                            play = { closeLookup(); openNativeGame(it, it.availableModes.first()) },
+                            dismiss = ::closeLookup,
+                        )
+                    }
+
                     if (showHelpAndDiagnostics) {
                         HelpAndDiagnosticsSheet(
                             accounts = YunleContainer.accounts,
@@ -1028,6 +1103,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         val rawData = intent?.dataString ?: return
+        if (rawData == SearchWidget.SEARCH) {
+            externalSearch = true
+            return
+        }
         NativeDeepLinkRouter.parse(rawData)?.let { destination ->
             pendingDestination = destination
         }
@@ -1127,6 +1206,7 @@ private fun WorkshopTabContent(
                         onCategoryChange = viewModel::updateCategory,
                         onSaveScrollPosition = viewModel::saveListPosition,
                         onRetry = viewModel::retry,
+                        onCancelLoad = viewModel::cancelLoad,
                         onOpenAccount = onOpenAccount,
                         onResumeSession = onResumeSession,
                         onSelectApp = { app -> pushDetailRoute(backStack, app.id) },
@@ -1159,6 +1239,7 @@ private fun WorkshopTabContent(
                             }
                         },
                         onRetry = viewModel::retry,
+                        onCancelLoad = viewModel::cancelLoad,
                         onResumeSession = onResumeSession,
                         onLaunchApp = onLaunchApp,
                         onToggleHome = onToggleHome,

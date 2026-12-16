@@ -57,6 +57,9 @@ import `fun`.yunle.apps.diagnostics.DiagnosticLogLevel
 import `fun`.yunle.apps.games.NativeGameLaunchContext
 import `fun`.yunle.apps.games.NativeGameLaunchUrl
 import `fun`.yunle.apps.games.NativeGameLifecycleEvent
+import `fun`.yunle.apps.games.NativeRoomCreationError
+import `fun`.yunle.apps.games.NativeRoomCreationException
+import `fun`.yunle.apps.games.NativeRoomCreationService
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.FileInputStream
@@ -68,6 +71,7 @@ class HostWebViewActivity : AppCompatActivity() {
     private lateinit var content: LinearLayout
     private lateinit var webContainer: FrameLayout
     private var webView: WebView? = null
+    private var preparingPlaySession = false
     private lateinit var recoveryView: LinearLayout
     private lateinit var recoveryTitleView: TextView
     private lateinit var recoveryMessageView: TextView
@@ -167,6 +171,8 @@ class HostWebViewActivity : AppCompatActivity() {
         }
 
         cancelPendingAuthorizations("switched active application")
+        // An unfinished exchange is tied to this launch. Never pool a blank page.
+        if (preparingPlaySession) teardownWebView()
         val previousWeb = webView
         if (previousWeb != null && !isFinishing && !isDestroyed) {
             val snapshot = PooledWebSession(
@@ -200,7 +206,7 @@ class HostWebViewActivity : AppCompatActivity() {
     }
 
     /** Return to the native catalog while retaining this cloud app. */
-    private fun minimize() {
+    internal fun minimize() {
         if (webView == null) {
             finish()
             return
@@ -660,10 +666,50 @@ class HostWebViewActivity : AppCompatActivity() {
             ),
         )
         HostSession.attach(this)
-        created.loadUrl(url)
+        val boundary = accountBoundary
+        val target = Uri.parse(url)
+        if (boundary.uid == null || target.scheme != "https" ||
+            target.encodedAuthority !in setOf("play.yunle.fun", "play.yunle.fun:443") ||
+            (gameContext?.modeId ?: "online") != "online"
+        ) {
+            created.loadUrl(url)
+            return
+        }
+
+        preparingPlaySession = true
+        val accounts = YunleContainer.accounts
+        fun current() = !isFinishing && !isDestroyed && webView === created &&
+            boundary == accounts.currentBoundary && accountBoundary == boundary
+        lifecycleScope.launch {
+            val service = NativeRoomCreationService()
+            suspend fun exchange(refresh: Boolean): String {
+                val identity = accounts.authorization(forceRefresh = refresh)
+                check(current() && identity.userID == boundary.uid)
+                return service.exchangeSession(identity)
+            }
+            val header = runCatching {
+                try {
+                    exchange(false)
+                } catch (error: NativeRoomCreationException) {
+                    if (error.error != NativeRoomCreationError.UNAUTHORIZED || !current()) throw error
+                    exchange(true)
+                }
+            }.getOrNull()
+            if (!current()) return@launch
+            val cookies = WebViewCompat.getProfile(created).cookieManager
+            val clear = "__Host-ylf_play_session=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax"
+            cookies.setCookie("https://api.play.yunle.fun/", header ?: clear) { accepted ->
+                if (current()) {
+                    preparingPlaySession = false
+                    if (accepted) created.loadUrl(url)
+                    else showWebViewRecovery("无法同步登录状态", "请重试。")
+                }
+            }
+        }
     }
 
     private fun teardownWebView() {
+        preparingPlaySession = false
         documentStartBridgeInstalled = false
         val active = webView ?: return
         webView = null

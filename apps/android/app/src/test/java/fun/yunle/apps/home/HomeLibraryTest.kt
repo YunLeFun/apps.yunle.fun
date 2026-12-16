@@ -30,6 +30,20 @@ class HomeLibraryTest {
     )
 
     @Test
+    fun `snapshot index rejects ambiguous aliases and expires with a copy`() {
+        val a = sampleApp("a").copy(key = "shared", slug = "b")
+        val b = sampleApp("b").copy(key = "shared", slug = "old")
+        val snapshot = HomeLibrarySnapshot(cachedApplications = listOf(a, b))
+        assertEquals(b, snapshot.cachedApplication("b"))
+        assertEquals(null, snapshot.cachedApplication("shared"))
+        assertEquals(b, snapshot.cachedApplication("old"))
+        val next = snapshot.copy(cachedApplications = listOf(a))
+        assertEquals(a, next.cachedApplication("shared"))
+        assertEquals(null, next.cachedApplication("old"))
+        assertEquals(null, snapshot.cachedApplication("shared"))
+    }
+
+    @Test
     fun `adds pins records usage and isolates libraries by account`() {
         val dir = File(tempFolder.root, "HomeLibrary")
         val library = HomeLibrary(dir)

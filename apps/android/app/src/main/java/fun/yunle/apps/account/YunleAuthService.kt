@@ -19,10 +19,14 @@ interface AccountAuthenticating {
     suspend fun refresh(refreshToken: String, deviceID: String): AuthTokenResponse
     suspend fun user(accessToken: String, deviceID: String): AccountUser
     suspend fun signOut(accessToken: String, deviceID: String)
+    suspend fun uploadAvatar(jpeg: ByteArray, accessToken: String, deviceID: String): String =
+        throw AccountException(AccountError.INVALID_RESPONSE)
+
     suspend fun updateProfile(
         userID: String,
         name: String,
         description: String,
+        avatar: String? = null,
         accessToken: String,
         deviceID: String,
     )
@@ -83,38 +87,15 @@ class YunleAuthService(
         expectedState: String,
         codeVerifier: String,
     ): OidcSignInRequest {
-        val expected = runCatching { URI(redirectUri) }.getOrNull()
-            ?: throw AccountException(AccountError.INVALID_RESPONSE)
-        val incoming = runCatching { URI(callbackUrl) }.getOrNull()
-            ?: throw AccountException(AccountError.INVALID_RESPONSE)
-        if (!incoming.scheme.equals(expected.scheme, ignoreCase = true) ||
-            !(incoming.host ?: "").equals(expected.host ?: "", ignoreCase = true) ||
-            (incoming.path ?: "") != (expected.path ?: "")
-        ) {
-            throw AccountException(AccountError.INVALID_RESPONSE)
-        }
-
-        val queryItems = linkedMapOf<String, String>()
-        val rawQuery = incoming.rawQuery.orEmpty()
-        if (rawQuery.isNotEmpty()) {
-            for (pair in rawQuery.split('&')) {
-                if (pair.isEmpty()) continue
-                val parts = pair.split('=', limit = 2)
-                val key = URLDecoder.decode(parts[0], Charsets.UTF_8.name())
-                val value = if (parts.size == 2) URLDecoder.decode(parts[1], Charsets.UTF_8.name()) else ""
-                queryItems[key] = value
-            }
-        }
-
+        val queryItems = validatedCallbackQuery(callbackUrl, expectedState, redirectUri)
         val errorCode = queryItems["error"]
         if (errorCode != null) {
             if (errorCode == "access_denied") throw AccountException(AccountError.CANCELLED)
             throw AccountException(mapError(400, errorCode))
         }
 
-        val state = queryItems["state"]
         val code = queryItems["code"]?.takeIf { it.isNotEmpty() }
-        if (expectedState.isEmpty() || state != expectedState || code == null || codeVerifier.isEmpty()) {
+        if (code == null || codeVerifier.isEmpty()) {
             throw AccountException(AccountError.INVALID_RESPONSE)
         }
         return OidcSignInRequest(code = code, codeVerifier = codeVerifier, redirectUri = redirectUri)
@@ -170,14 +151,33 @@ class YunleAuthService(
         // OIDC public tokens are cleared locally; auth.yunle.fun does not expose an oauth2 revocation endpoint.
     }
 
+    private val managedAvatar = Regex("https://assets[.]yunle[.]fun/avatars/[a-z0-9_-]+[.](webp|png|jpe?g)", RegexOption.IGNORE_CASE)
+
+    override suspend fun uploadAvatar(jpeg: ByteArray, accessToken: String, deviceID: String): String {
+        if (jpeg.isEmpty() || jpeg.size > 2 * 1024 * 1024) throw AccountException(AccountError.INVALID_RESPONSE)
+        val data = "data:image/jpeg;base64," + java.util.Base64.getEncoder().encodeToString(jpeg)
+        val payload = JSONObject().put("contentType", "image/jpeg").put("data", data)
+        val raw = requestRaw("$baseApiOrigin/v1/avatars", "POST", payload.toString().toByteArray(),
+            "application/json", accessToken, deviceID)
+        return runCatching { JSONObject(raw).getString("fileID") }.getOrNull()?.takeIf(managedAvatar::matches)
+            ?: throw AccountException(AccountError.INVALID_RESPONSE)
+    }
+
     override suspend fun updateProfile(
         userID: String,
         name: String,
         description: String,
+        avatar: String?,
         accessToken: String,
         deviceID: String,
     ) {
         val body = JSONObject()
+            .apply {
+                if (avatar != null) {
+                    if (!managedAvatar.matches(avatar)) throw AccountException(AccountError.INVALID_RESPONSE)
+                    put("avatar", avatar)
+                }
+            }
             .put("nickname", name)
             .put("description", description)
             .toString()
@@ -309,6 +309,41 @@ class YunleAuthService(
     }
 
     companion object {
+        internal fun validatedCallbackQuery(
+            callbackUrl: String,
+            expectedState: String,
+            redirectUri: String = REDIRECT_URI,
+        ): Map<String, String> {
+            val expected = runCatching { URI(redirectUri) }.getOrNull()
+                ?: throw AccountException(AccountError.INVALID_RESPONSE)
+            val incoming = runCatching { URI(callbackUrl) }.getOrNull()
+                ?: throw AccountException(AccountError.INVALID_RESPONSE)
+            if (!incoming.scheme.equals(expected.scheme, ignoreCase = true) ||
+                !(incoming.host ?: "").equals(expected.host ?: "", ignoreCase = true) ||
+                (incoming.path ?: "") != (expected.path ?: "")
+            ) {
+                throw AccountException(AccountError.INVALID_RESPONSE)
+            }
+
+            val queryItems = linkedMapOf<String, String>()
+            val rawQuery = incoming.rawQuery.orEmpty()
+            if (rawQuery.isNotEmpty()) {
+                for (pair in rawQuery.split('&')) {
+                    if (pair.isEmpty()) continue
+                    val parts = pair.split('=', limit = 2)
+                    val key = URLDecoder.decode(parts[0], Charsets.UTF_8.name())
+                    val value = if (parts.size == 2) URLDecoder.decode(parts[1], Charsets.UTF_8.name()) else ""
+                    if (key == "state" && key in queryItems) throw AccountException(AccountError.INVALID_RESPONSE)
+                    queryItems[key] = value
+                }
+            }
+
+            if (expectedState.isEmpty() || queryItems["state"] != expectedState) {
+                throw AccountException(AccountError.INVALID_RESPONSE)
+            }
+            return queryItems
+        }
+
         const val AUTH_ORIGIN = "https://auth.yunle.fun"
         const val PLATFORM_API_ORIGIN = "https://api.yunle.fun"
         const val PROFILE_NAMESPACE = "https://auth.yunle.fun/api/auth"
@@ -360,6 +395,12 @@ class YunleAuthService(
                 401 -> AccountError.EXPIRED_SESSION
                 else -> AccountError.UNAVAILABLE
             }
+        }
+
+        fun contactCenter(userId: String, phone: Boolean): String? {
+            if (userId.isBlank() || userId.length > 256) return null
+            val channel = if (phone) "phone" else "email"
+            return "$AUTH_ORIGIN/account/contacts#uid=${encodeForm(userId)}&channel=$channel"
         }
 
         private fun encodeForm(value: String): String =

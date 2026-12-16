@@ -7,6 +7,34 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CatalogTest {
+    @Test
+    fun detailHistoryRejectsPrivateAndScopedVisits() {
+        val app = requireNotNull(CatalogApp.read(record()))
+        val history = `fun`.yunle.apps.home.BrowsingHistory()
+        assertEquals(listOf(app.id), history.visit(app).ids)
+        assertEquals(history, history.visit(app.copy(isPublic = false)))
+        assertEquals(history, history.visit(app.copy(accessWorkshopId = "private")))
+        assertEquals(history, history.visit(app.copy(personalMarketOwnerLogin = "another")))
+        assertEquals(history, history.visit(app.copy(isUnavailable = true)))
+    }
+
+    @Test
+    fun offlineIndexExcludesScopedAppsAndLaunchData() {
+        val file = java.io.File.createTempFile("index", "json")
+        try {
+            val index = `fun`.yunle.apps.catalog.PublicIndex(file)
+            val app = requireNotNull(CatalogApp.read(record()))
+            index.save(listOf(app, app.copy(id = "private", accessOwnerId = "me"), app.copy(id = "gone", isUnavailable = true)))
+            assertEquals(listOf(app.id), index.load().map { it.id })
+            assertNull(index.load().single().launchUrl)
+            assertTrue(!file.readText().contains("https://"))
+            file.writeText("corrupt")
+            assertTrue(index.load().isEmpty())
+        } finally {
+            file.delete()
+        }
+    }
+
     private fun record() = JSONObject("""
         {"_id":"app_1","marketShortName":"cook","slug":"local-slug","name":"今天来做菜",
         "isPublic":true,"status":"approved","publicationStatus":"published","audience":"public",

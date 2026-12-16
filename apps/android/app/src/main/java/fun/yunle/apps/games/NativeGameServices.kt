@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -88,42 +90,42 @@ internal class NativeGameCatalogStore(
     @Volatile
     private var didAttemptLoad = false
 
-    init {
-        val saved = runCatching {
-            if (cacheFile.isFile) NativeGameCatalog.decode(cacheFile.readText(Charsets.UTF_8)) else null
-        }.getOrNull()
-        if (saved != null) {
-            _catalog.value = saved
-            _games.value = saved.games.filter { it.matchesFirstRelease }
-            _source.value = Source.SAVED
-        } else {
-            val bundled = runCatching {
-                bundledLoader()?.let(NativeGameCatalog::decode)
+    private val snapshotLock = Mutex()
+    private var restored = false
+
+    // Opening the home tab should not touch the game catalog or parse its assets.
+    suspend fun restoreSnapshot() = snapshotLock.withLock {
+        if (restored) return@withLock
+        val snapshot = withContext(Dispatchers.IO) {
+            val saved = runCatching {
+                if (cacheFile.length() in 1L..1_048_576L) NativeGameCatalog.decode(cacheFile.readText()) else null
             }.getOrNull()
-            if (bundled != null) {
-                _catalog.value = bundled
-                _games.value = bundled.games.filter { it.matchesFirstRelease }
-                _source.value = Source.BUNDLED
-            }
+            if (saved != null) saved to Source.SAVED
+            else runCatching { bundledLoader()?.let(NativeGameCatalog::decode) }.getOrNull()?.let { it to Source.BUNDLED }
         }
+        snapshot?.let { (catalog, source) ->
+            _catalog.value = catalog
+            _games.value = catalog.games.filter { it.matchesFirstRelease }
+            _source.value = source
+        }
+        restored = true
     }
 
     fun game(id: String): NativeGame? = _games.value.firstOrNull { it.gameId == id }
 
     suspend fun load(force: Boolean = false) {
-        if (_isLoading.value || (!force && didAttemptLoad)) return
+        restoreSnapshot()
+        if ((!force && didAttemptLoad) || !_isLoading.compareAndSet(false, true)) return
         didAttemptLoad = true
-        _isLoading.value = true
         try {
             val next = service.catalog()
+            val needsSave = _source.value != Source.SAVED || _catalog.value != next
             _catalog.value = next
             _games.value = next.games.filter { it.matchesFirstRelease }
             _source.value = Source.ONLINE
             _error.value = null
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    writeAtomicUtf8(cacheFile, next.toJsonString())
-                }
+            if (needsSave) withContext(Dispatchers.IO) {
+                runCatching { writeAtomicUtf8(cacheFile, next.toJsonString()) }
             }
         } catch (c: CancellationException) {
             didAttemptLoad = false
@@ -308,14 +310,9 @@ internal class NativeRoomCreationService(
     private val origin: String = "https://play.yunle.fun",
     private val apiOrigin: String = "https://api.play.yunle.fun",
 ) : NativeRoomCreating {
-    override suspend fun create(
-        draft: NativeRoomCreationDraft,
-        idempotencyKey: UUID,
-        identity: AuthorizedAccount,
-        consent: Boolean,
-        isCurrent: suspend () -> Boolean,
-    ): NativeGameRoomIntent {
-        val payload = draft.payloadJson()
+    // The WebView needs the full, validated Set-Cookie header. Native requests
+    // use only the name/value pair and revoke their own session after creation.
+    suspend fun exchangeSession(identity: AuthorizedAccount): String {
         val sessionExchangeBody = JSONObject()
             .put("accessToken", identity.accessToken)
             .toString()
@@ -329,6 +326,18 @@ internal class NativeRoomCreationService(
         if (connectedJson.opt("ok") != true || connectedUserId != identity.userID || sessionCookie == null) {
             throw NativeRoomCreationException(NativeRoomCreationError.INVALID_RESPONSE)
         }
+        return sessionCookie
+    }
+
+    override suspend fun create(
+        draft: NativeRoomCreationDraft,
+        idempotencyKey: UUID,
+        identity: AuthorizedAccount,
+        consent: Boolean,
+        isCurrent: suspend () -> Boolean,
+    ): NativeGameRoomIntent {
+        val payload = draft.payloadJson()
+        val sessionCookie = exchangeSession(identity).substringBefore(';')
 
         try {
             if (!isCurrent()) throw NativeRoomCreationException(NativeRoomCreationError.IDENTITY_CHANGED)
@@ -433,7 +442,7 @@ internal class NativeRoomCreationService(
             val hasRootPath = attrs.contains("path=/")
             val hasDomain = attrs.any { it.startsWith("domain=") }
             if (!hasSecure || !hasHttpOnly || !hasRootPath || hasDomain) return@mapNotNull null
-            "$name=$value"
+            header
         }
         return matches.singleOrNull()
     }

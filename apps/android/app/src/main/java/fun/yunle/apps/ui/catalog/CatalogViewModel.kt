@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -147,6 +148,12 @@ internal class CatalogViewModel(
         loadCatalog()
     }
 
+    fun cancelLoad() {
+        if (feedState.value != CatalogFeedState.Loading) return
+        loadJob?.cancel()
+        feedState.value = CatalogFeedState.Error
+    }
+
     private fun loadCatalog() {
         loadJob?.cancel()
         feedState.value = CatalogFeedState.Loading
@@ -156,6 +163,7 @@ internal class CatalogViewModel(
                     dataSource.load()
                 }
             }
+            ensureActive()
             feedState.value = result.fold(
                 onSuccess = { CatalogFeedState.Loaded(it) },
                 onFailure = { CatalogFeedState.Error },

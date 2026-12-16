@@ -97,6 +97,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MeScreen(
+    onOpenHistory: () -> Unit = {},
     overview: AccountOverview,
     isRestoring: Boolean,
     notice: String?,
@@ -142,7 +143,8 @@ internal fun MeScreen(
     val scope = rememberCoroutineScope()
     var showLoginSheet by rememberSaveable { mutableStateOf(false) }
     var showAccountManagement by rememberSaveable { mutableStateOf(false) }
-    var showProfileEdit by rememberSaveable { mutableStateOf(false) }
+    var showSecurity by rememberSaveable(overview.activeID) { mutableStateOf(false) }
+    var showProfileEdit by rememberSaveable(overview.activeID) { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
     var showPrivacySettings by rememberSaveable { mutableStateOf(false) }
@@ -350,6 +352,12 @@ internal fun MeScreen(
                         onClick = { showAccountManagement = true },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MeMenuRow("浏览历史", "管理本机看过的应用详情", onClick = onOpenHistory)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    if (activeUser != null) {
+                        MeMenuRow("账号与安全", "手机号、邮箱、密码与通行密钥", onClick = { showSecurity = true })
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
                     MeMenuRow(
                         title = "设置",
                         subtitle = "外观模式（${appearance.label}）、云居常用栏与最近使用",
@@ -459,6 +467,25 @@ internal fun MeScreen(
         )
     }
 
+    if (showSecurity && activeUser != null) {
+        fun navigate(url: String?) {
+            if (url != null && accounts.user?.id == activeUser.id) onOpenUrl(url)
+        }
+        AlertDialog(
+            onDismissRequest = { showSecurity = false },
+            title = { Text("账号与安全") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("当前账号：${activeUser.displayName}。请在浏览器核对登录身份后再修改。")
+                    TextButton({ navigate(YunleAuthService.contactCenter(activeUser.id, true)) }) { Text("管理手机号") }
+                    TextButton({ navigate(YunleAuthService.contactCenter(activeUser.id, false)) }) { Text("管理邮箱") }
+                    TextButton({ navigate("${YunleAuthService.AUTH_ORIGIN}/account/security") }) { Text("密码与通行密钥") }
+                    TextButton({ navigate("https://www.yunle.fun/settings?tab=security") }) { Text("更多安全设置") }
+                }
+            },
+            confirmButton = { TextButton({ showSecurity = false }) { Text("完成") } },
+        )
+    }
     if (showProfileEdit && activeUser != null) {
         ProfileEditDialog(
             user = activeUser,
@@ -921,16 +948,38 @@ private fun ProfileEditDialog(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var name by rememberSaveable { mutableStateOf(user.name ?: user.displayName) }
-    var description by rememberSaveable { mutableStateOf(user.description.orEmpty()) }
+    var name by rememberSaveable(user.id) { mutableStateOf(user.name ?: user.displayName) }
+    var description by rememberSaveable(user.id) { mutableStateOf(user.description.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    val context = LocalContext.current
+    var jpeg by remember(user.id) { mutableStateOf<ByteArray?>(null) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null && uri.scheme == "content") {
+            busy = true
+            error = null
+            scope.launch {
+                try {
+                    jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        avatarJpeg(context.contentResolver, uri)
+                    }
+                } catch (_: Exception) {
+                    error = "无法读取这张图片，请换一张重试。"
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("编辑个人资料") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -948,6 +997,12 @@ private fun ProfileEditDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+                Row {
+                    TextButton({ picker.launch("image/*") }, enabled = !busy) {
+                        Text(if (jpeg == null) "选择新头像" else "已选择头像，重新选择")
+                    }
+                    if (jpeg != null) TextButton({ jpeg = null }, enabled = !busy) { Text("取消更换") }
                 }
                 OutlinedTextField(
                     value = name,
@@ -982,7 +1037,7 @@ private fun ProfileEditDialog(
                     error = null
                     scope.launch {
                         try {
-                            accounts.updateProfile(name.trim(), description.trim())
+                            accounts.updateProfile(name.trim(), description.trim(), jpeg, user.id)
                             onDismiss()
                         } catch (t: Throwable) {
                             error = AccountError.messageFor(t)
@@ -1066,6 +1121,20 @@ private fun SettingsModalSheet(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+            val iconContext = LocalContext.current
+            val launcher = remember(iconContext) { LauncherIcon(iconContext) }
+            var nightIcon by remember(launcher) { mutableStateOf(launcher.usesNight) }
+            SettingsToggleRow(
+                title = "夜空图标",
+                subtitle = "关闭后恢复默认桌面图标",
+                checked = nightIcon,
+                onCheckedChange = { enabled ->
+                    runCatching { launcher.change(enabled) }.onFailure {
+                        android.widget.Toast.makeText(iconContext, "更换图标失败", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    nightIcon = launcher.usesNight
+                },
+            )
             SettingsToggleRow(
                 title = "显示最近使用",
                 subtitle = "在云居底部显示最近打开过的应用",
@@ -1361,7 +1430,7 @@ private fun AboutDialog(
         title = { Text("关于云乐坊") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("在工坊发现云应用，把喜欢的带回云居。")
+                Text("本版更新：云居支持搜索与撤销，浏览历史可暂停和删除。公开应用可添加到系统桌面。")
                 Text(
                     text = "版本：$appVersionName",
                     style = MaterialTheme.typography.bodySmall,

@@ -193,14 +193,18 @@ class AccountSession(
         }
     }
 
-    suspend fun updateProfile(name: String, description: String) {
+    suspend fun updateProfile(name: String, description: String, jpeg: ByteArray? = null, expectedUser: String? = null) {
         val generation = mutex.withLock { selectionGeneration }
         val identity = authorization(forceRefresh = false)
         val deviceID = mutex.withLock {
             requireCurrentLocked(identity, generation)
             requestDeviceIDLocked()
         }
+        if (expectedUser != null && expectedUser != identity.userID) throw AccountException(AccountError.SESSION_CHANGED)
+        val avatar = jpeg?.let { api.uploadAvatar(it, identity.accessToken, deviceID) }
+        mutex.withLock { requireCurrentLocked(identity, generation) }
         api.updateProfile(
+            avatar = avatar,
             userID = identity.userID,
             name = name,
             description = description,
@@ -589,9 +593,9 @@ class AccountStore(
         _notice.value = if (revoked) null else "已在此设备退出，暂时未能同步退出状态。"
     }
 
-    suspend fun updateProfile(name: String, description: String) {
+    suspend fun updateProfile(name: String, description: String, jpeg: ByteArray? = null, expectedUser: String? = null) {
         try {
-            session.updateProfile(name, description)
+            session.updateProfile(name, description, jpeg, expectedUser)
             publish()
         } catch (t: Throwable) {
             publish()

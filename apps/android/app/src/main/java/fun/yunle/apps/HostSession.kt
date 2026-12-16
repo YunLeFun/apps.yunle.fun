@@ -2,6 +2,8 @@ package `fun`.yunle.apps
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.Intent
@@ -20,6 +22,7 @@ internal data class RunningAppSession(
     val launchUrl: String,
     val optionsJson: String,
     val isMinimized: Boolean,
+    val preview: Bitmap? = null,
 )
 
 internal interface RuntimeWebHandle {
@@ -64,9 +67,10 @@ internal data class PooledWebSession(
 internal object HostSession {
     private var active = WeakReference<HostWebViewActivity>(null)
     private var isMinimized = false
+    private val previews = mutableMapOf<String, Bitmap>()
     private val pool = linkedMapOf<String, PooledWebSession>()
     private var poolLimitOverrideForTesting: Int? = null
-    private var detectedMaxSessions = 3
+    private var detectedMaxSessions: Int? = null
 
     private val _minimizedAppName = MutableStateFlow<String?>(null)
     val minimizedAppName: StateFlow<String?> = _minimizedAppName.asStateFlow()
@@ -83,6 +87,7 @@ internal object HostSession {
 
     fun maxPooledSessions(context: Context): Int {
         poolLimitOverrideForTesting?.let { return it.coerceAtLeast(1) }
+        detectedMaxSessions?.let { return it }
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return 3
         val info = ActivityManager.MemoryInfo()
         am.getMemoryInfo(info)
@@ -97,8 +102,7 @@ internal object HostSession {
     }
 
     internal fun setMaxPoolSizeForTesting(limit: Int?) {
-        poolLimitOverrideForTesting = limit
-        if (limit != null) detectedMaxSessions = limit.coerceAtLeast(1)
+        poolLimitOverrideForTesting = limit?.coerceAtLeast(1)
     }
 
     internal fun pooledKeysForTesting(): List<String> = pool.keys.toList()
@@ -127,6 +131,17 @@ internal object HostSession {
 
     fun minimized(activity: HostWebViewActivity) {
         if (current() === activity) {
+            val web = activity.currentWebViewOrNull()
+            previews.remove(activity.sessionKey)
+            if (web != null && web.width > 0 && web.height > 0) {
+                val ratio = minOf(240f / web.width, 360f / web.height, 1f)
+                runCatching {
+                    val bitmap = Bitmap.createBitmap((web.width * ratio).toInt().coerceAtLeast(1),
+                        (web.height * ratio).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                    web.draw(Canvas(bitmap).apply { scale(ratio, ratio) })
+                    previews[activity.sessionKey] = bitmap
+                }
+            }
             isMinimized = true
             publishState()
         }
@@ -139,6 +154,7 @@ internal object HostSession {
         pool.remove(session.sessionKey)?.handle?.takeIf { it !== session.handle }?.destroy()
         if (cap <= 1) {
             // Only the foreground session fits within a 1-session budget.
+            previews.clear()
             evictAllPooled()
             session.handle.destroy()
             publishState()
@@ -192,6 +208,7 @@ internal object HostSession {
     }
 
     fun closeAll() {
+        previews.clear()
         current()?.let { foreground ->
             active.clear()
             isMinimized = false
@@ -268,7 +285,7 @@ internal object HostSession {
         values.forEach { it.handle.destroy() }
     }
 
-    private fun activeMaxSessions(): Int = poolLimitOverrideForTesting ?: detectedMaxSessions
+    private fun activeMaxSessions(): Int = poolLimitOverrideForTesting ?: detectedMaxSessions ?: 3
 
     private fun publishState() {
         val foreground = current()
@@ -282,6 +299,7 @@ internal object HostSession {
                         launchUrl = foreground.currentUrl(),
                         optionsJson = foreground.currentOptions(),
                         isMinimized = isMinimized,
+                        preview = previews[foreground.sessionKey],
                     ),
                 )
             }
@@ -294,10 +312,12 @@ internal object HostSession {
                         launchUrl = entry.launchUrl,
                         optionsJson = entry.optionsJson,
                         isMinimized = true,
+                        preview = previews[entry.sessionKey],
                     ),
                 )
             }
         }
+        previews.keys.retainAll(list.map { it.sessionKey }.toSet())
         _runningSessions.value = list
         _minimizedAppName.value = minimizedName()
     }

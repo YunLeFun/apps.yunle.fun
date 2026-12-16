@@ -12,6 +12,8 @@ import `fun`.yunle.apps.cache.NativeGameResourceCacheStore
 import `fun`.yunle.apps.cache.NativeGameResourcePolicy
 import `fun`.yunle.apps.games.NativeGame
 import `fun`.yunle.apps.games.NativeGameCatalog
+import `fun`.yunle.apps.games.NativeGameCatalogStore
+import kotlinx.coroutines.launch
 import `fun`.yunle.apps.games.NativeGameError
 import `fun`.yunle.apps.games.NativeGameException
 import `fun`.yunle.apps.games.NativeGameHistoryStore
@@ -147,6 +149,33 @@ class NativeGamesAndCacheTest {
     }
 
     @Test
+    fun gameSnapshotIsLazySharedAndOffCallerThread() = runBlocking {
+        val cache = File.createTempFile("invalid-games", ".json")
+        try {
+            cache.writeText("bad")
+            val caller = Thread.currentThread()
+            val reads = java.util.concurrent.atomic.AtomicInteger()
+            val store = NativeGameCatalogStore(cache, {
+                check(Thread.currentThread() !== caller)
+                reads.incrementAndGet()
+                bundledCatalogFile().readText()
+            })
+            assertEquals(0, reads.get())
+            val jobs = List(4) { launch { store.restoreSnapshot() } }
+            jobs.forEach { it.join() }
+            assertEquals(1, reads.get())
+            assertEquals(NativeGameCatalogStore.Source.BUNDLED, store.source.value)
+            assertTrue(store.games.value.isNotEmpty())
+            cache.writeText(bundledCatalogFile().readText())
+            val second = NativeGameCatalogStore(cache, { error("unnecessary bundle read") })
+            second.restoreSnapshot()
+            assertEquals(NativeGameCatalogStore.Source.SAVED, second.source.value)
+        } finally {
+            cache.delete()
+        }
+    }
+
+    @Test
     fun bundledCatalogDecodesAndRejectsInvalidSchemas() {
         val raw = bundledCatalogFile().readText(Charsets.UTF_8)
         val catalog = NativeGameCatalog.decode(raw)
@@ -278,6 +307,10 @@ class NativeGamesAndCacheTest {
             }
 
             exchangeUserId = "user_9"
+            val before = server.requests.size
+            val browserCookie = service.exchangeSession(identity)
+            assertEquals("__Host-ylf_play_session=play_sess_abc; Path=/; HttpOnly; Secure; SameSite=Lax", browserCookie)
+            assertEquals(listOf("/v1/session/exchange"), server.requests.drop(before).map { it.path })
             val intent = service.create(draft, key, identity, consent = true)
             assertEquals("PLAY88", intent.inviteCode)
             assertEquals("https://play.yunle.fun/room/PLAY88", intent.url)

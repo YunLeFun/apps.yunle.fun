@@ -106,6 +106,7 @@ internal fun CatalogScreen(
     onCategoryChange: (String) -> Unit = {},
     onSaveScrollPosition: (Int, Int) -> Unit,
     onRetry: () -> Unit,
+    onCancelLoad: () -> Unit = {},
     onOpenAccount: () -> Unit,
     onResumeSession: () -> Unit,
     onSelectApp: (CatalogApp) -> Unit,
@@ -224,11 +225,10 @@ internal fun CatalogScreen(
                             .weight(1f),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.semantics {
-                                contentDescription = "正在加载应用"
-                            },
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(Modifier.semantics { contentDescription = "正在加载应用" })
+                            TextButton(onClick = onCancelLoad) { Text("取消加载") }
+                        }
                     }
                 }
 
@@ -917,6 +917,7 @@ internal fun DetailScreen(
     fallbackApp: CatalogApp? = null,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    onCancelLoad: () -> Unit = {},
     onResumeSession: () -> Unit,
     onLaunchApp: (CatalogApp) -> Unit,
     onToggleHome: ((CatalogApp) -> Unit)? = null,
@@ -984,17 +985,17 @@ internal fun DetailScreen(
                             .weight(1f),
                         contentAlignment = Alignment.Center,
                     ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.semantics {
-                                contentDescription = "正在加载应用"
-                            },
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(Modifier.semantics { contentDescription = "正在加载应用" })
+                            TextButton(onClick = onCancelLoad) { Text("取消加载") }
+                        }
                     }
                 }
 
                 CatalogFeedState.Error -> {
                     CatalogStatusMessage(
-                        message = "暂时无法加载应用，请检查网络。",
+                        message = fallbackApp?.let { "${it.name} · ${it.author}\n本机缓存，联网刷新后可查看最新详情。" }
+                            ?: "暂时无法加载应用，请检查网络。",
                         actionLabel = "重试",
                         onAction = onRetry,
                         modifier = Modifier
@@ -1013,11 +1014,10 @@ internal fun DetailScreen(
                                 .padding(24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                text = "这个应用暂不可用。",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("这个应用暂不可用。")
+                                TextButton(onClick = onBack) { Text("返回") }
+                            }
                         }
                     } else {
                         Column(
@@ -1149,6 +1149,12 @@ internal fun DetailScreen(
                             }
 
                             val canShareApp = onShareApp != null && ApplicationShareExporter.publicUrlOrNull(app) != null
+                            if (canShareApp) {
+                                val context = androidx.compose.ui.platform.LocalContext.current
+                                TextButton(onClick = { `fun`.yunle.apps.SearchWidget.pin(context, app) }) {
+                                    Text("添加到系统桌面")
+                                }
+                            }
                             if (onOpenReviews != null || canShareApp) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),

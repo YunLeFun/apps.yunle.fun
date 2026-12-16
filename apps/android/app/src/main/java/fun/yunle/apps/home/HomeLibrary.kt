@@ -31,31 +31,39 @@ internal data class HomeLibrarySnapshot(
     val lastRestoreId: String? = null,
     val legacyImportId: String? = null,
 ) {
-    val installedIds: List<String> get() = configuration.installedApps.map { it.appId }
-    val dockIds: List<String> get() = configuration.dockApps.map { it.appId }
-    val recentEntries: List<HomeRecentEntry>
-        get() = configuration.recentApps.map { HomeRecentEntry(appId = it.appId, usedAtMillis = it.usedAt) }
-    val cachedApps: Map<String, CatalogApp> get() = cachedApplications.associateBy { it.id }
+    // Derived data lives on one immutable snapshot. A data-class copy starts with fresh indexes.
+    val installedIds by lazy { configuration.installedApps.map { it.appId } }
+    val dockIds by lazy { configuration.dockApps.map { it.appId } }
+    val recentEntries by lazy {
+        configuration.recentApps.map { HomeRecentEntry(appId = it.appId, usedAtMillis = it.usedAt) }
+    }
+    val cachedApps by lazy { cachedApplications.associateBy { it.id } }
 
-    val applications: List<CatalogApp> get() = configuration.installedApps.map { application(it.appId) }
-    val dockApplications: List<CatalogApp> get() = configuration.dockApps.map { application(it.appId) }
-    val mainApplications: List<CatalogApp>
-        get() = if (dockVisible) {
+    val applications by lazy { configuration.installedApps.map { application(it.appId) } }
+    val dockApplications by lazy { configuration.dockApps.map { application(it.appId) } }
+    val mainApplications by lazy {
+        if (dockVisible) {
             applications.filter { !isPinned(it) }
         } else {
             val existing = applications.mapTo(mutableSetOf()) { it.homeKey }
             applications + dockApplications.filter { existing.add(it.homeKey) }
         }
-    val recentApplications: List<CatalogApp> get() = configuration.recentApps.map { application(it.appId) }
-
-    fun cachedApplication(reference: String): CatalogApp? {
-        val exact = cachedApplications.firstOrNull { it.id == reference }
-        if (exact != null) return exact
-        val market = cachedApplications.filter { it.key == reference }
-        if (market.size == 1) return market.first()
-        val legacy = cachedApplications.filter { it.slug == reference }
-        return if (legacy.size == 1) legacy.first() else null
     }
+    val recentApplications by lazy { configuration.recentApps.map { application(it.appId) } }
+
+    private val references by lazy {
+        val index = mutableMapOf<String, CatalogApp>()
+        // Only unique aliases can resolve. Market keys take priority over legacy slugs.
+        for (aliases in listOf(cachedApplications.groupBy { it.slug }, cachedApplications.groupBy { it.key })) {
+            for ((key, matches) in aliases) {
+                if (key != null && matches.size == 1) index[key] = matches.first()
+            }
+        }
+        for (app in cachedApplications.asReversed()) index[app.id] = app
+        index
+    }
+
+    fun cachedApplication(reference: String): CatalogApp? = references[reference]
 
     fun application(reference: String): CatalogApp {
         val cached = cachedApplication(reference)
@@ -172,6 +180,7 @@ internal class HomeLibrary(
     private val _generation = MutableStateFlow(0)
     val generation: StateFlow<Int> = _generation.asStateFlow()
 
+    var onSyncDisabled: (() -> Unit)? = null
     var onUserChange: (() -> Unit)? = null
 
     val activeAccountId: String?
@@ -185,6 +194,10 @@ internal class HomeLibrary(
 
     val needsRecovery: Boolean
         get() = synchronized(lock) { !canWrite }
+
+    private var previousLayout: HomeConfiguration? = null
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo = _canUndo.asStateFlow()
 
     init {
         synchronized(lock) {
@@ -211,7 +224,25 @@ internal class HomeLibrary(
         }
     }
 
+    private fun rememberLayout(layout: HomeConfiguration?) {
+        previousLayout = layout
+        _canUndo.value = layout != null
+    }
+
+    fun undoLayout() {
+        synchronized(lock) {
+            val old = previousLayout ?: return
+            if (!canWrite) return
+            val current = _snapshot.value
+            val restored = old.copy(recentApps = current.configuration.recentApps, updatedAt = nowMillis())
+            if (!saveLocked(current.copy(configuration = restored), markUserEdit = true)) return
+            rememberLayout(null)
+        }
+        onUserChange?.invoke()
+    }
+
     private fun loadCurrentFileLocked() {
+        rememberLayout(null)
         if (!currentFile.exists()) {
             canWrite = true
             _storageError.value = null
@@ -786,10 +817,16 @@ internal class HomeLibrary(
         }
     }
 
-    fun keepCloud(remote: RemoteHomeScreen, expectedAccountId: String?, catalog: List<CatalogApp> = emptyList()) {
-        synchronized(lock) {
-            if (!canWrite || _activeAccountId != expectedAccountId) return@synchronized
-            writeBackupLocked(HomeBackupKind.CONFLICT)
+    fun keepCloud(
+        remote: RemoteHomeScreen,
+        expectedAccountId: String?,
+        catalog: List<CatalogApp> = emptyList(),
+        comparedMutation: String = snapshot.value.mutationId,
+    ): Boolean {
+        return synchronized(lock) {
+            if (!canWrite || _activeAccountId != expectedAccountId ||
+                comparedMutation != _snapshot.value.mutationId || !writeBackupLocked(HomeBackupKind.CONFLICT)
+            ) return@synchronized false
             _generation.value += 1
             val current = _snapshot.value
             val adopted = current.configuration.adopting(remote)
@@ -824,7 +861,13 @@ internal class HomeLibrary(
                 restoredOk = true
                 return@synchronized
             }
-            writeBackupLocked(HomeBackupKind.RESTORE)
+            // An empty first install has no previous file. Every existing layout must be recoverable.
+            val needsBackup = current.configuration != HomeConfiguration() ||
+                Files.exists(currentFile.toPath(), LinkOption.NOFOLLOW_LINKS)
+            if (needsBackup && !writeBackupLocked(HomeBackupKind.RESTORE)) {
+                _storageError.value = "无法备份当前云居，已取消恢复。请检查存储空间后重试。"
+                return@synchronized
+            }
             val mergedCache = (restored.cachedApplications + current.cachedApplications)
                 .associateBy { it.id }
                 .values
@@ -899,10 +942,10 @@ internal class HomeLibrary(
             if (!canWrite) return@synchronized
             val current = _snapshot.value
             if (current.syncEnabled == enabled) return@synchronized
-            saveLocked(current.copy(syncEnabled = enabled), markUserEdit = false)
+            if (!saveLocked(current.copy(syncEnabled = enabled), markUserEdit = false)) return
             shouldTrigger = enabled && current.autoSyncEnabled
         }
-        if (shouldTrigger) onUserChange?.invoke()
+        if (!enabled) onSyncDisabled?.invoke() else if (shouldTrigger) onUserChange?.invoke()
     }
 
     fun setAutoSyncEnabled(enabled: Boolean) {
@@ -1009,7 +1052,6 @@ internal class HomeLibrary(
 
     private fun saveLocked(next: HomeLibrarySnapshot, markUserEdit: Boolean, durable: Boolean = false): Boolean {
         val finalNext = if (markUserEdit) {
-            _generation.value += 1
             next.copy(
                 version = 3,
                 mutationId = UUID.randomUUID().toString(),
@@ -1031,6 +1073,16 @@ internal class HomeLibrary(
                     temp.delete()
                 }
             }
+            val before = _snapshot.value.configuration
+            val after = finalNext.configuration
+            if (before.installedApps != after.installedApps || before.dockApps != after.dockApps ||
+                before.folders != after.folders || before.applicationSources != after.applicationSources) {
+                val prior = _snapshot.value
+                val isEdit = markUserEdit && prior.lastRestoreId == finalNext.lastRestoreId &&
+                    prior.legacyImportId == finalNext.legacyImportId
+                rememberLayout(if (isEdit) before else null)
+            }
+            if (markUserEdit) _generation.value += 1
             _snapshot.value = finalNext
             _storageError.value = null
             true

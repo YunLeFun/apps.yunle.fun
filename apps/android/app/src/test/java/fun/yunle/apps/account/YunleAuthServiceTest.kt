@@ -17,6 +17,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class YunleAuthServiceTest {
+    @Test
+    fun contactRouteEscapesAccountAndKeepsIdentityInFragment() {
+        assertEquals("https://auth.yunle.fun/account/contacts#uid=id%26channel%3Dphone&channel=email",
+            YunleAuthService.contactCenter("id&channel=phone", false))
+        assertNull(YunleAuthService.contactCenter("", true))
+        assertNull(YunleAuthService.contactCenter("a".repeat(257), true))
+    }
+
+    @Test
+    fun avatarRequiresManagedFileAndPatchesOnlyAfterValidation() = runBlocking {
+        val api = YunleAuthService()
+        var url = "https://assets.yunle.fun/avatars/guest.jpg"
+        var writes = 0
+        api.transport = YunleAuthHttpTransport { path, method, body, _, token, _ ->
+            assertEquals("test-token", token)
+            val json = JSONObject(body!!.decodeToString())
+            if (path.endsWith("/v1/avatars")) {
+                assertEquals("POST", method)
+                assertEquals("data:image/jpeg;base64,AQID", json.getString("data"))
+                200 to JSONObject().put("fileID", url).toString()
+            } else {
+                assertEquals("PATCH", method)
+                assertEquals(url, json.getString("avatar"))
+                writes++
+                200 to "{}"
+            }
+        }
+        val jpeg = byteArrayOf(1, 2, 3)
+        val avatar = api.uploadAvatar(jpeg, "test-token", "unit")
+        api.updateProfile("a", "nick", "", avatar, "test-token", "unit")
+        url = "https://other.invalid/avatars/guest.jpg"
+        assertTrue(runCatching { api.uploadAvatar(jpeg, "test-token", "unit") }.isFailure)
+        assertTrue(runCatching { api.updateProfile("a", "nick", "", url, "test-token", "unit") }.isFailure)
+        assertEquals(1, writes)
+    }
+
     private data class RecordedRequest(
         val method: String,
         val path: String,

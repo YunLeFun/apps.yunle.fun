@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">云乐坊</string>
     <string name="title_activity_main">云乐坊</string>
+    <string name="search_widget">搜索云应用</string>
 </resources>

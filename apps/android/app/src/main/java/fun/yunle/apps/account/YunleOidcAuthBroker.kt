@@ -25,6 +25,12 @@ internal object YunleOidcAuthBroker {
             if (expectedState == null || deferred == null) {
                 return@synchronized null
             }
+            // A late browser redirect must not consume a newer sign-in attempt.
+            try {
+                YunleAuthService.validatedCallbackQuery(callbackUrl, expectedState)
+            } catch (_: AccountException) {
+                return@synchronized null
+            }
             pendingState = null
             pendingDeferred = null
             deferred

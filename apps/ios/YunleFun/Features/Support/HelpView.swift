@@ -203,6 +203,7 @@ struct HelpView: View {
                     )
                     .frame(minHeight: 44)
                 }
+                .tint(.primary)
                 .accessibilityIdentifier("help.tips.reset")
             }
         } header: {
@@ -283,6 +284,7 @@ struct HelpView: View {
                 }
                 .contentShape(Rectangle())
             }
+            .tint(.primary)
             .accessibilityIdentifier(id)
         case .settings(let title, let id):
             NavigationLink { SettingsView() } label: {
@@ -358,6 +360,7 @@ struct HelpView: View {
             }
             .frame(minHeight: 44)
         }
+        .tint(.primary)
         .accessibilityHint("在应用内网页打开")
         .accessibilityIdentifier("help." + item.id)
     }

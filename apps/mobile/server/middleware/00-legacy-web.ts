@@ -38,6 +38,18 @@ export default defineEventHandler((event) => {
   if (event.method !== 'GET' && event.method !== 'HEAD')
     return
 
+  // The associated apps domain handles explicit Safari opens from Support.
+  const support = /^\/ulink\/support\/(contact|tickets|feedback|roadmap)$/.exec(path)
+  if (support) {
+    const target = new URL(`/${support[1]}`, 'https://support.yunle.fun')
+    const products = getRequestURL(event).searchParams.getAll('product')
+    if (support[1] !== 'tickets' && products.length === 1 && products[0] && /^[a-z][a-z0-9-]{0,31}$/.test(products[0]))
+      target.searchParams.set('product', products[0])
+    setResponseHeader(event, 'Referrer-Policy', 'no-referrer')
+    setResponseHeader(event, 'Cache-Control', 'no-store')
+    return sendRedirect(event, target.href, 302)
+  }
+
   if (path === '/feedback' || path === '/help')
     return sendRedirect(event, 'https://support.yunle.fun/', 302)
 

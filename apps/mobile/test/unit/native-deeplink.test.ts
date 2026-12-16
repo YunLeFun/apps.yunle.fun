@@ -13,6 +13,13 @@ describe('native deep links', () => {
     )
 
     expect(paths).toContain('/w/*')
+    expect(paths).toContain('/ulink/*')
+    expect(paths.indexOf('/ulink/support/*')).toBeGreaterThanOrEqual(0)
+    expect(paths.indexOf('/ulink/support/*')).toBeLessThan(paths.indexOf('/ulink/*'))
+    expect(association.applinks.details).toContainEqual({
+      appIDs: ['QT792GAY4C.fun.yunle.www'],
+      components: [{ '/': '/ulink/support/*', 'exclude': true }],
+    })
     expect(association.applinks.details).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

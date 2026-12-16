@@ -35,6 +35,12 @@ describe('retired browser routes', () => {
     expect(response.headers.get('referrer-policy')).toBe('no-referrer')
   })
 
+  it.each(['contact', 'tickets', 'feedback', 'roadmap'])('falls back to the same Support page for %s', async (path) => {
+    const response = await get(`/ulink/support/${path}?product=cook&access=secret&redirect=https://invalid.example`)
+    expect(response.headers.get('location')).toBe(`https://support.yunle.fun/${path}${path === 'tickets' ? '' : '?product=cook'}`)
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer')
+  })
+
   it('keeps the feedback entry connected to support', async () => {
     expect((await get('/feedback')).headers.get('location')).toBe('https://support.yunle.fun/')
   })

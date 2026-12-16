@@ -6,6 +6,10 @@
         "components": [{ "/": "/auth/wechat/*" }, { "/": "/boards/*" }, { "/": "/cards/*" }]
       },
       {
+        "appIDs": ["QT792GAY4C.fun.yunle.www"],
+        "components": [{ "/": "/ulink/support/*", "exclude": true }]
+      },
+      {
         "appIDs": ["QT792GAY4C.fun.yunle.apps", "QT792GAY4C.fun.yunle.www"],
         "components": [
           {

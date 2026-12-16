@@ -1,4 +1,5 @@
 import SwiftUI
+import YunleSupportUI
 
 struct WalletView: View {
     @EnvironmentObject private var accounts: AccountStore
@@ -14,10 +15,10 @@ struct WalletView: View {
                 WalletBalanceSection()
                 Section {
                     NavigationLink { WalletRechargeView() } label: {
-                        SettingsLabel("充值云币", systemImage: "plus", color: .teal)
+                        SettingsRowLabel("充值云币", systemImage: "plus", color: .teal)
                     }
                     NavigationLink { WalletLedgerView() } label: {
-                        SettingsLabel("云币流水", systemImage: "list.bullet.rectangle", color: .blue)
+                        SettingsRowLabel("云币流水", systemImage: "list.bullet.rectangle", color: .blue)
                     }
                     NavigationLink { MembershipView() } label: {
                         LabeledContent {
@@ -25,7 +26,7 @@ struct WalletView: View {
                                 Text(membership.isActive ? "已开通" : "未开通")
                             }
                         } label: {
-                            SettingsLabel("云乐坊会员", systemImage: "crown.fill", color: .orange)
+                            SettingsRowLabel("云乐坊会员", systemImage: "crown.fill", color: .orange)
                         }
                     }
                 }

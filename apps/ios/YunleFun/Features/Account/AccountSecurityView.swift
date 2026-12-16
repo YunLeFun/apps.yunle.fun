@@ -1,5 +1,6 @@
 import AuthenticationServices
 import SwiftUI
+import YunleSupportUI
 
 private enum SecurityPage: String, CaseIterable, Identifiable {
     case phone = "手机号", email = "邮箱", password = "登录密码", keys = "通行密钥", identities = "第三方账号", devices = "登录设备", grants = "已授权应用", deletion = "注销账号"
@@ -116,7 +117,7 @@ struct AccountSecurityView: View {
             center = Center(id: url)
         } label: {
             HStack {
-                SettingsLabel(title, systemImage: page.icon, color: .teal).foregroundStyle(.primary)
+                SettingsRowLabel(title, systemImage: page.icon, color: .teal).foregroundStyle(.primary)
                 Spacer()
                 Image(systemName: "arrow.up.right.square").accessibilityHidden(true)
             }
@@ -135,7 +136,7 @@ struct AccountSecurityView: View {
                 if page == .deletion {
                     Label(page.rawValue, systemImage: page.icon).foregroundStyle(.red).tint(.red)
                 } else {
-                    SettingsLabel(page.rawValue, systemImage: page.icon, color: page == .devices ? .indigo : .teal)
+                    SettingsRowLabel(page.rawValue, systemImage: page.icon, color: page == .devices ? .indigo : .teal)
                 }
             }
         }

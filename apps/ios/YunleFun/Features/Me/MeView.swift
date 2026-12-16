@@ -9,7 +9,6 @@ struct MeView: View {
     let navigateTab: (AppTab) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .body) private var shortcutSize: CGFloat = 48
     @State private var showLogin = false
     @State private var selectedShortcut: Shortcut?
     @State private var returningEntry: Entry?
@@ -102,12 +101,12 @@ struct MeView: View {
                     HelpView(logs: diagnostics, accounts: accounts, navigateTab: navigateTab)
                 }
                 .accessibilityIdentifier("me.help")
-                navigationRow("反馈与建议", systemImage: "bubble.left.and.bubble.right", color: .blue, entry: .feedback) {
+                navigationRow("反馈与建议", systemImage: "bubble.left.and.bubble.right.fill", color: .blue, entry: .feedback) {
                     FeedbackView(logs: diagnostics, accounts: accounts)
                 }
                 .accessibilityIdentifier("me.feedback")
                 if user != nil {
-                    navigationRow("我的举报", systemImage: "flag", color: .blue, entry: .reports) { MyReportsView() }
+                    navigationRow("我的举报", systemImage: "flag.fill", color: .blue, entry: .reports) { MyReportsView() }
                 }
                 navigationRow("关于云乐坊", systemImage: "info.circle", color: .gray, entry: .about) { AboutView() }
                     .accessibilityIdentifier("me.about")
@@ -191,7 +190,7 @@ struct MeView: View {
                 shortcutDestination(item).onAppear { returningEntry = .shortcut(item); focusedEntry = nil }
             } label: {
                 HStack {
-                    SettingsLabel(title, systemImage: systemImage, color: color)
+                    SettingsRowLabel(title, systemImage: systemImage, color: color)
                     if item == .messages && badges.hasUnread {
                         Spacer()
                         Text("未读").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
@@ -203,19 +202,12 @@ struct MeView: View {
             // Multiple NavigationLinks in one List row can activate the last destination.
             Button { selectedShortcut = item } label: {
                 VStack(spacing: 7) {
-                    Image(systemName: systemImage)
-                        .font(.system(size: shortcutSize * 0.48, weight: .medium))
-                        .symbolRenderingMode(.monochrome)
-                        .foregroundStyle(color)
-                        .frame(width: shortcutSize, height: shortcutSize)
-                        .background(color.opacity(colorScheme == .dark ? 0.2 : 0.1),
-                                    in: RoundedRectangle(cornerRadius: shortcutSize * 0.31, style: .continuous))
+                    SettingsIconBadge(systemImage: systemImage, color: color, style: .shortcut)
                         .overlay(alignment: .topTrailing) {
                             if item == .messages && badges.hasUnread {
                                 Circle().fill(.red).frame(width: 10, height: 10)
                             }
                         }
-                        .accessibilityHidden(true)
                     Text(title).font(.footnote).foregroundStyle(Color.primary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -230,7 +222,7 @@ struct MeView: View {
     private func navigationRow<Destination: View>(_ title: String, systemImage: String, color: Color, entry: Entry,
                                                   @ViewBuilder destination: @escaping () -> Destination) -> some View {
         NavigationLink { destination().onAppear { returningEntry = entry; focusedEntry = nil } } label: {
-            SettingsLabel(title, systemImage: systemImage, color: color)
+            SettingsRowLabel(title, systemImage: systemImage, color: color)
         }
         .accessibilityFocused($focusedEntry, equals: entry)
     }
@@ -307,47 +299,47 @@ struct SettingsView: View {
                                 try await UIApplication.shared.setAlternateIconName(enabled ? "NightIcon" : nil)
                             } catch { iconError = true }
                         }
-                    })) { SettingsLabel("夜空图标", systemImage: "moon.stars.fill", color: .indigo) }
+                    })) { SettingsRowLabel("夜空图标", systemImage: "moon.stars.fill", color: .indigo) }
                     .disabled(changingIcon)
                     if iconError { Text("更换图标失败，请稍后重试。").foregroundStyle(.secondary) }
                 }
                 Picker(selection: $appearance) {
                     ForEach(AppAppearance.allCases) { Text($0.label).tag($0) }
-                } label: { SettingsLabel("显示模式", systemImage: "circle.lefthalf.filled", color: .blue) }
+                } label: { SettingsRowLabel("显示模式", systemImage: "circle.lefthalf.filled", color: .blue) }
             }
             Section("云居") {
-                Toggle(isOn: $showRecent) { SettingsLabel("显示最近使用", systemImage: "clock.fill", color: .indigo) }
+                Toggle(isOn: $showRecent) { SettingsRowLabel("显示最近使用", systemImage: "clock.fill", color: .indigo) }
                 Toggle(isOn: Binding(get: { library.snapshot.dockVisible }, set: library.setDockVisible)) {
-                    SettingsLabel("显示常用应用", systemImage: "dock.rectangle", color: .orange)
+                    SettingsRowLabel("显示常用应用", systemImage: "dock.rectangle", color: .orange)
                 }
-                NavigationLink { HomeSyncSettingsView() } label: { SettingsLabel("云居同步", systemImage: "icloud.fill", color: .cyan) }
+                NavigationLink { HomeSyncSettingsView() } label: { SettingsRowLabel("云居同步", systemImage: "icloud.fill", color: .cyan) }
                 NavigationLink { HomeBackupsView(library: library, accounts: accounts) } label: {
-                    SettingsLabel("云居备份", systemImage: "clock.arrow.circlepath", color: .green)
+                    SettingsRowLabel("云居备份", systemImage: "clock.arrow.circlepath", color: .green)
                 }
                 Button(role: .destructive) { confirmClear = true } label: {
-                    SettingsLabel("清空最近使用", systemImage: "trash.fill", color: .red)
+                    SettingsRowLabel("清空最近使用", systemImage: "trash.fill", color: .red)
                 }
                 .disabled(library.snapshot.recentIDs.isEmpty)
             }
             Section("寻乐") {
                 NavigationLink { GameInteractionSettingsView() } label: {
-                    SettingsLabel("游戏交互设置", systemImage: "gamecontroller.fill", color: .indigo)
+                    SettingsRowLabel("游戏交互设置", systemImage: "gamecontroller.fill", color: .indigo)
                 }
             }
             Section {
                 NavigationLink { BrowsingHistoryView(history: library.browsingHistory) } label: {
-                    SettingsLabel("浏览历史", systemImage: "clock.arrow.circlepath", color: .indigo)
+                    SettingsRowLabel("浏览历史", systemImage: "clock.arrow.circlepath", color: .indigo)
                 }
                 NavigationLink { ApplicationCacheSettingsView(store: runtime.applicationCache) } label: {
-                    SettingsLabel("应用下载缓存", systemImage: "internaldrive.fill", color: .gray)
+                    SettingsRowLabel("应用下载缓存", systemImage: "internaldrive.fill", color: .gray)
                 }
                 NavigationLink { LegacyMigrationView(library: library, accounts: accounts) } label: {
-                    SettingsLabel("旧版数据导入", systemImage: "square.and.arrow.down.fill", color: .purple)
+                    SettingsRowLabel("旧版数据导入", systemImage: "square.and.arrow.down.fill", color: .purple)
                 }
             }
             Section {
                 Toggle(isOn: $screenshotFeedbackEnabled) {
-                    SettingsLabel("截屏后显示反馈入口", systemImage: "camera.viewfinder", color: .blue)
+                    SettingsRowLabel("截屏后显示反馈入口", systemImage: "camera.viewfinder", color: .blue)
                 }
                 .accessibilityIdentifier("settings.screenshot-feedback")
             } header: {

@@ -48,6 +48,12 @@ xcodebuild -project YunleFun.xcodeproj -scheme YunleFun \
 
 真机使用独立 Benchmark 标识与开发签名，不沿用模拟器的 ad-hoc 签名参数。2026-10-17 已完成 iPhone 15 Pro / iOS 26.6.1 的签名、安装、原生启动和本地 Release 归档；USB 上的四 Tab、云空调截图就绪 / 会话、AI 春联访客取消均已分次通过。四 Tab 系统审计仍有对比度失败，完整设备 / 账号验收继续待办；复现方式与证据边界见[真机验证](../../docs/dev/ios-device-validation.md)。
 
+### 设置类图标
+
+设置类入口统一使用 [YunleSupportUI](https://github.com/YunLeFun/ylf/tree/main/packages/apple-support) 的 `SettingsRowLabel` 和 `SettingsIconBadge`，个人中心使用 `.shortcut`。优先选用最低支持系统可用的 SF Symbols。品牌、应用图标和用户头像沿用各自素材。
+
+字形留白、圆角、受光和像素回归测试由上游统一维护。调整样式时先更新上游，再锁定已验证的提交。运行 `YunleFunTests/SettingsIconTests` 查看个人中心深浅色渲染附件。
+
 ## 当前能力与缺口
 
 系统图片分享菜单新增「云乐坊」入口，打开「反馈给云乐坊」表单，支持从截图预览或照片发起访客私密反馈，主 App 保留工单入口；TestFlight 安装优先引导官方反馈。扩展与主 App 的共享容器、账号边界、验证结果和上线前的签名 / 后端条件见[系统分享反馈](../../docs/dev/ios-share-feedback.md)。

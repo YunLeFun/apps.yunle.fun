@@ -1,4 +1,5 @@
 import SwiftUI
+import YunleSupportUI
 
 /// What the cache means for one application right now, in the order a person cares about it.
 enum ApplicationCacheState: Equatable {
@@ -277,11 +278,11 @@ struct ApplicationCacheSettingsView: View {
             }
             Section {
                 Toggle(isOn: $store.automaticUpdatesEnabled) {
-                    SettingsLabel("自动更新已下载应用", systemImage: "arrow.triangle.2.circlepath", color: .blue)
+                    SettingsRowLabel("自动更新已下载应用", systemImage: "arrow.triangle.2.circlepath", color: .blue)
                 }
                 .accessibilityIdentifier("cache.auto-update")
                 Toggle(isOn: $store.wifiOnly) {
-                    SettingsLabel("仅在 Wi-Fi 下下载", systemImage: "wifi", color: .teal)
+                    SettingsRowLabel("仅在 Wi-Fi 下下载", systemImage: "wifi", color: .teal)
                 }
                 .disabled(!store.automaticUpdatesEnabled)
                 .accessibilityIdentifier("cache.wifi-only")

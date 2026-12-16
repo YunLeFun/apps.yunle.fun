@@ -21,7 +21,6 @@
 		068DDB18C9EE9E906969A937 /* NativePublicRoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = F434A989E80DA81061997892 /* NativePublicRoom.swift */; };
 		07629C12475FC069F79C0853 /* WebViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32AAD2D1EB24C18F15E52166 /* WebViewController.swift */; };
 		0831407176A593D8582919B9 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = C3CBB9507ECD6E1245CE64E7 /* PrivacyInfo.xcprivacy */; };
-		0A737F64244CCD7C35902DB9 /* SettingsIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7D8EAF48B171B2AE64776D2 /* SettingsIcon.swift */; };
 		0CF6D420F1D1C08039A67239 /* AuthorizationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD5E778613202D83468CEA21 /* AuthorizationSheet.swift */; };
 		0D5CD1ED5E5DC46B2ABCDBEB /* ApplicationCacheView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBD54E316DEE8DE55E46F369 /* ApplicationCacheView.swift */; };
 		0E07AC436622BC7C8F3A1D0E /* LegacyMigrationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03C5914465A699F79FCBD2B4 /* LegacyMigrationView.swift */; };
@@ -38,6 +37,7 @@
 		152C3FEB45968CB541045F0C /* BrandAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A01AF0FDAFF8FBD5E5B92BF3 /* BrandAssets.xcassets */; };
 		15A2321C482E717E08AB0A2A /* HomeFolderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 718FD4337D218B4CAAD3DE2A /* HomeFolderView.swift */; };
 		15D4AB37106320A5644C5DA5 /* AccountSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C2978AE93499A49EF88599E /* AccountSession.swift */; };
+		178584686F7710B0BA2F2A68 /* SettingsIconTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1658AFFEB92499195756CCD8 /* SettingsIconTests.swift */; };
 		180997BF3A4F304C99537761 /* AssistantRolloutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B40362F2DC688A79C6BF236F /* AssistantRolloutTests.swift */; };
 		19318D620B58A06EBD67AD98 /* CameraPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73DC80D539AC6A9E5CD63DA6 /* CameraPreview.swift */; };
 		1C5655ABE2C4DD351EDA90A2 /* WebBuildStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C899E997325AE34A4C45E6D8 /* WebBuildStore.swift */; };
@@ -429,6 +429,7 @@
 		139EACD28A83C9489BD6029B /* YunleFunApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YunleFunApp.swift; sourceTree = "<group>"; };
 		141F746F1312A792BEA1D507 /* ConversationCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationCard.swift; sourceTree = "<group>"; };
 		1634679F48696AB8AC0A6619 /* NativePublicRoomsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativePublicRoomsView.swift; sourceTree = "<group>"; };
+		1658AFFEB92499195756CCD8 /* SettingsIconTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsIconTests.swift; sourceTree = "<group>"; };
 		178E95E081A6CC47F89C2F53 /* SupportViewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportViewTests.swift; sourceTree = "<group>"; };
 		17AE8AD6D948E794DD9F8CBC /* ApplicationCacheWebKitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCacheWebKitTests.swift; sourceTree = "<group>"; };
 		19877609E64F65C7144ED534 /* FeedbackLoginCoordinatorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackLoginCoordinatorTests.swift; sourceTree = "<group>"; };
@@ -656,7 +657,6 @@
 		C54EE816A1D0D6401DC79413 /* DeveloperApplicationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperApplicationsView.swift; sourceTree = "<group>"; };
 		C615049D4421E7BEA44130C0 /* NativeGameHostEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGameHostEnvironment.swift; sourceTree = "<group>"; };
 		C6B10FD63B89481DDC53EB06 /* AssistantHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantHistory.swift; sourceTree = "<group>"; };
-		C7D8EAF48B171B2AE64776D2 /* SettingsIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsIcon.swift; sourceTree = "<group>"; };
 		C87E767F5E430D314C085F57 /* NativeRoomCreationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRoomCreationStore.swift; sourceTree = "<group>"; };
 		C899E997325AE34A4C45E6D8 /* WebBuildStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebBuildStore.swift; sourceTree = "<group>"; };
 		C8A63AAEB3349571625E1F07 /* RoomInviteViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomInviteViews.swift; sourceTree = "<group>"; };
@@ -807,6 +807,7 @@
 				044EEB65D428F912A3FD4988 /* ScannerTests.swift */,
 				37D4735199ADBE8D04F0047C /* ScreenshotFeedbackCoordinatorTests.swift */,
 				8FD9D9AA87AFECCDE39A15EF /* ScreenshotFeedbackPromptStateTests.swift */,
+				1658AFFEB92499195756CCD8 /* SettingsIconTests.swift */,
 				D7CA4F639A817F695530D3FE /* SharedFeedbackClientTests.swift */,
 				B606BBFAB2A91DCE7501ABCF /* SharedFeedbackHistoryTests.swift */,
 				1D5304555374B6DC00769774 /* SharedFeedbackTestSupport.swift */,
@@ -1165,7 +1166,6 @@
 				EC1B63E1B44278210C81D0B6 /* ContentStateView.swift */,
 				AD5C0E50DA471BE84471D9E2 /* FilterChipBar.swift */,
 				4F6D25A6EDE058B21133D56F /* Motion.swift */,
-				C7D8EAF48B171B2AE64776D2 /* SettingsIcon.swift */,
 			);
 			path = DesignSystem;
 			sourceTree = "<group>";
@@ -1785,7 +1785,6 @@
 				A08273F4BE1EA3F9F674B6B7 /* ScreenshotFeedbackCoordinator.swift in Sources */,
 				BB846F590C53202C7201E829 /* ScreenshotFeedbackPromptState.swift in Sources */,
 				59FC543B53F2F02E3ACCB971 /* ScreenshotPreview.swift in Sources */,
-				0A737F64244CCD7C35902DB9 /* SettingsIcon.swift in Sources */,
 				E555E2B7FEA9E70B5E6DFD10 /* ShareFeedbackComposer.swift in Sources */,
 				0FB56381F1921909B983D623 /* SharedFeedbackHistory.swift in Sources */,
 				E3133EDB3D07D144D0C1F0D8 /* SharedFeedbackReceiptsSection.swift in Sources */,
@@ -1925,6 +1924,7 @@
 				251644AA403BABB6FD61B664 /* ScannerTests.swift in Sources */,
 				AC8DCC461851FF45E3409CB3 /* ScreenshotFeedbackCoordinatorTests.swift in Sources */,
 				F6598053617B0A9ED5DA9E50 /* ScreenshotFeedbackPromptStateTests.swift in Sources */,
+				178584686F7710B0BA2F2A68 /* SettingsIconTests.swift in Sources */,
 				12F19CEB1C7B14B992439A8A /* ShareFeedbackComposerTests.swift in Sources */,
 				35303976E48B59FFE826A022 /* SharedFeedbackClientTests.swift in Sources */,
 				5C35E150FA80F5E31719737B /* SharedFeedbackHistoryTests.swift in Sources */,
@@ -2801,7 +2801,7 @@
 			repositoryURL = "https://github.com/YunLeFun/ylf.git";
 			requirement = {
 				kind = revision;
-				revision = 23cc7e3f00aac74bf3de1294871272576b1bc86a;
+				revision = cf3abd34ecca8f48bd0b394c1d310518374ac89c;
 			};
 		};
 		B3AE4B42E91B9B660AACF645 /* XCRemoteSwiftPackageReference "SwiftDraw" */ = {

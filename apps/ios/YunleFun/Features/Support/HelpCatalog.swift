@@ -10,7 +10,7 @@ enum HelpDemoKind: String, CaseIterable, Identifiable, Equatable {
 }
 
 enum HelpIconTint: String, Equatable {
-    case blue, indigo, teal, orange, purple, green, cyan
+    case blue, indigo, teal, orange, purple, green, cyan, gray
 
     var color: Color {
         switch self {
@@ -21,6 +21,7 @@ enum HelpIconTint: String, Equatable {
         case .purple: return .purple
         case .green: return .green
         case .cyan: return .cyan
+        case .gray: return .gray
         }
     }
 }
@@ -28,16 +29,35 @@ enum HelpIconTint: String, Equatable {
 enum HelpAction: Equatable {
     case tab(AppTab, title: String, accessibilityID: String)
     case settings(title: String, accessibilityID: String)
+    case feedback(title: String, accessibilityID: String)
 
     var title: String {
         switch self {
-        case .tab(_, let title, _), .settings(let title, _): return title
+        case .tab(_, let title, _), .settings(let title, _), .feedback(let title, _):
+            return title
         }
     }
 
     var accessibilityID: String {
         switch self {
-        case .tab(_, _, let id), .settings(_, let id): return id
+        case .tab(_, _, let id), .settings(_, let id), .feedback(_, let id):
+            return id
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .tab(let tab, _, _):
+            switch tab {
+            case .home: return "house.fill"
+            case .discovery: return "gamecontroller.fill"
+            case .workshop: return "sparkles"
+            case .me: return "person.crop.circle.fill"
+            }
+        case .settings:
+            return "gearshape.fill"
+        case .feedback:
+            return "bubble.left.and.bubble.right.fill"
         }
     }
 }
@@ -79,7 +99,19 @@ struct HelpFAQItem: Identifiable, Equatable {
     let id: String
     let question: String
     let answer: String
+    let systemImage: String
+    let tint: HelpIconTint
+    let action: HelpAction?
     let keywords: [String]
+}
+
+struct HelpDocumentItem: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let systemImage: String
+    let tint: HelpIconTint
+    let url: URL
 }
 
 struct HelpSearchResult: Equatable {
@@ -237,37 +269,82 @@ enum HelpCatalog {
             id: "what",
             question: "云乐坊是什么？",
             answer: "云乐坊汇集各类云应用和实用工具。你可以在工坊发现应用，在云居保存入口，打开后直接使用。",
+            systemImage: "sparkles",
+            tint: .blue,
+            action: nil,
             keywords: ["云乐坊", "介绍", "工坊", "云居"]
         ),
         HelpFAQItem(
             id: "account",
             question: "访客和登录使用有什么区别？",
             answer: "部分公开应用无需登录即可使用，访客云居保存在本机。登录后可使用云居账号同步、个人工坊、好友联机、AI 助手和会员权益。支持在「账号管理」保存并切换多个账号，每个账号的云居分别保存；切换账号会结束正在运行的云应用。",
+            systemImage: "person.2.fill",
+            tint: .teal,
+            action: nil,
             keywords: ["访客", "登录", "同步", "个人工坊", "AI 助手", "会员", "多账号", "账号管理"]
         ),
         HelpFAQItem(
             id: "login",
             question: "支持哪些登录方式？",
             answer: "点击登录会跳转至云乐坊统一认证中心，支持通行密钥、手机号、邮箱、密码或微信登录。请以认证中心当前可用方式为准。",
+            systemImage: "person.badge.key.fill",
+            tint: .orange,
+            action: nil,
             keywords: ["登录", "通行密钥", "Passkey", "手机号", "邮箱", "密码", "微信", "认证中心"]
         ),
         HelpFAQItem(
             id: "remove",
             question: "从云居移除会结束应用吗？",
             answer: "从云居移除只移除保存的入口，不会删除应用本身或缓存。已收起的会话仍可从“正在运行”恢复；需要关闭会话时，请在应用「更多操作」或运行列表中选择“结束”。",
+            systemImage: "square.stack.fill",
+            tint: .purple,
+            action: nil,
             keywords: ["移除", "删除", "缓存", "正在运行", "结束"]
         ),
         HelpFAQItem(
             id: "appearance",
             question: "如何切换深色模式或夜空图标？",
             answer: "进入「我」页面，轻点右上角齿轮打开「设置」，在「外观」中选择「显示模式」（浅色、深色或跟随系统），也可按需开启「夜空图标」。",
+            systemImage: "moon.stars.fill",
+            tint: .indigo,
+            action: .settings(title: "前往设置调整外观", accessibilityID: "help.faq.action.settings"),
             keywords: ["深色模式", "浅色", "跟随系统", "外观", "显示模式", "夜空图标", "图标"]
         ),
         HelpFAQItem(
             id: "feedback",
             question: "遇到问题如何反馈与查看回复？",
             answer: "进入「反馈与建议」填写描述，可选附带最多 3 张截图；反馈问题时还可附带近期诊断信息。无需登录即可提交，访客请保存提交后生成的私密工单链接以便查看回复。开启「截屏后显示反馈入口」后，截屏时也可快捷进入反馈。邮件与微信联系见「诊断与支持」。",
+            systemImage: "bubble.left.and.bubble.right.fill",
+            tint: .green,
+            action: .feedback(title: "前往反馈与建议", accessibilityID: "help.faq.action.feedback"),
             keywords: ["反馈", "截图", "诊断", "访客", "工单", "回复", "截屏", "邮件", "微信", "诊断与支持"]
+        )
+    ]
+
+    static let documents: [HelpDocumentItem] = [
+        HelpDocumentItem(
+            id: "documents",
+            title: "更多帮助文档",
+            subtitle: "在线查看完整使用说明",
+            systemImage: "book.closed.fill",
+            tint: .blue,
+            url: SupportContactLinks.documents
+        ),
+        HelpDocumentItem(
+            id: "privacy",
+            title: "隐私政策",
+            subtitle: "了解数据收集、使用与保护方式",
+            systemImage: "hand.raised.fill",
+            tint: .teal,
+            url: SupportContactLinks.privacy
+        ),
+        HelpDocumentItem(
+            id: "terms",
+            title: "服务条款",
+            subtitle: "云乐坊服务使用协议与约定",
+            systemImage: "doc.text.fill",
+            tint: .gray,
+            url: SupportContactLinks.terms
         )
     ]
 

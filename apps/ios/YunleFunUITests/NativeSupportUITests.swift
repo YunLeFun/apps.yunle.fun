@@ -145,6 +145,13 @@ final class NativeSupportUITests: XCTestCase {
             let notice = app.staticTexts["help.tips.reset.notice"]
             XCTAssertTrue(notice.waitForExistence(timeout: 5))
         }
+
+        for id in ["help.documents", "help.privacy", "help.terms"] {
+            let button = app.buttons[id]
+            reveal(button, in: app)
+            XCTAssertTrue(button.exists)
+        }
+        capture(app, "native-help-bottom")
     }
 
     func testGuestFeedbackCanDismissKeyboardAndCancelLoginWithoutLosingDraft() {

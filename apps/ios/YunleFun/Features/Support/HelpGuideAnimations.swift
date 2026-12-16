@@ -136,6 +136,8 @@ struct HelpGuideDetailView: View {
             .tint(currentGuide.tint.color)
             .controlSize(.large)
             .accessibilityIdentifier(id)
+        case .feedback:
+            EmptyView()
         }
     }
 

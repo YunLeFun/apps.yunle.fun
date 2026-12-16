@@ -106,4 +106,66 @@ final class HelpCatalogTests: XCTestCase {
         XCTAssertFalse(TipsResetOutcome.immediate.noticeMessage.isEmpty)
         XCTAssertFalse(TipsResetOutcome.onNextLaunch.noticeMessage.isEmpty)
     }
+
+    func testHelpIconsDocumentsAndFAQActionsAreValid() {
+        for guide in HelpCatalog.visualGuides {
+            XCTAssertNotNil(UIImage(systemName: guide.systemImage), "Missing SF Symbol: \(guide.systemImage)")
+            if let action = guide.action {
+                XCTAssertNotNil(UIImage(systemName: action.systemImage), "Missing SF Symbol: \(action.systemImage)")
+            }
+        }
+        for topic in HelpCatalog.guideTopics {
+            XCTAssertNotNil(UIImage(systemName: topic.systemImage), "Missing SF Symbol: \(topic.systemImage)")
+            if let action = topic.action {
+                XCTAssertNotNil(UIImage(systemName: action.systemImage), "Missing SF Symbol: \(action.systemImage)")
+            }
+        }
+        for faq in HelpCatalog.faqs {
+            XCTAssertNotNil(UIImage(systemName: faq.systemImage), "Missing SF Symbol: \(faq.systemImage)")
+            if let action = faq.action {
+                XCTAssertNotNil(UIImage(systemName: action.systemImage), "Missing SF Symbol: \(action.systemImage)")
+            }
+        }
+
+        let faqs = Dictionary(uniqueKeysWithValues: HelpCatalog.faqs.map { ($0.id, $0) })
+        XCTAssertNil(faqs["what"]?.action)
+        XCTAssertEqual(faqs["appearance"]?.action?.accessibilityID, "help.faq.action.settings")
+        XCTAssertEqual(faqs["feedback"]?.action?.accessibilityID, "help.faq.action.feedback")
+
+        let documents = HelpCatalog.documents
+        XCTAssertEqual(documents.map(\.id), ["documents", "privacy", "terms"])
+        for doc in documents {
+            XCTAssertFalse(doc.title.isEmpty)
+            XCTAssertFalse(doc.subtitle.isEmpty)
+            XCTAssertNotNil(UIImage(systemName: doc.systemImage), "Missing SF Symbol: \(doc.systemImage)")
+        }
+    }
+
+    func testHelpViewRendersAcrossColorSchemesAndDynamicTypeSizes() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let logDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: logDirectory) }
+        let logs = DiagnosticLogStore(directory: logDirectory)
+        let authService = YunleAuthService()
+        let accounts = AccountStore(session: AccountSession(api: authService, vault: BillingMemoryVault()))
+
+        for scheme in [ColorScheme.light, .dark] {
+            for size in [DynamicTypeSize.large, DynamicTypeSize.accessibility5] {
+                let root = NavigationStack {
+                    HelpView(logs: logs, accounts: accounts, navigateTab: { _ in })
+                }
+                .environment(\.colorScheme, scheme)
+                .environment(\.dynamicTypeSize, size)
+
+                let controller = UIHostingController(rootView: root)
+                let window = UIWindow(windowScene: scene)
+                window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+                window.rootViewController = controller
+                window.makeKeyAndVisible()
+                controller.view.layoutIfNeeded()
+                XCTAssertGreaterThan(controller.view.bounds.height, 0)
+                window.isHidden = true
+            }
+        }
+    }
 }

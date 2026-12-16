@@ -28,6 +28,14 @@ struct HelpView: View {
     }
 
     var body: some View {
+        if #available(iOS 17, *) {
+            content.listSectionSpacing(16)
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         List {
             if trimmedQuery.isEmpty {
                 visualGuidesSection
@@ -83,6 +91,12 @@ struct HelpView: View {
                     Label("看演示", systemImage: "play.circle.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(guide.tint.color)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(
+                            guide.tint.color.opacity(colorScheme == .dark ? 0.22 : 0.12),
+                            in: Capsule()
+                        )
                 }
                 Text(guide.title)
                     .font(.subheadline.weight(.semibold))
@@ -117,13 +131,13 @@ struct HelpView: View {
         NavigationLink {
             HelpGuideDetailView(initialGuide: guide, navigateTab: navigateTab)
         } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(guide.title).font(.headline)
-                Text("\(guide.subtitle) · 查看动画演示")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 4)
+            SettingsRowLabel(
+                guide.title,
+                systemImage: guide.systemImage,
+                color: guide.tint.color,
+                subtitle: "\(guide.subtitle) · 查看动画演示"
+            )
+            .padding(.vertical, 2)
         }
         .accessibilityIdentifier("help.visual." + guide.id)
     }
@@ -137,14 +151,12 @@ struct HelpView: View {
                         NavigationLink {
                             HelpGuideDetailView(initialGuide: HelpCatalog.visualGuide(for: demo), navigateTab: navigateTab)
                         } label: {
-                            Label("查看动画演示", systemImage: "play.circle")
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(minHeight: 44)
+                            inlineActionLabel("查看动画演示", systemImage: "play.circle.fill", color: topic.tint.color)
                         }
                         .accessibilityIdentifier("help.demo.open." + demo.rawValue)
                     }
                     if let action = topic.action {
-                        actionButton(action)
+                        actionButton(action, tint: topic.tint.color)
                     }
                 } label: {
                     SettingsRowLabel(topic.title, systemImage: topic.systemImage, color: topic.tint.color)
@@ -166,9 +178,13 @@ struct HelpView: View {
     private var supportSection: some View {
         Section {
             NavigationLink { FeedbackView(logs: logs, accounts: accounts) } label: {
-                Label("反馈与建议", systemImage: "bubble.left.and.bubble.right")
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(minHeight: 44)
+                SettingsRowLabel(
+                    "反馈与建议",
+                    systemImage: "bubble.left.and.bubble.right.fill",
+                    color: .blue,
+                    subtitle: "提交问题或功能建议"
+                )
+                .frame(minHeight: 44)
             }
             .accessibilityIdentifier("help.feedback")
 
@@ -179,25 +195,37 @@ struct HelpView: View {
                     tipsResetNotice = message
                     UIAccessibility.post(notification: .announcement, argument: message)
                 } label: {
-                    Label("重新显示操作提示", systemImage: "lightbulb")
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(minHeight: 44)
+                    SettingsRowLabel(
+                        "重新显示操作提示",
+                        systemImage: "lightbulb.fill",
+                        color: .orange,
+                        subtitle: "在云居与工坊再次展示新手提示"
+                    )
+                    .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("help.tips.reset")
             }
+        } header: {
+            Text("支持与提示")
         } footer: {
             if let tipsResetNotice {
-                Text(tipsResetNotice)
-                    .accessibilityIdentifier("help.tips.reset.notice")
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .padding(.top, 1)
+                        .accessibilityHidden(true)
+                    Text(tipsResetNotice)
+                        .accessibilityIdentifier("help.tips.reset.notice")
+                }
             }
         }
     }
 
     private var documentsSection: some View {
         Section("文档与条款") {
-            documentButton("更多帮助文档", url: SupportContactLinks.documents, id: "documents")
-            documentButton("隐私政策", url: SupportContactLinks.privacy, id: "privacy")
-            documentButton("服务条款", url: SupportContactLinks.terms, id: "terms")
+            ForEach(HelpCatalog.documents) { item in
+                documentButton(item)
+            }
         }
     }
 
@@ -213,9 +241,13 @@ struct HelpView: View {
                 )
                 .accessibilityIdentifier("help.search.empty")
                 NavigationLink { FeedbackView(logs: logs, accounts: accounts) } label: {
-                    Label("反馈与建议", systemImage: "bubble.left.and.bubble.right")
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(minHeight: 44)
+                    SettingsRowLabel(
+                        "反馈与建议",
+                        systemImage: "bubble.left.and.bubble.right.fill",
+                        color: .blue,
+                        subtitle: "提交问题或功能建议"
+                    )
+                    .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("help.search.feedback")
             }
@@ -237,39 +269,120 @@ struct HelpView: View {
     }
 
     @ViewBuilder
-    private func actionButton(_ action: HelpAction) -> some View {
+    private func actionButton(_ action: HelpAction, tint: Color) -> some View {
         switch action {
         case .tab(let tab, let title, let id):
-            Button(title) { navigateTab(tab) }
-                .frame(minHeight: 44)
-                .accessibilityIdentifier(id)
+            Button { navigateTab(tab) } label: {
+                HStack(spacing: 10) {
+                    inlineActionLabel(title, systemImage: action.systemImage, color: tint)
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.forward")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier(id)
         case .settings(let title, let id):
             NavigationLink { SettingsView() } label: {
-                Text(title).frame(minHeight: 44)
+                inlineActionLabel(title, systemImage: action.systemImage, color: tint)
+            }
+            .accessibilityIdentifier(id)
+        case .feedback(let title, let id):
+            NavigationLink { FeedbackView(logs: logs, accounts: accounts) } label: {
+                inlineActionLabel(title, systemImage: action.systemImage, color: tint)
             }
             .accessibilityIdentifier(id)
         }
     }
 
+    private func inlineActionLabel(_ title: String, systemImage: String, color: Color) -> some View {
+        HStack(spacing: 10) {
+            if !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: systemImage)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(color)
+                    .frame(width: 22, alignment: .center)
+                    .accessibilityHidden(true)
+            }
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(minHeight: 44, alignment: .leading)
+    }
+
     private func explanation(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 2)
     }
 
     private func faq(_ item: HelpFAQItem) -> some View {
         DisclosureGroup {
             explanation(item.answer)
+            if let action = item.action {
+                actionButton(action, tint: item.tint.color)
+            }
         } label: {
-            Text(item.question).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    FAQIconBadge(systemImage: item.systemImage, color: item.tint.color)
+                }
+                Text(item.question)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 2)
         }
         .accessibilityIdentifier("help.faq." + item.id)
     }
 
-    private func documentButton(_ title: String, url: URL, id: String) -> some View {
-        Button { document = Document(url: url) } label: {
-            Label(title, systemImage: "arrow.up.right.square")
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: 44)
+    private func documentButton(_ item: HelpDocumentItem) -> some View {
+        Button { document = Document(url: item.url) } label: {
+            HStack(spacing: 12) {
+                SettingsRowLabel(
+                    item.title,
+                    systemImage: item.systemImage,
+                    color: item.tint.color,
+                    subtitle: item.subtitle
+                )
+                SettingsExternalLinkTrailing()
+            }
+            .frame(minHeight: 44)
         }
-        .accessibilityIdentifier("help." + id)
+        .accessibilityHint("在应用内网页打开")
+        .accessibilityIdentifier("help." + item.id)
+    }
+}
+
+private struct FAQIconBadge: View {
+    let systemImage: String
+    let color: Color
+
+    @ScaledMetric(wrappedValue: SettingsIconBadge.Metrics.containerSize, relativeTo: .body)
+    private var size: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let cornerRadius = size * SettingsIconBadge.Metrics.cornerRadius / SettingsIconBadge.Metrics.containerSize
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        Image(systemName: systemImage)
+            .font(.system(size: size * 0.52, weight: .semibold))
+            .foregroundStyle(color)
+            .frame(width: size, height: size)
+            .background(color.opacity(colorScheme == .dark ? 0.22 : 0.12), in: shape)
+            .overlay(
+                shape.strokeBorder(color.opacity(colorScheme == .dark ? 0.28 : 0.16), lineWidth: 0.5)
+            )
+            .accessibilityHidden(true)
     }
 }

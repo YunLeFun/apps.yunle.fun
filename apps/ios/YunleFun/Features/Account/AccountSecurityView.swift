@@ -30,32 +30,18 @@ struct AccountSecurityView: View {
     let user: AccountUser
     @EnvironmentObject private var accounts: AccountStore
 
-    @State private var contactsReady: Bool?
-    @State private var securityReady: Bool?
-    @State private var failed = false
+    @ObservedObject private var availability = SettingsAvailability.shared
     private struct Center: Identifiable {
         let id: URL
     }
     @State private var center: Center?
     @State private var centerError = false
 
-    private func loadAvailability() async {
-        failed = false
-        let session = YunleAuthService().session
-        async let contacts = try? SettingsGrant.contacts.registered(session: session)
-        async let security = try? SettingsGrant.security.registered(session: session)
-        let result = await (contacts, security)
-        guard !Task.isCancelled else { return }
-        contactsReady = result.0
-        securityReady = result.1
-        failed = contactsReady == nil || securityReady == nil
-    }
-
     var body: some View {
         Form {
             Section { AccountIdentityLabel(user: user) }
             Section {
-                if let contactsReady {
+                if let contactsReady = availability.contactsReady {
                     if contactsReady {
                         row(.phone, value: user.phoneNumber?.nilIfEmpty ?? "去绑定")
                         row(.email, value: user.email?.nilIfEmpty ?? "去绑定")
@@ -64,7 +50,7 @@ struct AccountSecurityView: View {
                         centerRow(.email, title: "管理邮箱")
                     }
                 }
-                if let securityReady {
+                if let securityReady = availability.securityReady {
                     if securityReady {
                         row(.password)
                         row(.keys)
@@ -73,19 +59,19 @@ struct AccountSecurityView: View {
                         centerRow(.password, title: "密码与通行密钥")
                     }
                 }
-                if failed {
-                    Button("重新检查登录方式") { Task { await loadAvailability() } }
-                } else if contactsReady == nil || securityReady == nil {
+                if availability.failed {
+                    Button("重新检查登录方式") { Task { await availability.load(force: true) } }
+                } else if availability.contactsReady == nil || availability.securityReady == nil {
                     LoadingPlaceholder(label: "正在检查登录方式")
                 }
             } header: { Text("登录方式") } footer: {
-                if contactsReady == false || securityReady == false {
+                if availability.contactsReady == false || availability.securityReady == false {
                     Text("标有外链图标的操作将在云乐坊账号中心完成。请核对登录账号。")
                 } else {
                     Text("敏感操作需通过系统授权窗口确认当前账号。")
                 }
             }
-            if securityReady == true {
+            if availability.securityReady == true {
                 Section {
                     row(.devices)
                     row(.grants).accessibilityIdentifier("security.grants")
@@ -97,8 +83,8 @@ struct AccountSecurityView: View {
             if let notice = accounts.notice { Section { Text(notice).foregroundStyle(.secondary) } }
         }
         .navigationTitle("账号与安全")
-        .task(id: user.id) { await loadAvailability() }
-        .refreshable { await accounts.restore(); await loadAvailability() }
+        .task { await availability.load() }
+        .refreshable { await accounts.restore(); await availability.load(force: true) }
         .onChange(of: accounts.identityGeneration) { _ in center = nil }
         .sheet(item: $center, onDismiss: { Task { await accounts.restore() } }) { center in
             SafariView(url: center.id).ignoresSafeArea()

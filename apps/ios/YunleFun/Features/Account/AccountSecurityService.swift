@@ -1,3 +1,4 @@
+import Combine
 import AuthenticationServices
 import Foundation
 
@@ -306,5 +307,42 @@ extension SettingsGrant {
         components?.path = "/account/contacts"
         components?.percentEncodedFragment = "uid=" + uid + "&channel=" + (phone ? "phone" : "email")
         return components?.url
+    }
+}
+
+// Registration is app-wide. Never cache user data or authorization results here.
+@MainActor
+final class SettingsAvailability: ObservableObject {
+    static let shared = SettingsAvailability()
+
+    @Published private(set) var contactsReady: Bool?
+    @Published private(set) var securityReady: Bool?
+    @Published private(set) var failed = false
+    private var expiresAt = Date.distantPast
+    private var inFlight: Task<Void, Never>?
+    private let session: URLSession
+
+    init(session: URLSession = YunleAuthService().session) {
+        self.session = session
+    }
+
+    func load(force: Bool = false, now: Date = Date()) async {
+        if let inFlight { return await inFlight.value }
+        guard force || now >= expiresAt else { return }
+
+        // Keep the probe alive across navigation and share it with returning views.
+        let task = Task { [session] in
+            defer { inFlight = nil }
+            failed = false
+            async let contacts = try? SettingsGrant.contacts.registered(session: session)
+            async let security = try? SettingsGrant.security.registered(session: session)
+            let result = await (contacts, security)
+            if let ready = result.0 { contactsReady = ready }
+            if let ready = result.1 { securityReady = ready }
+            failed = result.0 == nil || result.1 == nil
+            expiresAt = failed ? .distantPast : now.addingTimeInterval(300)
+        }
+        inFlight = task
+        await task.value
     }
 }

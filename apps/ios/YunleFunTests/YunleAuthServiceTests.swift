@@ -372,6 +372,38 @@ extension YunleAuthServiceTests {
 
 #if os(iOS)
 extension YunleAuthServiceTests {
+    @MainActor
+    func testSettingsAvailabilityReusesProbesAndRetainsResultsOnFailure() async throws {
+        let enabled = (302, "https://auth.yunle.fun/login")
+        let disabled = (400, "")
+        let failure = (503, "")
+        let (auth, fixture) = service([enabled, enabled, disabled, disabled, failure, failure, enabled, enabled])
+        let host = try XCTUnwrap(YunleAuthService.authOrigin.host)
+        AuthHTTPProtocol.register(host, fixture: fixture)
+        defer { AuthHTTPProtocol.unregister(host) }
+        let cache = SettingsAvailability(session: auth.session)
+        let start = Date()
+        await cache.load(now: start)
+        await cache.load(now: start.addingTimeInterval(299))
+        XCTAssertEqual(fixture.requests.count, 2)
+        XCTAssertEqual(cache.contactsReady, true)
+        XCTAssertEqual(cache.securityReady, true)
+
+        let expiry = start.addingTimeInterval(300)
+        await cache.load(now: expiry)
+        XCTAssertEqual(cache.contactsReady, false)
+        XCTAssertEqual(cache.securityReady, false)
+        await cache.load(force: true, now: expiry)
+        XCTAssertTrue(cache.failed)
+        XCTAssertEqual(cache.contactsReady, false)
+        XCTAssertEqual(cache.securityReady, false)
+        await cache.load(now: expiry)
+        XCTAssertFalse(cache.failed)
+        XCTAssertEqual(cache.contactsReady, true)
+        XCTAssertEqual(cache.securityReady, true)
+        XCTAssertEqual(fixture.requests.count, 8)
+    }
+
     func testSettingsRolloutUsesIndependentClientsAndEscapesContactFragment() async throws {
         let (auth, fixture) = service([(400, #"{"error":"invalid_request"}"#), (302, "https://auth.yunle.fun/login?state=example")])
         let host = try XCTUnwrap(YunleAuthService.authOrigin.host)

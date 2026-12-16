@@ -1,5 +1,7 @@
 # 发布路线图
 
+> 当前原生客户端的功能优先级、双端差异与验收进展见 [App 交付计划](./product/native-app-plan.md)。下方保留各阶段历史记录。
+
 > **2026-10-28 寻乐与工坊改造实施中**：保留四 Tab，应用推荐合并至工坊，寻乐成为原生游戏页。iOS 首批五子棋、飞行棋和星纸，分阶段完成目录 / 启动契约、页面整合、资源加速、邀请及对局恢复，Web 后续同步。状态见[专项计划](./product/native-game-discovery.md)与 `specs/native-game-discovery/tasks.md`，不沿用下文历史发布完成状态。
 
 > **2026-10-16 原生改造规划**：iOS 优先，采用 Swift / SwiftUI，云应用继续由受控 WKWebView 承载，Android 原生开发后续推进。目标、全部第一方 UI 迁移清单与验收见 [iOS 原生改造 Goal](./dev/ios-native-migration.md)。下文的历史发布完成项不代表本次原生改造已完成。

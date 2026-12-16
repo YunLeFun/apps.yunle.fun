@@ -1,6 +1,14 @@
 # 原生反馈登录续接验证
 
-更新于 2026-10-18。旧 XCTest / 粘贴路径位于 `apps/ios/Benchmarks/FeedbackLoginBenchmarks.swift`；新 UIKit 输入路径位于 `apps/ios/LiveValidation/ManagedAccountLiveTests.swift` 的 `FeedbackLoginLiveTests`，复用既有 YunleFunLiveValidation app-hosted 测试目标。没有新增生产调试入口或假成功按钮。
+## 2026-12-16 系统浏览器授权
+
+当前客户端用 OIDC。Benchmark 的反馈登录用例不再读取旧密码文件，也不向安全字段填值。保留旧用例名便于定位历史结果。先在独立访客安装运行取消用例，核对草稿、时间范围和登录页退出。只有审计本次结果后，才可用 `YLF_FEEDBACK_LOGIN_CANARY_AUDITED=oidc-sheet-v1` 启用受管续接，身份核验限定原零余额测试号，由操作员在系统浏览器完成正常授权。禁止将密码、授权码或回跳 URL 加入测试报告。
+
+本次通过 Benchmark 构建、四个访客 Tab 和反馈登录取消测试，确认含表情的多行草稿、24 小时范围与访客身份均保留。受管续接尚未通过，旧用户名不符合现行手机号或邮箱输入要求。下面是历史验证记录，旧的密码输入方式和设备编号不适用于当前验收。
+
+## 2026-10-18 历史记录
+
+旧 XCTest / 粘贴路径位于 `apps/ios/Benchmarks/FeedbackLoginBenchmarks.swift`；新 UIKit 输入路径位于 `apps/ios/LiveValidation/ManagedAccountLiveTests.swift` 的 `FeedbackLoginLiveTests`，复用既有 YunleFunLiveValidation app-hosted 测试目标。没有新增生产调试入口或假成功按钮。
 
 此前 Goal 曾收敛为[模拟器体验交付](./ios-simulator-preview.md)，用户随后恢复完整原生迁移范围。本轮通过新的非剪贴板通道完成真实登录续接；以下旧失败和旧通道限制继续保留，不把新结果算作旧粘贴通道通过。
 

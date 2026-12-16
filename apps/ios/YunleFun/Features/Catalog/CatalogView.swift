@@ -10,7 +10,6 @@ struct CatalogView: View {
     @State private var officialOnly = false
     @State private var sortOption = CatalogSortOption.recommended
     @State private var showScanner = false
-    @State private var isRefreshing = false
     @State private var webBuildAccess: AccountRequestBoundary?
     @StateObject private var discovery = WorkshopDiscoveryStore()
     @State private var returningShortcut: Shortcut?
@@ -30,26 +29,10 @@ struct CatalogView: View {
 
     private var isBrowsing: Bool { !hasActiveFilters }
 
-    private var applicationsMatchingQuery: [CloudApplication] {
-        catalog.applications.filter {
-            (!officialOnly || $0.isOfficial == true) && $0.matches(query)
-        }
-    }
-
-    private var filtered: [CloudApplication] {
-        let matched = applicationsMatchingQuery.filter { category == "全部" || $0.browseCategory == category }
-        switch sortOption {
-        case .recommended:
-            return matched
-        case .name:
-            return matched.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        }
-    }
-
-    private var categoryOptions: [FilterChipOption<String>] {
-        let pool = applicationsMatchingQuery
-        return catalog.categories.compactMap { name in
-            let count = name == "全部" ? pool.count : pool.filter { $0.browseCategory == name }.count
+    private func categoryOptions(counts: [String: Int], total: Int) -> [FilterChipOption<String>] {
+        let names = ["全部"] + counts.keys.sorted()
+        return names.compactMap { name in
+            let count = name == "全部" ? total : counts[name, default: 0]
             guard name == "全部" || name == category || count > 0 else { return nil }
             return FilterChipOption(
                 id: name,
@@ -63,7 +46,6 @@ struct CatalogView: View {
 
     var body: some View {
         content
-        .loadingOverlay(catalog.isLoading && catalog.applications.isEmpty && !isRefreshing, label: "正在载入工坊")
         .navigationTitle("工坊")
         .onAppear {
             if let returningShortcut { focusedShortcut = returningShortcut; self.returningShortcut = nil }
@@ -73,9 +55,7 @@ struct CatalogView: View {
                     prompt: Text(dynamicTypeSize.isAccessibilitySize ? "搜索应用" : "搜索应用、用途或作者"))
         .task { await discovery.loadIfNeeded() }
         .task(id: accounts.identityGeneration) { await checkWebBuildAccess() }
-        .refreshable {
-            isRefreshing = true
-            defer { isRefreshing = false }
+        .loadingOverlay(catalog.isLoading, hasContent: !catalog.applications.isEmpty, label: "正在载入工坊") {
             async let recommendations: Void = discovery.load()
             async let webBuild: Void = checkWebBuildAccess()
             await catalog.refreshWithIcons()
@@ -92,10 +72,14 @@ struct CatalogView: View {
     }
 
     private var content: some View {
-        List {
+        let results = CatalogBrowseResults(catalog.applications, query: query, officialOnly: officialOnly,
+                                           category: category, sortByName: sortOption == .name)
+        let filtered = results.items
+        let options = categoryOptions(counts: results.counts, total: results.total)
+        return List {
             if !catalog.applications.isEmpty {
                 Section {
-                    FilterChipBar(options: categoryOptions, selection: $category, accessibilityIdentifierPrefix: "catalog.filter")
+                    FilterChipBar(options: options, selection: $category, accessibilityIdentifierPrefix: "catalog.filter")
                         .accessibilityIdentifier("catalog.filter")
                 }
                 .listRowInsets(EdgeInsets(top: 2, leading: 0, bottom: 2, trailing: 0))

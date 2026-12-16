@@ -8,9 +8,19 @@ final class DeveloperProfileStore: ObservableObject {
     @Published private(set) var error: String?
     private let service: DeveloperProfileServing
     private var requestedLogin: String?
+    private var lastSuccess: ContinuousClock.Instant?
     private var operationID = UUID()
 
     init(service: DeveloperProfileServing = DeveloperProfileService()) { self.service = service }
+
+    func loadIfNeeded(login: String) async {
+        if let normalized = DeveloperProfile.normalizedLogin(login),
+           requestedLogin?.lowercased() == normalized.lowercased(),
+           profile != nil, error == nil, let lastSuccess, lastSuccess.duration(to: .now) < .seconds(30) {
+            return
+        }
+        await refresh(login: login)
+    }
 
     func refresh(login: String) async {
         let operation = UUID()
@@ -25,6 +35,7 @@ final class DeveloperProfileStore: ObservableObject {
         do {
             let result = try await service.profile(login: login)
             guard operationID == operation, !Task.isCancelled else { return }
+            lastSuccess = .now
             profile = result
         } catch is CancellationError {
             return

@@ -6,6 +6,24 @@ import XCTest
 #endif
 
 final class CatalogTests: XCTestCase {
+    func testBrowseCountsBeforeCategorySelectionAndSortsOnlyVisibleResults() {
+        let apps = [
+            CloudApplication(id: "1", name: "Beta", category: "工具", isOfficial: true),
+            CloudApplication(id: "2", name: "Alpha", category: "工具", isOfficial: true),
+            CloudApplication(id: "3", name: "Gamma", category: "设计", isOfficial: false),
+            CloudApplication(id: "4", name: "Delta", category: "游戏", isOfficial: true)
+        ]
+        let results = CatalogBrowseResults(apps, query: " a ", officialOnly: true, category: "效率工具", sortByName: true)
+        XCTAssertEqual(results.total, 3)
+        XCTAssertEqual(results.items.map(\.id), ["2", "1"])
+        XCTAssertEqual(results.counts, ["效率工具": 2, "游戏": 1])
+        let empty = CatalogBrowseResults(apps, query: "", officialOnly: true, category: "创意设计", sortByName: false)
+        XCTAssertEqual(empty.counts["创意设计"], 0)
+        XCTAssertTrue(empty.items.isEmpty)
+        let all = CatalogBrowseResults(apps, query: "", officialOnly: false, category: "全部", sortByName: false)
+        XCTAssertEqual(all.items, apps)
+    }
+
     @MainActor
     func testDeferredCatalogRestoresOfflineAndRefreshReplacesStaleData() async throws {
         struct Service: CatalogServing {

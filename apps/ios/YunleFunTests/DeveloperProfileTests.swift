@@ -112,6 +112,19 @@ final class DeveloperProfileServiceTests: XCTestCase {
 
 @MainActor
 final class DeveloperProfileStoreTests: XCTestCase {
+    func testQuickReturnReusesAuthorButManualRefreshAndNewAuthorFetch() async {
+        let service = DeveloperProfileFixture(replies: [.success(profile()), .success(profile()), .success(profile(login: "Other"))])
+        let store = DeveloperProfileStore(service: service)
+        await store.loadIfNeeded(login: "Author")
+        store.cancel()
+        await store.loadIfNeeded(login: "author")
+        await store.refresh(login: "Author")
+        await store.loadIfNeeded(login: "Other")
+        let calls = await service.logins
+        XCTAssertEqual(calls, ["Author", "Author", "Other"])
+        XCTAssertEqual(store.profile?.ownerLogin, "Other")
+    }
+
     func testRefreshPreservesSameAuthorContentButReportsFailureAndSupportsRetry() async throws {
         let service = DeveloperProfileFixture(replies: [.success(profile()), .failure(.unavailable), .success(profile(name: "更新版本"))])
         let store = DeveloperProfileStore(service: service)

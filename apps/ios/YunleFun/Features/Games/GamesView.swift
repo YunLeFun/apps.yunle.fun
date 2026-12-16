@@ -115,13 +115,14 @@ struct GamesView: View {
     private var isBrowsing: Bool { !hasActiveFilters }
     private var gamesMatchingQuery: [NativeGame] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if term.isEmpty && playerFilter == .any { return store.games }
         return store.games.filter { game in
             playerFilter.matches(game) && (term.isEmpty || ([game.name, game.description, game.typeLabel ?? ""] + game.launchModes.map(\.title))
                 .contains { $0.localizedStandardContains(term) })
         }
     }
     private func visibleGames(in pool: [NativeGame]) -> [NativeGame] {
-        let matched = pool.filter { filter.matches($0) }
+        let matched = filter == .all ? pool : pool.filter { filter.matches($0) }
         switch sortOption {
         case .recommended:
             return matched
@@ -143,7 +144,7 @@ struct GamesView: View {
     }
     private func filterOptions(in pool: [NativeGame]) -> [FilterChipOption<GameFilter>] {
         return GameFilter.allCases.compactMap { candidate in
-            let count = pool.filter { candidate.matches($0) }.count
+            let count = candidate == .all ? pool.count : pool.reduce(0) { $0 + (candidate.matches($1) ? 1 : 0) }
             guard candidate == .all || candidate == filter || count > 0 else { return nil }
             return FilterChipOption(
                 id: candidate,
@@ -256,7 +257,9 @@ struct GamesView: View {
             pendingCreation = nil
             joinSheet = nil
         }
-        .refreshable { await store.load(force: true) }
+        .loadingOverlay(store.isLoading, hasContent: !store.games.isEmpty, label: "正在寻找好玩的游戏") {
+            await store.load(force: true)
+        }
     }
 
     private var publicRoomsSection: some View {
@@ -446,7 +449,7 @@ struct GamesView: View {
 
     @ViewBuilder private func gamesSection(_ visibleGames: [NativeGame]) -> some View {
         if store.games.isEmpty && store.isLoading {
-            Section { ProgressView("正在寻找好玩的游戏").frame(maxWidth: .infinity, minHeight: 160) }
+            EmptyView()
         } else if store.games.isEmpty {
             Section {
                 ContentStateView(title: "游戏列表暂不可用", systemImage: "gamecontroller",

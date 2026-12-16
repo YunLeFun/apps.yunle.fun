@@ -13,9 +13,6 @@ struct DeveloperApplicationsView: View {
 
     var body: some View {
         List {
-            if model.isLoading && model.profile == nil {
-                ProgressView("正在载入作者主页").accessibilityIdentifier("developer.loading")
-            }
             if let error = model.error {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
@@ -57,21 +54,14 @@ struct DeveloperApplicationsView: View {
         .runtimeMenuToolbar()
         .toolbar {
             if let profile = model.profile {
-                if model.isLoading {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        // Keep the existing list geometry stable during a
-                        // refresh, including when restoring VoiceOver focus.
-                        ProgressView().accessibilityLabel("正在刷新作者主页")
-                            .accessibilityIdentifier("developer.loading")
-                    }
-                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     ShareLink(item: profile.shareURL) { Label("分享作者主页", systemImage: "square.and.arrow.up") }
                 }
             }
         }
-        .task(id: login) { await model.refresh(login: login) }
-        .refreshable { await model.refresh(login: login) }
+        .task(id: login) { await model.loadIfNeeded(login: login) }
+        .loadingOverlay(model.isLoading, hasContent: model.profile != nil, label: "正在载入作者主页",
+                        identifier: "developer.loading") { await model.refresh(login: login) }
         .onDisappear { model.cancel() }
         .onAppear {
             if let returningApplicationID { focusedApplicationID = returningApplicationID; self.returningApplicationID = nil }

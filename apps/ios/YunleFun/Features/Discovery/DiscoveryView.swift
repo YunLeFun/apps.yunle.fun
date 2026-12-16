@@ -6,12 +6,11 @@ struct DiscoveryView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var featuredZoom
     @State private var returningApplicationID: String?
-    @State private var isRefreshing = false
     @AccessibilityFocusState(for: .voiceOver) private var focusedApplicationID: String?
-    private var official: [CloudApplication] { catalog.applications.filter { $0.isOfficial == true } }
 
     var body: some View {
-        List {
+        let official = Array(catalog.applications.lazy.filter { $0.isOfficial == true }.prefix(6))
+        return List {
             CatalogStatusView()
             if let featured = official.first {
                 Section {
@@ -43,7 +42,7 @@ struct DiscoveryView: View {
             }
             if !catalog.applications.isEmpty {
                 Section {
-                    ForEach(catalog.applications.filter { $0.isOfficial != true }.prefix(8)) { app in
+                    ForEach(Array(catalog.applications.lazy.filter { $0.isOfficial != true }.prefix(8))) { app in
                         applicationLink(app) { ApplicationRow(application: app) }
                             .accessibilityIdentifier("discovery.application.\(app.id)")
                     }
@@ -56,7 +55,6 @@ struct DiscoveryView: View {
                                  actionTitle: "刷新", action: { Task { await catalog.refreshWithIcons() } })
             }
         }
-        .loadingOverlay(catalog.isLoading && catalog.applications.isEmpty && !isRefreshing, label: "正在寻找小乐趣")
         .navigationTitle("寻乐")
         .onAppear {
             if let returningApplicationID {
@@ -64,9 +62,7 @@ struct DiscoveryView: View {
                 self.returningApplicationID = nil
             }
         }
-        .refreshable {
-            isRefreshing = true
-            defer { isRefreshing = false }
+        .loadingOverlay(catalog.isLoading, hasContent: !catalog.applications.isEmpty, label: "正在寻找小乐趣") {
             await catalog.refreshWithIcons()
         }
     }

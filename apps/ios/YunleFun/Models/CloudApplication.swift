@@ -149,33 +149,66 @@ struct CloudApplication: Codable, Identifiable, Hashable {
     }
 
     // Mirrors packages/app-core/src/utils/appBrowseCategories.ts.
+    private static let categoryOverrides: [String: (String, [String])] = [
+        "cook": ("生活方式", ["应用"]),
+        "ai-sfc": ("AI", ["应用"]),
+        "char-dust": ("创意设计", ["应用"]),
+        "color-dust": ("创意设计", ["应用"]),
+        "pixi-painter": ("创意设计", ["应用", "工具"]),
+        "birthday": ("趣味娱乐", ["应用"]),
+        "go-far-away": ("生活方式", ["应用"]),
+        "fc": ("游戏", ["整活"]),
+    ]
+    private static let categoryAliases = [
+        "工具": "效率工具", "设计": "创意设计", "生活": "生活方式", "整活": "趣味娱乐",
+        "插件": "开发", "参与": "开发", "实验": "开发",
+    ]
+
     var browseCategory: String {
         let raw = category?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let key = marketShortName ?? slug ?? id
-        let overrides: [String: (String, [String])] = [
-            "cook": ("生活方式", ["应用"]),
-            "ai-sfc": ("AI", ["应用"]),
-            "char-dust": ("创意设计", ["应用"]),
-            "color-dust": ("创意设计", ["应用"]),
-            "pixi-painter": ("创意设计", ["应用", "工具"]),
-            "birthday": ("趣味娱乐", ["应用"]),
-            "go-far-away": ("生活方式", ["应用"]),
-            "fc": ("游戏", ["整活"]),
-        ]
-        if let (label, legacy) = overrides[key], legacy.contains(raw) { return label }
-        let aliases = ["工具": "效率工具", "设计": "创意设计", "生活": "生活方式", "整活": "趣味娱乐",
-                       "插件": "开发", "参与": "开发", "实验": "开发"]
+        if let (label, legacy) = Self.categoryOverrides[key], legacy.contains(raw) { return label }
         if raw.isEmpty || raw == "应用" || raw == "全部" { return "其他" }
-        return aliases[raw] ?? raw
+        return Self.categoryAliases[raw] ?? raw
     }
 
     func matches(_ query: String) -> Bool {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return query.isEmpty || [name, tagline ?? "", summary, browseCategory, author, (tags ?? []).joined(separator: " ")]
-            .contains { $0.localizedStandardContains(query) }
+        matches(term: query.trimmingCharacters(in: .whitespacesAndNewlines), category: browseCategory)
+    }
+
+    fileprivate func matches(term query: String, category: @autoclosure () -> String) -> Bool {
+        return query.isEmpty || name.localizedStandardContains(query)
+            || tagline?.localizedStandardContains(query) == true
+            || summary.localizedStandardContains(query)
+            || category().localizedStandardContains(query)
+            || author.localizedStandardContains(query)
+            || tags?.joined(separator: " ").localizedStandardContains(query) == true
     }
 }
 
 extension String {
     var nilIfEmpty: String? { isEmpty ? nil : self }
+}
+
+/// Count the search results before applying the selected category. Keep a
+/// category with zero matches selectable while it is the active filter.
+struct CatalogBrowseResults {
+    private(set) var items: [CloudApplication] = []
+    private(set) var counts: [String: Int] = [:]
+    private(set) var total = 0
+
+    init(_ applications: [CloudApplication], query: String, officialOnly: Bool, category: String, sortByName: Bool) {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        for app in applications {
+            let name = app.browseCategory
+            guard (!officialOnly || app.isOfficial == true) && app.matches(term: term, category: name) else {
+                if name == category && counts[name] == nil { counts[name] = 0 }
+                continue
+            }
+            total += 1
+            counts[name, default: 0] += 1
+            if category == "全部" || category == name { items.append(app) }
+        }
+        if sortByName { items.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+    }
 }

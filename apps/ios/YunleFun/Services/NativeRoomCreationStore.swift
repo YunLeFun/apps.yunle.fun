@@ -45,6 +45,12 @@ final class NativeRoomCreationStore: ObservableObject {
             return room
         } catch {
             guard access.isCurrent(boundary), !Task.isCancelled else { return nil }
+            if operation.draft.roomCapacity == 8, error as? NativeRoomCreationError == .forbidden {
+                self.operation = nil
+                defaults.removeObject(forKey: journalKey)
+                self.error = "无法创建八人房，请确认会员权益和账号状态，或改选 2–4 人。"
+                return nil
+            }
             needsConsent = error as? NativeRoomCreationError == .consentRequired
             self.error = (error as? NativeRoomCreationError)?.localizedDescription ?? NativeRoomCreationError.unavailable.localizedDescription
             return nil

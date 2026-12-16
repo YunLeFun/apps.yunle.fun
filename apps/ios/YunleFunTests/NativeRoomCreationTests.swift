@@ -54,6 +54,21 @@ final class NativeRoomCreationServiceTests: XCTestCase {
         XCTAssertFalse(String(data: requests[1].httpBody!, encoding: .utf8)!.contains("synthetic-access"))
     }
 
+    func testRaceLimitsAndLegacyRetry() async throws {
+        let legacy = try JSONDecoder().decode(NativeRoomCreationDraft.self, from: Data(#"{"gameID":"chaos-athletics","isPublic":false}"#.utf8))
+        XCTAssertEqual(legacy.roomCapacity, 4)
+        for limit in NativeRoomCreationDraft.RaceLimit.allCases {
+            let fixture = CreationHTTPFixture(mode: limit == .four ? "valid" : "large")
+            let draft = NativeRoomCreationDraft(gameID: "chaos-athletics", raceLimit: limit)
+            _ = try await makeService(fixture).create(draft, key: UUID(),
+                identity: .init(userID: "create-user", accessToken: "synthetic-access"), consent: false)
+            let payload = try body(XCTUnwrap(fixture.requests.first { $0.url?.path == "/v1/rooms" }))
+            XCTAssertEqual(payload["roomCapacity"] as? Int, limit == .four ? 4 : 8)
+            XCTAssertEqual((payload["game"] as? [String: Any])?["rulesetId"] as? String, "grand-prix-\(limit.rawValue)")
+        }
+        XCTAssertEqual(NativeRoomCreationDraft(gameID: "gomoku", raceLimit: .eight).roomCapacity, 4)
+    }
+
     func testPrivateDefaultAndChooseLaterPayloadAndUnsupportedGameRejection() throws {
         let data = try NativeRoomCreationDraft(gameID: nil).payload()
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -96,6 +111,19 @@ final class NativeRoomCreationServiceTests: XCTestCase {
 
 @MainActor
 final class NativeRoomCreationStoreTests: XCTestCase {
+    func testForbiddenLargeRaceCanBeChangedToStandardRoom() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)), accounts = CreationAccounts()
+        let service = CreationStoreService()
+        let store = NativeRoomCreationStore(accounts: accounts, service: service, defaults: defaults)
+        let denied = await store.create(.init(gameID: "chaos-athletics", raceLimit: .eight))
+        XCTAssertNil(denied)
+        XCTAssertNil(store.operation)
+        let restored = NativeRoomCreationStore(accounts: accounts, service: service, defaults: defaults)
+        let created = await restored.create(.init(gameID: "chaos-athletics", raceLimit: .four))
+        XCTAssertEqual(created?.inviteCode, "ABC234")
+        restored.startAnother()
+    }
+
     func testUnconfirmedCreationRestoresOriginalKeyAndVisibilityAcrossReopening() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)), accounts = CreationAccounts()
         defer { for key in defaults.dictionaryRepresentation().keys { defaults.removeObject(forKey: key) } }
@@ -174,7 +202,7 @@ private final class CreationHTTPFixture: @unchecked Sendable {
         case "/v1/session/exchange":
             headers["Set-Cookie"] = "__Host-ylf_play_session=synthetic-session; Path=/; Secure; HttpOnly; SameSite=Lax"
             return (["ok": true, "user": ["userId": mode == "wrong-user" ? "other" : "create-user"]], headers)
-        case "/v1/rooms": return (["ok": true, "room": ["inviteCode": mode == "bad-code" ? "bad" : "ABC234", "roomCapacity": 4]], headers)
+        case "/v1/rooms": return (["ok": true, "room": ["inviteCode": mode == "bad-code" ? "bad" : "ABC234", "roomCapacity": mode == "large" ? 8 : 4]], headers)
         default: return (["ok": true], headers)
         }
     }
@@ -219,6 +247,7 @@ private actor CreationStoreService: NativeRoomCreating {
         calls.append(.init(key: key, draft: draft))
         if block { await withCheckedContinuation { waiter = $0 } }
         guard await isCurrent() else { throw NativeRoomCreationError.identityChanged }
+        if draft.roomCapacity == 8 { throw NativeRoomCreationError.forbidden }
         if failFirst { failFirst = false; throw URLError(.timedOut) }
         return try NativeGameRoomIntent(input: "ABC234")
     }

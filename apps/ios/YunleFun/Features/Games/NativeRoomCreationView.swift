@@ -40,7 +40,21 @@ struct NativeRoomCreationView: View {
                                 Text(game.name).tag(Optional(game.gameId))
                             }
                         }.accessibilityIdentifier("games.create.game")
-                        LabeledContent("房间容量", value: "4 人")
+                        if draft.gameID == "chaos-athletics" {
+                            Picker("参赛人数", selection: Binding(
+                                get: { draft.raceLimit ?? .four },
+                                set: { draft.raceLimit = $0 }
+                            )) {
+                                ForEach(NativeRoomCreationDraft.RaceLimit.allCases, id: \.self) { limit in
+                                    Text("2–\(limit.rawValue) 人").tag(limit)
+                                }
+                            }.pickerStyle(.segmented).accessibilityIdentifier("games.create.raceLimit")
+                        }
+                        LabeledContent("房间容量", value: "\(draft.roomCapacity) 人")
+                    } footer: {
+                        if draft.gameID == "chaos-athletics" {
+                            Text("超过 4 人需房主开通八人房会员权益。进房后可关闭 AI 补位，按实际人数开赛。")
+                        }
                     }.disabled(model.operation != nil || model.isCreating)
                     Section {
                         Toggle("公开房间", isOn: $draft.isPublic).accessibilityIdentifier("games.create.public")

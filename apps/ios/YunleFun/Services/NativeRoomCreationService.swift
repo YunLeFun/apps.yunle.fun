@@ -47,7 +47,7 @@ struct NativeRoomCreationService: NativeRoomCreating {
             let ok: Bool; let room: Room
         }
         let created: (Created, HTTPURLResponse) = try await send(Self.api.appendingPathComponent("v1/rooms"), body: payload, cookie: cookie, key: key)
-        guard created.0.ok, created.0.room.roomCapacity == 4 else { throw NativeRoomCreationError.invalidResponse }
+        guard created.0.ok, created.0.room.roomCapacity == draft.roomCapacity else { throw NativeRoomCreationError.invalidResponse }
         let room = try NativeGameRoomIntent(input: created.0.room.inviteCode)
         guard room.inviteCode == created.0.room.inviteCode else { throw NativeRoomCreationError.invalidResponse }
         return room

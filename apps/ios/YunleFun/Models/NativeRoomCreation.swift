@@ -3,15 +3,20 @@ import Foundation
 struct NativeRoomCreationDraft: Codable, Equatable {
     var gameID: String?
     var isPublic = false
+    enum RaceLimit: Int, Codable, CaseIterable { case four = 4, six = 6, eight = 8 }
+    // Older creation journals must retry the original four-seat request.
+    var raceLimit: RaceLimit?
+    var roomCapacity: Int { gameID == "chaos-athletics" && (raceLimit ?? .four) != .four ? 8 : 4 }
 
     static let rulesets = ["gomoku": "freestyle-15", "stone-chess": "erdingyi-4", "animal-chess": "classic-7x9",
                            "dark-animal-chess": "basic-4x4", "gem-duel": "duel-standard", "flight-chess": "classic-4",
                            "ganyandyan": "classic-wild", "storm-cloud": "cloud-4", "chaos-athletics": "grand-prix-4",
                            "snake": "arena-24-v1"]
     func payload() throws -> Data {
-        var fields: [String: Any] = ["roomCapacity": 4, "visibility": isPublic ? "public" : "private"]
+        var fields: [String: Any] = ["roomCapacity": roomCapacity, "visibility": isPublic ? "public" : "private"]
         if let gameID {
-            guard let ruleset = Self.rulesets[gameID] else { throw NativeRoomCreationError.invalidInput }
+            guard var ruleset = Self.rulesets[gameID] else { throw NativeRoomCreationError.invalidInput }
+            if gameID == "chaos-athletics", let raceLimit { ruleset = "grand-prix-\(raceLimit.rawValue)" }
             fields["game"] = ["gameId": gameID, "rulesetId": ruleset, "rulesetVersion": 1]
         } else { fields["game"] = NSNull() }
         return try JSONSerialization.data(withJSONObject: fields)

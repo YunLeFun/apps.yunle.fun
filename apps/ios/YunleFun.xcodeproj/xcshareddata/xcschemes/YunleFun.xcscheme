@@ -139,5 +139,23 @@
    <ArchiveAction
       buildConfiguration = "Release"
       revealArchiveInOrganizer = "YES">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Preserve verified app symbols"
+               scriptText = "if [ -z &quot;$CI&quot; ]; then&#10;  bash &quot;$SRCROOT/SupportKit/Tools/store-symbols.sh&quot; &quot;$ARCHIVE_PATH&quot; YunleFun&#10;fi&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "97E077CCB35E4F8A79113756"
+                     BuildableName = "YunleFun.app"
+                     BlueprintName = "YunleFun"
+                     ReferencedContainer = "container:YunleFun.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
    </ArchiveAction>
 </Scheme>

@@ -16,7 +16,7 @@
 
 - `SharedScreenshotImporter` 通过 `NSItemProvider.loadFileRepresentation` 接收图片，在回调有效期内复制成自己持有的 `Data`，不保存临时 URL。串行导入、允许取消，忽略私有图片表示类型。
 - 单张原始文件最多 20 MiB、1200 万像素；后台 ImageIO 缩小到最长边 2048 像素并重新编码 JPEG，每张最多 1 MiB，去除原文件名、GPS / EXIF 等附加信息。扩展采用较低像素上限控制内存；App 内手动选图仍沿用原有上限。
-- `SupportKit/Sources/YunleFeedback/SupportFeedbackClient` 与主 App 共用访客连接、Cookie 允许名单、CSRF、幂等键和响应校验。扩展只使用访客 Cookie，不共享 App Token、Keychain 或主 App 登录 Cookie。
+- `YunleFeedback.SupportFeedbackClient` 与主 App 共用访客连接、Cookie 允许名单、CSRF、幂等键和响应校验。扩展只使用访客 Cookie，不共享 App Token、Keychain 或主 App 登录 Cookie。
 - 请求仍为 `POST /api/v1/private-feedback`，图片结构见[截图反馈契约](./ios-support-feedback.md)。额外上下文是 `context.source = apps-ios-share` 与 App 版本 / 构建号；沿用已有可选字段，不新增后端协议。
 - 确认后的请求内容被冻结。超时保留草稿，由用户显式重试；相同内容复用幂等键，修改描述、产品、类型或图片后更换键。成功、关闭或取消时清理内存中的图片与草稿，不在 App Group 中暂存待上传图片。
 - 网络只访问固定支持中心 HTTPS 域名，拒绝重定向和 HTML 兜底；访客回执必须包含经过验证的同源工单访问链接。保存本机回执失败时明确提示复制链接，不重复提交已成功的反馈。

@@ -1,3 +1,4 @@
+@_spi(Host) import YunleFeedback
 import SwiftUI
 import UIKit
 import YunleSupportUI
@@ -51,6 +52,7 @@ struct DiagnosticToolsView: View {
                     Text("独立上传最多 500 字。这里的编辑不会修改反馈草稿。").font(.footnote)
                 }
             }
+            IncidentConsentSection()
             rangeSection
             logSection
             uploadSection

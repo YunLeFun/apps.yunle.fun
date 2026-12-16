@@ -1,3 +1,4 @@
+@_spi(Host) import YunleFeedback
 import SwiftUI
 import UIKit
 
@@ -50,6 +51,7 @@ struct YunleFunApp: App {
         let playmates = RecentPlaymates()
         playmates.select(initialAccountID)
         _playmates = StateObject(wrappedValue: playmates)
+        AutomaticIncidents.shared.start(.www)
         let diagnostics = DiagnosticLogStore()
         diagnostics.record(.info, message: "app.launched")
         _diagnostics = StateObject(wrappedValue: diagnostics)
@@ -155,7 +157,10 @@ struct YunleFunApp: App {
                     library.updateCatalog(catalog.applications, markingMissingPublicAppsUnavailable: true)
                 }
                 .onChange(of: catalog.error) { if $0 != nil { diagnostics.record(.error, message: "catalog.load.failed") } }
-                .onChange(of: runtime.issue?.id) { if $0 != nil { diagnostics.record(.error, message: "runtime.operation.failed") } }
+                .onChange(of: runtime.issue?.id) { if $0 != nil {
+                    diagnostics.record(.error, message: "runtime.operation.failed")
+                    AutomaticIncidents.shared.report(.runtime)
+                } }
                 .onChange(of: runtime.unavailableApplication?.id) { id in
                     if id != nil { diagnostics.record(.warn, message: "runtime.app.unavailable") }
                 }
@@ -163,7 +168,10 @@ struct YunleFunApp: App {
                     if !empty { diagnostics.record(.info, message: "runtime.session.opened") }
                 }
                 .onChange(of: runtime.gameSessionStatuses.values.contains { $0.phase == .failed }) { failed in
-                    if failed { diagnostics.record(.error, message: "game.launch.failed") }
+                    if failed {
+                        diagnostics.record(.error, message: "game.launch.failed")
+                        AutomaticIncidents.shared.report(.launch)
+                    }
                 }
                 .onChange(of: runtime.gameSessionStatuses.values.contains { $0.phase == .ready }) { ready in
                     if ready { diagnostics.record(.info, message: "game.ready") }

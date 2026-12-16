@@ -1,3 +1,4 @@
+@_spi(Host) import YunleFeedback
 import PhotosUI
 import SwiftUI
 

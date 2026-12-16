@@ -1,3 +1,4 @@
+@_spi(Host) import YunleFeedback
 import Combine
 import CryptoKit
 import Foundation

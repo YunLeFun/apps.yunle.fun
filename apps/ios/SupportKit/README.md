@@ -1,12 +1,8 @@
-# YunleFeedback
+# Apple 反馈与诊断
 
-面向 iOS 16+、macOS 13+ 的本地 Swift 包，无第三方依赖。提供访客会话、私密工单、截图压缩、可预览的诊断开关和独立补传。数据发送到云乐坊 Support，包内没有模型调用、后台扫描或自动重试。
+原生表单、传输层与监控已集中到 [YunleApple](https://github.com/YunLeFun/ylf/tree/main/packages/apple-support)。主应用和分享扩展共用同一远程 YunleFeedback 产品。通过 project.yml 固定修订并同步更新 Package.resolved。本目录只保留[监控和符号工具](Tools/README.md)。
 
-## 接入另一个 App
-
-在 Xcode 添加本地包 `apps/ios/SupportKit`，链接 `YunleFeedback`。云乐坊宿主和分享扩展已通过 XcodeGen 引入同一份源文件，不要重复链接。此包尚未独立发布。
-
-先核对 Support 的 `apps/web/shared/support-products.ts` 和产品成员权限。云生用 `life`，云食册用 `cook`，云乐坊账号与服务用 `www`。云待办使用已登记的 `todo`，上线前配置后台成员。客户端只验证标识格式，服务端决定是否接受。
+新应用先按 [接入手册](https://infra.yunle.fun/apple-support) 登记产品、成员和通知。只收集诊断可以单独链接 YunleDiagnostics。自动摘要和工单附件分别征得同意，仅主 App 注册监控。业务层负责会话隔离与清理。
 
 ### 1. 绑定表单
 
@@ -59,5 +55,3 @@ if let snapshot, let id = receipt.ticketId {
 ## 可选的失败请求关联
 
 为每个可信 API 主机初始化一个 `FeedbackFailures(host:)`。收到 HTTP 响应时调用 `record(_:scope:)`，scope 用本地会话标识，留在内存。仅接收 HTTPS、目标主机、400–599 和 UUID 格式的 X-Request-Id。最多保留最近四次失败。确认时将 `events(scope:)` 合并到同产品的候选事件，白名单加入 `network.request.failed`。没有请求编号时照常提交。服务端应生成唯一编号并写入结构化日志。
-
-云待办 iOS 和 macOS 采用仓库内 SwiftPM 副本。在相邻的 todo 仓库执行 `python3 scripts/sync-feedback-kit.py` 同步，再执行两个平台的测试。无需给 App 配置腾讯云密钥。

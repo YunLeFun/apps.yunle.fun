@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>iOS 异常监控 · 云乐坊</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#192e38;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}main{max-width:1120px;margin:auto;padding:42px 30px}header,.line,.tools,.stats,.tags,summary,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:30px;letter-spacing:-1px}h2{font-size:17px}small,.muted,footer{color:#526777;font-size:13px}.logo{display:flex;align-items:center;gap:9px;letter-spacing:1.2px;color:#156d65;font-weight:650;font-size:12px;margin-bottom:9px}.logo svg{width:24px;height:24px}select,button,input{font:inherit;cursor:pointer}select,button{border:1px solid #cbd6de;border-radius:8px;padding:7px 11px;background:white;color:inherit}button[aria-pressed=true]{background:#19363f;color:white;border-color:#19363f}label{display:flex;align-items:center;gap:6px}.tools{margin:24px 0 18px}.tags{gap:6px;justify-content:flex-start}.stats{display:grid;grid-template-columns:repeat(4,1fr)}article,.panel{background:white;border:1px solid #dfe6eb;border-radius:14px;padding:20px 22px}article b{font-size:32px;display:block;font-variant-numeric:tabular-nums}.panel{margin-top:17px}.dot{display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--ink);margin-right:5px}.trend{display:flex;gap:6px;height:166px;margin:16px 0 7px;background:repeating-linear-gradient(0deg,#ecf0f3,#ecf0f3 1px,transparent 1px,transparent 25%);border-bottom:1px solid #d8e2e8}.day{flex:1;display:flex;position:relative;justify-content:flex-end;align-items:center;flex-direction:column;min-width:0;font-size:12px}.bar{background:var(--ink);width:65%;max-width:44px}.day span{position:absolute;bottom:-24px;font-size:12px;color:#576978}.legend{display:flex;gap:18px;font-size:13px}.note{margin:38px 0 0}.panel .line{margin-bottom:12px}details{border-top:1px solid #e4ebee}summary{display:grid;grid-template-columns:1fr 1.1fr 1.3fr 1fr .65fr;padding:15px 0;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary:hover{background:#f6f9fb}summary strong{text-align:right}summary em{font-size:12px;font-style:normal;justify-self:start;padding:2px 8px;border-radius:6px;background:#edf3f6;color:#4a6276}summary em.new{background:#ffeddd;color:#964517}summary code{color:#156d65}summary b:before{content:'›';display:inline-block;width:15px}details[open] summary b:before{content:'⌄'}.detail{padding:15px 18px;margin-bottom:14px;background:#f4f7f9;overflow-wrap:anywhere;border-radius:9px}.detail p{margin-bottom:8px}code{font:13px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}footer{margin-top:18px}.empty{padding:26px 0;text-align:center}.empty b{display:block;font-size:16px;margin-bottom:7px}input{accent-color:#196c62}#banner{padding:8px 12px;background:#fff3df;border-radius:8px;color:#75451a;margin-bottom:14px}
+@media(max-width:720px){main{padding:22px 13px}.stats{grid-template-columns:1fr 1fr}article,.panel{padding:14px}.day:nth-child(even) span{display:none}.tools{gap:9px}summary{grid-template-columns:1.3fr 1fr .8fr;gap:5px}summary code{grid-row:2;grid-column:1/3}summary strong{grid-row:1;grid-column:3}summary em{grid-column:3}h1{font-size:26px}button,select{padding:6px 8px}}
+</style>
+<main>
+<header><div><div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect rx="7" width="24" height="24" fill="#156d65"/><path d="M3 12h5l2-6 4 12 2-6h5" fill="none" stroke="white" stroke-width="2"/></svg>云乐坊 · 开发者工具</div><h1>iOS 异常监控</h1></div><div id="stamp" class="muted"></div></header>
+<div class="tools"><div class="tags" id="apps"></div><div class="tags"><select id="range" aria-label="统计时间"><option value="14">近 14 天</option><option value="7">近 7 天</option><option value="1">今天</option></select><select id="release" aria-label="版本"></select></div><label><input type="checkbox" id="samples">查看验证样本</label></div>
+<div id="banner" hidden>仅展示合成数据。源码位置用于验证符号化，不代表真实故障。</div>
+<div class="stats" id="stats"></div>
+<section class="panel"><div class="line"><h2>上报趋势</h2><div class="legend"><span><i class="dot" style="--ink:#cf634c"></i>崩溃</span><span><i class="dot" style="--ink:#16847c"></i>其他异常</span></div></div><div class="trend" id="trend"></div><p class="note muted" id="caption"></p></section>
+<section class="panel"><div class="line"><h2>异常指纹与定位</h2><select id="kind" aria-label="异常类型"><option value="">所有类别</option></select></div><div id="rows"></div></section>
+<footer><span>按接收时间统计 · 非用户数或崩溃率 · 版本首次观察仅供排查</span><span>本机快照 · 不调用 AI</span></footer>
+</main>
+<script>
+const data=__REPORT_DATA__;
+const $=id=>document.getElementById(id), apps={www:'云乐坊',todo:'云待办',life:'云生',cook:'云食册'}, kinds={crash:'崩溃',hang:'卡顿',sync:'同步失败',runtime:'运行异常',launch:'启动失败'};
+const steps={crash:'核对触发线程中的主程序位置。检查最近改动，结合完整崩溃报告确认原因。',hang:'核对采样热点中的主线程阻塞、同步 IO 和长耗时任务。',sync:'检查该版本同步链路与服务端错误分布。若有反馈工单，按授权查询请求编号。',runtime:'核对运行容器与最近发布的资源版本。',launch:'排查启动资源、版本兼容与加载失败记录。'};
+function add(parent,tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;parent.append(n);return n}
+let product='';
+$('stamp').textContent='截至 '+data.updated+' · 北京时间';
+for(const [id,label] of Object.entries({'':'全部产品',...apps})){const btn=add($('apps'),'button',label);btn.dataset.key=id;btn.onclick=()=>{product=id;render(true)}}
+for(const [id,label] of Object.entries(kinds))$('kind').add(new Option(label,id));
+const release=g=>g.version+' ('+g.build+')';
+function render(reset){
+  for(const btn of $('apps').children)btn.setAttribute('aria-pressed',String(btn.dataset.key===product));
+  const samples=$('samples').checked; $('banner').hidden=!samples;
+  const dates=data.dates.slice(-Number($('range').value));
+  const list=data.groups.filter(g=>g.synthetic===samples&&(!product||g.product===product));
+  if(reset){$('release').replaceChildren(new Option('所有版本',''));for(const v of new Set(list.map(release)))$('release').add(new Option(v,v))}
+  const count=(g,ds)=>ds.reduce((s,d)=>s+(g.days[d]||0),0);
+  const groups=list.filter(g=>(!$('release').value||release(g)===$('release').value)&&count(g,dates));
+  const sum=(ds,crash=false)=>groups.reduce((s,g)=>s+(crash&&g.kind!=='crash'?0:count(g,ds)),0);
+  $('stats').replaceChildren();
+  for(const [title,v] of [['收到摘要',sum(dates)],['崩溃摘要',sum(dates,true)],['版本首次观察',groups.filter(g=>g.state==='版本首次观察').length],['待符号化',groups.filter(g=>g.state==='待符号化').length]]){const a=add($('stats'),'article');add(a,'small',title);add(a,'b',v)}
+  const max=Math.max(1,...dates.map(d=>sum([d])));
+  $('trend').replaceChildren();
+  for(const d of dates){const el=add($('trend'),'div',null,'day'),v=sum([d]),crash=sum([d],true);el.title=d+' · 崩溃 '+crash+' / 其他 '+(v-crash);add(el,'span',d.slice(5).replace('-','/'));if(v)add(el,'b',v);for(const [n,c] of [[crash,'#cf634c'],[v-crash,'#16847c']]){const bar=add(el,'div',null,'bar');bar.style.cssText='--ink:'+c+';height:'+n/max*80+'%'}}
+  $('caption').textContent='当前采样率  '+Object.keys(apps).filter(p=>!product||product===p).map(p=>apps[p]+' '+(data.rates[p]==null?'未配置':data.rates[p]+'%')).join('  ·  ')+'    已应用设备和服务端限频';
+  $('rows').replaceChildren();
+  const matching=groups.filter(g=>!$('kind').value||g.kind===$('kind').value).sort((a,b)=>count(b,dates)-count(a,dates));
+  if(!matching.length){const el=add($('rows'),'div',null,'empty');add(el,'b','当前范围没有异常摘要');add(el,'small',samples?'调整时间或筛选条件查看样本。':'仅统计已授权且成功送达的事件。可切换到验证样本检查链路。')}
+  for(const g of matching){
+    const row=add($('rows'),'details'),s=add(row,'summary');
+    add(s,'b',apps[g.product]+' · '+kinds[g.kind]);add(s,'span',release(g));add(s,'code',g.fingerprint);add(s,'em',g.state,g.state==='版本首次观察'?'new':'');add(s,'strong',count(g,dates)+' 次');
+    const el=add(row,'div',null,'detail');
+    add(el,'p',g.action);if(!g.synthetic)add(el,'p',steps[g.kind]);if(g.image){add(el,'p','构建 UUID  '+g.image+'  ·  偏移  '+g.offsets.join(', '),'muted');if(!g.frames.length)add(el,'p','请匹配该 UUID 对应的 arm64 dSYM 后刷新。')}
+    for(const frame of g.frames)add(el,'p',frame);
+    add(el,'code','python3 apps/ios/SupportKit/Tools/incidents.py --fingerprint '+g.fingerprint)
+  }
+}
+$('range').onchange=$('kind').onchange=$('release').onchange=()=>render(false);$('samples').onchange=()=>render(true);render(true)
+</script></html>

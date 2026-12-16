@@ -18,7 +18,7 @@ def main():
         tests = root / "Tests" / "ShareFeedbackCoreTests"
         source.mkdir(parents=True)
         tests.mkdir(parents=True)
-        files = list((ios / "SharedFeedback").glob("*.swift")) + list((ios / "SupportKit/Sources/YunleFeedback").glob("*.swift")) + [
+        files = list((ios / "SharedFeedback").glob("*.swift")) + [
             ios / "YunleFun/Models/FeedbackChannel.swift",
             ios / "YunleFun/Models/SupportTicket.swift",
             ios / "YunleFun/Services/SupportTicketClient.swift",
@@ -30,8 +30,9 @@ def main():
             (tests / name).symlink_to(ios / "YunleFunTests" / name)
         (root / "Package.swift").write_text('''// swift-tools-version: 5.10
 import PackageDescription
-let package = Package(name: "ShareFeedbackCore", platforms: [.macOS(.v13)], targets: [
-    .target(name: "ShareFeedbackCore"),
+let package = Package(name: "ShareFeedbackCore", platforms: [.macOS(.v13)],
+    dependencies: [.package(url: "https://github.com/YunLeFun/ylf.git", revision: "1db79cfec2f85032f8e86cb5618412d73e5ba90a")], targets: [
+    .target(name: "ShareFeedbackCore", dependencies: [.product(name: "YunleFeedback", package: "ylf")]),
     .testTarget(name: "ShareFeedbackCoreTests", dependencies: ["ShareFeedbackCore"]),
 ])
 ''')

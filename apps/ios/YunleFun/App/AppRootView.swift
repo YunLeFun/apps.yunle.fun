@@ -179,8 +179,10 @@ struct AppRootView: View {
     @EnvironmentObject private var library: HomeLibrary
     @EnvironmentObject private var runtime: NativeWebRuntime
     @EnvironmentObject private var accounts: AccountStore
-    @EnvironmentObject private var diagnostics: DiagnosticLogStore
+    @Environment(\.diagnosticLogStore) private var injectedDiagnostics
     @EnvironmentObject private var games: NativeGameCatalogStore
+    private var diagnostics: DiagnosticLogStore { injectedDiagnostics ?? Self.fallbackDiagnostics }
+    @MainActor private static let fallbackDiagnostics = DiagnosticLogStore(deferDiskWrites: true)
     @EnvironmentObject private var gameHistory: NativeGameHistoryStore
     @ObservedObject private var inviteAlerts = InviteAlerts.shared
     @StateObject private var badges = SocialBadges()

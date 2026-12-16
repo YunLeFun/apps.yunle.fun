@@ -95,7 +95,7 @@ final class AccountStore: ObservableObject {
             try await session.restore()
             try Task.checkCancellation()
             guard initialRestoreIsCurrent(selection) else { return }
-            notice = nil
+            if notice != nil { notice = nil }
         } catch is CancellationError { return }
         catch AccountError.sessionChanged { return }
         catch {
@@ -154,11 +154,11 @@ final class AccountStore: ObservableObject {
         // accepted identity is merely being published/refreshed by this restore.
         if user == nil { _ = beginSelectionOperation(advancingSelectionEpoch: false) }
         isRestoring = true
-        defer { isRestoring = false }
+        defer { if isRestoring { isRestoring = false } }
         await publish()
         do {
             try await session.restore()
-            notice = nil
+            if notice != nil { notice = nil }
         } catch is CancellationError { return }
         catch AccountError.sessionChanged { return }
         catch { notice = AccountError.message(for: error) }
@@ -290,7 +290,7 @@ final class AccountStore: ObservableObject {
     }
 
     private func publishInitialRestore(selection: UUID) async -> Bool {
-        defer { isAwaitingInitialLocalIdentity = false }
+        defer { if isAwaitingInitialLocalIdentity { isAwaitingInitialLocalIdentity = false } }
         do {
             let next = try await session.overview()
             try Task.checkCancellation()
@@ -306,7 +306,7 @@ final class AccountStore: ObservableObject {
     }
 
     private func settleInitialRestore() {
-        isAwaitingInitialLocalIdentity = false
+        if isAwaitingInitialLocalIdentity { isAwaitingInitialLocalIdentity = false }
         guard isInitialRestorePending else { return }
         initialRestoreSelection = nil
         initialRestorePhase = .settled
@@ -336,7 +336,7 @@ final class AccountStore: ObservableObject {
                     throw AccountError.sessionChanged
                 }
             }
-            notice = nil
+            if notice != nil { notice = nil }
             try Task.checkCancellation()
             onAuthenticated?()
             if let continuation {
@@ -378,6 +378,7 @@ final class AccountStore: ObservableObject {
 
     private func apply(_ next: AccountOverview, notifyIdentityChange: Bool = true) {
         guard next.revision >= overview.revision else { return }
+        if next == overview { return }
         if next.activeID != overview.activeID {
             friendDirectory = FriendDirectoryCache()
             identityGeneration = UUID()

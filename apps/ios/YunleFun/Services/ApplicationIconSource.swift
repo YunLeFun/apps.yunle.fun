@@ -16,6 +16,7 @@ enum PublicMediaURL {
 
     static func resolve(_ source: String) -> URL? {
         let source = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard source.prefix(8).lowercased() == "https://" else { return nil }
         guard let parts = URLComponents(string: source), parts.user == nil, parts.password == nil,
               parts.scheme?.lowercased() == "https", parts.host?.isEmpty == false else { return nil }
         return parts.url

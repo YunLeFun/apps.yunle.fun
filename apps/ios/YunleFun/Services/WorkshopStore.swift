@@ -46,6 +46,7 @@ final class WorkshopHomeCache {
             return
         }
         var cache = load(accountID: accountID)
+        if cache.pages[id] == page, cache.pageOrder.last == id { return }
         cache.pages[id] = page
         cache.pageOrder.removeAll { $0 == id }
         cache.pageOrder.append(id)
@@ -155,7 +156,7 @@ final class MyWorkshopsStore: ObservableObject {
     func refresh() async {
         guard !isWriting else { return }
         let boundary = access.boundary, requestID = UUID()
-        loadID = requestID; isLoading = true; error = nil
+        loadID = requestID; isLoading = true; if error != nil { error = nil }
         defer { if loadID == requestID { isLoading = false } }
         guard let uid = boundary.uid else {
             owned = nil; joinedRecords = []; loadedBoundary = nil
@@ -169,8 +170,11 @@ final class MyWorkshopsStore: ObservableObject {
                 return try await (mine, joined)
             }
             guard loadID == requestID, access.isCurrent(boundary), !Task.isCancelled else { return }
-            owned = result.0; joinedRecords = result.1; loadedBoundary = boundary
-            cachedWorkshops = []; cachedBoundary = nil; lastLoadedAt = now()
+            if owned != result.0 { owned = result.0 }
+            if joinedRecords != result.1 { joinedRecords = result.1 }
+            loadedBoundary = boundary
+            if !cachedWorkshops.isEmpty { cachedWorkshops = [] }
+            cachedBoundary = nil; lastLoadedAt = now()
             cache?.saveSwitchableWorkshops(switchableWorkshops, for: uid)
         } catch {
             guard loadID == requestID, access.isCurrent(boundary), !Task.isCancelled else { return }
@@ -254,14 +258,15 @@ final class WorkshopPageStore: ObservableObject {
     func refresh() async {
         guard !isWriting else { return }
         let boundary = access.boundary, requestID = UUID()
-        loadID = requestID; isLoading = true; error = nil
+        loadID = requestID; isLoading = true; if error != nil { error = nil }
         defer { if loadID == requestID { isLoading = false } }
         do {
             let result: WorkshopPage
             if boundary.uid == nil { result = try await service.page(id: id, identity: nil) }
             else { result = try await access.perform(boundary: boundary) { try await self.service.page(id: self.id, identity: $0) } }
             guard loadID == requestID, access.isCurrent(boundary), !Task.isCancelled else { return }
-            payload = result; loadedBoundary = boundary; lastLoadedAt = now()
+            if payload != result { payload = result }
+            loadedBoundary = boundary; lastLoadedAt = now()
             if let uid = boundary.uid { cache?.savePage(result, for: uid) }
         } catch {
             guard loadID == requestID, access.isCurrent(boundary), !Task.isCancelled else { return }

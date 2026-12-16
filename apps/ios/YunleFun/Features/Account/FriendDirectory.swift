@@ -15,8 +15,8 @@ final class SocialBadges: ObservableObject {
         guard id != uid else { return }
         request = UUID()
         uid = id
-        activity = false
-        invites = false
+        if activity { activity = false }
+        if invites { invites = false }
     }
 
     private var key: String {
@@ -40,11 +40,12 @@ final class SocialBadges: ObservableObject {
         request = token
         let unread = try? await access.perform(boundary: boundary) { try await service.unread($0) }
         guard request == token, access.isCurrent(boundary), !Task.isCancelled else { return }
-        if let unread { activity = unread }
+        if let unread, activity != unread { activity = unread }
         let page = try? await access.perform(boundary: boundary) { try await service.messages(skip: 0, identity: $0) }
         guard request == token, access.isCurrent(boundary), let page, !Task.isCancelled else { return }
         let seen = Set(defaults.stringArray(forKey: key) ?? [])
-        invites = page.items.contains { $0.read != true && !seen.contains($0.id) }
+        let hasInvites = page.items.contains { $0.read != true && !seen.contains($0.id) }
+        if invites != hasInvites { invites = hasInvites }
     }
 }
 

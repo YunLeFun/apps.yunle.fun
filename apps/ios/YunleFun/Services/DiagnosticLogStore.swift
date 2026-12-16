@@ -2,6 +2,7 @@
 import Combine
 import CryptoKit
 import Foundation
+import SwiftUI
 
 @MainActor
 final class DiagnosticLogStore: ObservableObject {
@@ -13,27 +14,55 @@ final class DiagnosticLogStore: ObservableObject {
     @Published private(set) var storageError: String?
     private let directory: URL
     private let now: () -> Date
+    private let deferDiskWrites: Bool
+    private let writeQueue: DispatchQueue?
+    private let writeGate: WriteGate?
+    private var pendingWrite: DispatchWorkItem?
     private var storageBlocked = false
     // Preserve the larger legacy read limit, but bound newly written partitions.
     private static let partitionBudget = 128 * 1024
     private static let maximumFileBytes = 8 * 1024 * 1024
 
-    init(directory: URL? = nil, now: @escaping () -> Date = Date.init) {
+    init(directory: URL? = nil, now: @escaping () -> Date = Date.init, deferDiskWrites: Bool = false) {
         self.directory = (directory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("DiagnosticLogs", isDirectory: true)).standardizedFileURL
         self.now = now
+        self.deferDiskWrites = deferDiskWrites
+        if deferDiskWrites {
+            self.writeQueue = DispatchQueue(label: "fun.yunle.apps.diagnostic-logs", qos: .utility)
+            self.writeGate = WriteGate()
+        } else {
+            self.writeQueue = nil
+            self.writeGate = nil
+        }
         activateAccount(nil)
+    }
+
+    deinit {
+        pendingWrite?.cancel()
+        writeGate?.advanceGeneration()
     }
 
     func activateAccount(_ id: String?) {
         // Publish no old partition while changing the upload boundary. A to B
         // to A invalidates a previously frozen confirmation, even for one UID.
+        // Flush the old partition before swapping identities, even inside the debounce window.
+        if let pendingWrite {
+            writeQueue?.sync {
+                if pendingWrite.wait(timeout: .now()) == .timedOut {
+                    pendingWrite.perform()
+                    pendingWrite.cancel()
+                }
+            }
+        }
+        pendingWrite = nil
+        writeGate?.advanceGeneration()
         Self.failures = FeedbackFailures(host: "api.yunle.fun")
         entries = []; accountID = id; scopeGeneration = UUID()
         storageError = nil; storageBlocked = false
         do {
-            let file = try checkedDirectory(create: false).appendingPathComponent(scopeKey + ".json")
-            guard try inspectFile(file) else { return }
+            let file = try Self.checkedDirectory(directory, create: false).appendingPathComponent(scopeKey + ".json")
+            guard try Self.inspectFile(file) else { return }
             let envelope = try JSONDecoder().decode(Envelope.self, from: Data(contentsOf: file))
             guard envelope.version == 1, envelope.scope == scopeKey else { throw StorageFailure.invalid }
             entries = normalized(envelope.entries, fromDisk: true)
@@ -75,10 +104,14 @@ final class DiagnosticLogStore: ObservableObject {
     }
 
     func clear() {
+        pendingWrite?.cancel()
+        pendingWrite = nil
+        writeGate?.advanceGeneration()
+        writeQueue?.sync {}
         Self.failures = FeedbackFailures(host: "api.yunle.fun")
         entries = []; scopeGeneration = UUID()
         do {
-            let file = try checkedDirectory(create: false).appendingPathComponent(scopeKey + ".json")
+            let file = try Self.checkedDirectory(directory, create: false).appendingPathComponent(scopeKey + ".json")
             // Removing our own leaf symlink does not follow or erase its target.
             if try leafExists(file) { try FileManager.default.removeItem(at: file) }
             storageBlocked = false; storageError = nil
@@ -131,21 +164,50 @@ final class DiagnosticLogStore: ObservableObject {
 
     private func persist() {
         guard !storageBlocked else { return }
-        do {
-            let file = try checkedDirectory(create: true).appendingPathComponent(scopeKey + ".json")
-            _ = try inspectFile(file)
-            let data = try JSONEncoder().encode(Envelope(version: 1, scope: scopeKey, entries: entries))
-            guard data.count <= Self.partitionBudget else { throw StorageFailure.invalid }
-            try data.write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
-            storageError = nil
-        } catch {
-            storageError = "诊断日志暂未保存到此设备。本次会话的记录仍保留在内存中，可稍后重试。"
+        guard deferDiskWrites, let writeQueue, let writeGate else {
+            do {
+                try Self.writeEnvelope(entries: entries, scopeKey: scopeKey, directory: directory)
+                storageError = nil
+            } catch {
+                storageError = "诊断日志暂未保存到此设备。本次会话的记录仍保留在内存中，可稍后重试。"
+            }
+            return
         }
+        pendingWrite?.cancel()
+        let snapshotEntries = entries
+        let scope = scopeKey
+        let dir = directory
+        let token = writeGate.nextWrite()
+        let work = DispatchWorkItem { [weak self] in
+            guard writeGate.isCurrent(generation: token.generation, sequence: token.sequence) else { return }
+            do {
+                try Self.writeEnvelope(entries: snapshotEntries, scopeKey: scope, directory: dir)
+                Task { @MainActor [weak self] in
+                    guard let self, self.writeGate?.isCurrent(generation: token.generation, sequence: token.sequence) == true else { return }
+                    if self.storageError != nil { self.storageError = nil }
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    guard let self, self.writeGate?.isCurrent(generation: token.generation, sequence: token.sequence) == true else { return }
+                    self.storageError = "诊断日志暂未保存到此设备。本次会话的记录仍保留在内存中，可稍后重试。"
+                }
+            }
+        }
+        pendingWrite = work
+        writeQueue.asyncAfter(deadline: .now() + .milliseconds(150), execute: work)
+    }
+
+    private nonisolated static func writeEnvelope(entries: [DiagnosticLogEntry], scopeKey: String, directory: URL) throws {
+        let file = try checkedDirectory(directory, create: true).appendingPathComponent(scopeKey + ".json")
+        _ = try inspectFile(file)
+        let data = try JSONEncoder().encode(Envelope(version: 1, scope: scopeKey, entries: entries))
+        guard data.count <= partitionBudget else { throw StorageFailure.invalid }
+        try data.write(to: file, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
     /// Resolve the system-managed home prefix once, then refuse symbolic links
     /// in every app-controlled component, including a missing leaf's parents.
-    private func checkedDirectory(create: Bool) throws -> URL {
+    private nonisolated static func checkedDirectory(_ directory: URL, create: Bool) throws -> URL {
         let requested = directory.pathComponents
         let home = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true).standardizedFileURL
         let homeParts = home.pathComponents
@@ -158,7 +220,7 @@ final class DiagnosticLogStore: ObservableObject {
                 let attributes = try FileManager.default.attributesOfItem(atPath: current.path)
                 guard attributes[.type] as? FileAttributeType == .typeDirectory else { throw StorageFailure.invalid }
             } catch {
-                guard Self.isMissing(error), create else { throw error }
+                guard isMissing(error), create else { throw error }
                 try FileManager.default.createDirectory(at: current, withIntermediateDirectories: false,
                     attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
             }
@@ -167,15 +229,15 @@ final class DiagnosticLogStore: ObservableObject {
     }
 
     @discardableResult
-    private func inspectFile(_ file: URL) throws -> Bool {
+    private nonisolated static func inspectFile(_ file: URL) throws -> Bool {
         do {
             let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
             guard attributes[.type] as? FileAttributeType == .typeRegular,
                   let size = attributes[.size] as? NSNumber,
-                  size.int64Value >= 0, size.int64Value <= Int64(Self.maximumFileBytes) else { throw StorageFailure.invalid }
+                  size.int64Value >= 0, size.int64Value <= Int64(maximumFileBytes) else { throw StorageFailure.invalid }
             return true
         } catch {
-            if Self.isMissing(error) { return false }
+            if isMissing(error) { return false }
             throw error
         }
     }
@@ -192,7 +254,7 @@ final class DiagnosticLogStore: ObservableObject {
         }
     }
 
-    private static func isMissing(_ error: Error) -> Bool {
+    private nonisolated static func isMissing(_ error: Error) -> Bool {
         guard let error = error as? CocoaError else { return false }
         return error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile
     }
@@ -202,4 +264,37 @@ final class DiagnosticLogStore: ObservableObject {
         let entries: [DiagnosticLogEntry]
     }
     private enum StorageFailure: Error { case invalid }
+    private final class WriteGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var generation: UInt64 = 0
+        private var sequence: UInt64 = 0
+
+        func advanceGeneration() {
+            lock.lock(); defer { lock.unlock() }
+            generation &+= 1
+            sequence &+= 1
+        }
+
+        func nextWrite() -> (generation: UInt64, sequence: UInt64) {
+            lock.lock(); defer { lock.unlock() }
+            sequence &+= 1
+            return (generation, sequence)
+        }
+
+        func isCurrent(generation: UInt64, sequence: UInt64) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            return self.generation == generation && self.sequence == sequence
+        }
+    }
+}
+
+private struct DiagnosticLogStoreKey: EnvironmentKey {
+    static let defaultValue: DiagnosticLogStore? = nil
+}
+
+extension EnvironmentValues {
+    var diagnosticLogStore: DiagnosticLogStore? {
+        get { self[DiagnosticLogStoreKey.self] }
+        set { self[DiagnosticLogStoreKey.self] = newValue }
+    }
 }

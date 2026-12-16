@@ -67,13 +67,18 @@ final class CatalogStore: ObservableObject {
             }
             let result = try await service.applications()
             try Task.checkCancellation()
-            if applications != result {
+            let changed = applications != result
+            let wasCached = isCached
+            let hadFailure = failure != nil
+            if changed {
                 applications = result
                 persisted = false
             }
-            failure = nil
-            isCached = false
-            successfulLoadID = UUID()
+            if hadFailure { failure = nil }
+            if wasCached { isCached = false }
+            if successfulLoadID == nil || changed || wasCached || hadFailure {
+                successfulLoadID = UUID()
+            }
             do {
                 try await Task.detached(priority: .utility) { [cacheURL, persisted] in
                     if persisted && FileManager.default.fileExists(atPath: cacheURL.path) { return }
@@ -90,8 +95,10 @@ final class CatalogStore: ObservableObject {
         } catch let issue as URLError where issue.code == .cancelled {
             return
         } catch {
-            failure = ServiceFailure(message: (error as? LocalizedError)?.errorDescription ?? "无法连接工坊，请检查网络后重试。", error: error)
-            isCached = !applications.isEmpty
+            let nextFailure = ServiceFailure(message: (error as? LocalizedError)?.errorDescription ?? "无法连接工坊，请检查网络后重试。", error: error)
+            if failure != nextFailure { failure = nextFailure }
+            let cached = !applications.isEmpty
+            if isCached != cached { isCached = cached }
         }
     }
 

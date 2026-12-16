@@ -6,8 +6,6 @@ struct HomeView: View {
     @EnvironmentObject private var runtime: NativeWebRuntime
     @EnvironmentObject private var accounts: AccountStore
     @EnvironmentObject private var sync: HomeSyncCoordinator
-    @EnvironmentObject private var wallet: WalletStore
-    @EnvironmentObject private var assistantRollout: AssistantRolloutStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
@@ -16,32 +14,18 @@ struct HomeView: View {
     @State private var searchText = ""
     @State private var editing = false
     @State private var isRefreshing = false
+    @State private var membershipRefreshTrigger = 0
     @State private var removals = 0
     @State private var openFolder: HomeFolderSelection?
     @State private var pinChanges = 0
+    @State private var viewportWidth: CGFloat = 0
+    @State private var stableViewportHeight: CGFloat = 0
     let browse: () -> Void
     @Environment(\.openHomeRoute) private var openRoute
 
     /// Everything that changes the visible grid; animating on it lets icons
     /// glide into place after add / remove / pin instead of jumping.
-    private var layoutKey: [String] {
-        library.snapshot.configuration.installedApps.map(\.appId) + ["|"] + library.snapshot.configuration.dockApps.map(\.appId)
-    }
-
-    /// The entry follows the rollout; a members-only entry stays hidden until membership is known.
-    private var showsAssistant: Bool {
-        let user = accounts.user?.isUsable == true ? accounts.user?.id : nil
-        return assistantRollout.rollout.admits(userID: user, isMember: wallet.snapshot?.membership.isActive)
-    }
-
-    /// Membership decides the members-only entry. An explicit refresh always re-reads it; otherwise only an
-    /// unknown membership, or one older than ten minutes, is read again (for example after launching offline,
-    /// or after the membership changed on another device).
-    private func loadMembership(force: Bool = false) async {
-        guard assistantRollout.rollout.audience == .members, accounts.user?.isUsable == true, !wallet.isLoading else { return }
-        if !force, wallet.snapshot != nil, let checked = wallet.checkedAt, Date().timeIntervalSince(checked) < 10 * 60 { return }
-        await wallet.refreshAccount()
-    }
+    private var layoutKey: [String] { library.layoutKey }
 
     var body: some View {
         Group {
@@ -60,17 +44,18 @@ struct HomeView: View {
                 editCanvas
             } else if editing {
                 List {
-                    ForEach(library.snapshot.applications, id: \.homeKey) { app in
+                    let installed = library.installedApplications
+                    ForEach(installed, id: \.homeKey) { app in
                         ApplicationRow(application: current(app))
                     }
                         .onMove(perform: library.move)
                         .onDelete { indices in
-                            let apps = indices.map { library.snapshot.applications[$0] }
+                            let apps = indices.map { installed[$0] }
                             apps.forEach(library.remove)
                         }
                     if !library.snapshot.configuration.dockApps.isEmpty {
                         Section("常用应用") {
-                            ForEach(library.snapshot.dockApplications, id: \.homeKey) { app in
+                            ForEach(library.dockApplications, id: \.homeKey) { app in
                                 HStack {
                                     ApplicationRow(application: current(app))
                                     Spacer()
@@ -88,7 +73,7 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         statusNotices
                         runningApplicationsLink
-        HomeContextualTipsView()
+                        HomeContextualTipsView().equatable()
                         ContentStateView(title: "把喜欢的应用带回云居", systemImage: "square.grid.2x2",
                                          message: "从工坊添加应用，下次打开更顺手。", actionTitle: "去工坊看看", action: browse)
                             .accessibilityIdentifier("home.empty")
@@ -99,18 +84,21 @@ struct HomeView: View {
                 if dynamicTypeSize.isAccessibilitySize {
                     List { homeSections(metrics: gridMetrics(for: 0)) }
                 } else {
-                    GeometryReader { proxy in
-                        let metrics = gridMetrics(for: proxy.size.width)
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 28) { homeSections(metrics: metrics) }
-                                .padding(.horizontal, HomeGridMetrics.margin)
-                                .padding(.vertical)
-                                .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .topLeading)
-                                // Like the system home screen, holding blank space starts editing.
-                                .background(Color.clear.contentShape(Rectangle()).onLongPressGesture(perform: enterEditing))
-                                .animation(Motion.standard(reduceMotion: reduceMotion), value: layoutKey)
-                                .animation(Motion.fade, value: showsSyncNotice)
-                                .animation(Motion.fade, value: runtime.applications.count)
+                    let metrics = gridMetrics(for: viewportWidth)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 28) { homeSections(metrics: metrics) }
+                            .padding(.horizontal, HomeGridMetrics.margin)
+                            .padding(.vertical)
+                            .frame(maxWidth: .infinity, minHeight: stableViewportHeight > 0 ? stableViewportHeight : nil, alignment: .topLeading)
+                            // Like the system home screen, holding blank space starts editing.
+                            .background(Color.clear.contentShape(Rectangle()).onLongPressGesture(perform: enterEditing))
+                    }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                        if abs(size.width - viewportWidth) > 0.5 {
+                            viewportWidth = size.width
+                            stableViewportHeight = size.height
+                        } else if stableViewportHeight == 0 || abs(size.height - stableViewportHeight) > 80 {
+                            stableViewportHeight = size.height
                         }
                     }
                 }
@@ -133,16 +121,14 @@ struct HomeView: View {
                     prompt: Text(dynamicTypeSize.isAccessibilitySize ? "搜索" : "搜索应用、游戏、用户和功能"))
         .modifier(HomeSearchSuggestions(query: $searchText))
         .onChange(of: accounts.identityGeneration) { _ in searchText = "" }
-        // Read membership once per identity, and again when it is unknown or stale on returning to the app.
-        .task(id: "\(accounts.identityGeneration)|\(assistantRollout.rollout.audience.rawValue)") { await loadMembership() }
         .onChange(of: scenePhase) {
             if $0 == .active {
                 Task {
                     if catalog.error != nil { await refreshCatalog() }
-                    await loadMembership()
                 }
             }
         }
+        .background { HomeMembershipRefresh(refreshTrigger: membershipRefreshTrigger) }
         .sheet(item: $openFolder) { HomeFolderView(folderID: $0.id) }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
@@ -152,10 +138,7 @@ struct HomeView: View {
                 }
             }
             ToolbarItem(placement: .navigationBarLeading) {
-                if showsAssistant {
-                    NavigationLink { AssistantView() } label: { Label("AI 助手", systemImage: "sparkles").labelStyle(.iconOnly) }
-                        .accessibilityIdentifier("home.assistant")
-                }
+                HomeAssistantToolbarButton()
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 if editing {
@@ -251,10 +234,14 @@ struct HomeView: View {
     /// 我的应用: with 常用应用 shown, pinned apps live only there; with it hidden,
     /// dock-only apps join the end of the main grid.
     private var mainApplications: [CloudApplication] {
-        let installed = library.snapshot.applications
-        if library.snapshot.dockVisible { return installed.filter { !library.isPinned($0) } }
-        let keys = Set(installed.map(\.homeKey))
-        return installed + library.snapshot.dockApplications.filter { !keys.contains($0.homeKey) }
+        let installed = library.installedApplications
+        if library.snapshot.dockVisible {
+            let pinned = library.pinnedKeys
+            return installed.filter { !pinned.contains($0.homeKey) }
+        }
+        var keys = Set<String>(minimumCapacity: installed.count)
+        for app in installed { keys.insert(app.homeKey) }
+        return installed + library.dockApplications.filter { !keys.contains($0.homeKey) }
     }
 
     private var editCanvas: some View {
@@ -262,7 +249,7 @@ struct HomeView: View {
             let metrics = gridMetrics(for: proxy.size.width)
             HomeScrollView { scroller in
                 HomeEditCanvas(
-                    dock: library.snapshot.dockVisible ? library.snapshot.dockApplications.map(current) : nil,
+                    dock: library.snapshot.dockVisible ? library.dockApplications.map(current) : nil,
                     items: mainItems,
                     reorderable: Set(library.snapshot.configuration.installedApps.map(\.appId)
                         + library.snapshot.configuration.folders.map { HomeLibrary.folderKey($0.id) }),
@@ -321,12 +308,11 @@ struct HomeView: View {
             guard identity == accounts.identityGeneration, !isRefreshing else { return }
             isRefreshing = true
             defer { isRefreshing = false }
+            membershipRefreshTrigger &+= 1
             // A slow public catalog must not block retrying cloud sync.
             async let catalogRefresh: Void = refreshCatalog()
             await sync.recheck()
             await catalogRefresh
-            guard identity == accounts.identityGeneration else { return }
-            await loadMembership(force: true)
         }.value
     }
 
@@ -342,7 +328,7 @@ struct HomeView: View {
     }
 
     private var showsCatalogLoadingRow: Bool {
-        catalog.isLoading && (library.snapshot.applications + library.snapshot.dockApplications).contains { $0.isUnavailable == true }
+        catalog.isLoading && library.hasUnavailableHomeApp
     }
 
     /// Suppressed while the unavailable-app loading row is standing in for the same failure.
@@ -466,40 +452,188 @@ struct HomeView: View {
         if dynamicTypeSize.isAccessibilitySize {
             catalogStatus
             syncStatus
+            runningApplicationsLink
+            HomeContextualTipsView().equatable()
+            applicationsGrid(metrics: metrics)
         } else {
             statusNotices
+                .animation(Motion.fade, value: showsSyncNotice)
+            runningApplicationsLink
+                .animation(Motion.fade, value: runtime.applications.count)
+            HomeContextualTipsView().equatable()
+            applicationsGrid(metrics: metrics)
+                .animation(Motion.standard(reduceMotion: reduceMotion), value: layoutKey)
         }
-        runningApplicationsLink
-        HomeContextualTipsView()
-        // The dock leads, as a pinned shelf under the title; edit mode keeps
-        // the same order so it doesn't move when jiggling starts.
-        if library.snapshot.dockVisible && !library.snapshot.configuration.dockApps.isEmpty {
-            if dynamicTypeSize.isAccessibilitySize {
-                section("常用应用", applications: library.snapshot.dockApplications.map(current), metrics: metrics)
-            } else {
-                dock(library.snapshot.dockApplications.map(current), metrics: metrics)
-            }
-        }
-        if showRecent && library.snapshot.configuration.installedApps.count > 4 {
-            let recent = Array(library.snapshot.recentApplications.prefix(4)).map(current)
-            if !recent.isEmpty { section("最近使用", applications: recent, metrics: metrics) }
-        }
-        let main = mainItems
-        if !main.isEmpty { mainSection(main, metrics: metrics) }
+    }
+
+    private func applicationsGrid(metrics: HomeGridMetrics) -> some View {
+        let dock = (library.snapshot.dockVisible && !library.snapshot.configuration.dockApps.isEmpty)
+            ? library.dockApplications.map(current) : []
+        let recent = (showRecent && library.snapshot.configuration.installedApps.count > 4)
+            ? library.recentApplications(limit: 4).map(current) : []
+        return HomeApplicationsGrid(
+            dockApplications: dock,
+            recentApplications: recent,
+            mainItems: mainItems,
+            metrics: metrics,
+            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+            installedIDs: library.installedIDs,
+            installedKeys: library.installedKeys,
+            pinnedKeys: library.pinnedKeys,
+            dockFull: library.snapshot.configuration.dockApps.count >= 4,
+            folders: library.snapshot.configuration.folders,
+            folderByAppKey: library.folderByAppKey,
+            runningAppIDs: Set(runtime.applications.map(\.id)),
+            reduceMotion: reduceMotion,
+            layoutKey: layoutKey,
+            openApp: { runtime.open($0, catalog: catalog, library: library) },
+            enterEditing: enterEditing,
+            setPinned: { app, pinned in library.setPinned(app, pinned); pinChanges += 1 },
+            removeApp: { library.remove($0); removals += 1 },
+            openFolder: { openFolder = HomeFolderSelection(id: $0) },
+            removeFromFolder: { key in withAnimation(Motion.fade) { library.removeFromFolder(key) } },
+            addToFolder: { id, key in withAnimation(Motion.fade) { library.addToFolder(id, keys: [key]) } },
+            createFolder: { app in
+                withAnimation(Motion.fade) {
+                    _ = library.createFolder(named: HomeGridItem.suggestedFolderName(for: [app]), with: [app.homeKey], at: app.homeKey)
+                }
+            },
+            dissolveFolder: { id in withAnimation(Motion.fade) { library.dissolveFolder(id) } },
+            endRuntime: { runtime.end($0) }
+        )
+        .equatable()
     }
 
     /// 我的应用 with folders collapsed into folder cells.
     private var mainItems: [HomeGridItem] {
         HomeGridItem.items(mainApplications.map(current), folders: library.snapshot.configuration.folders)
     }
+}
 
-    @ViewBuilder private func mainSection(_ items: [HomeGridItem], metrics: HomeGridMetrics) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
+private struct HomeAssistantToolbarButton: View {
+    @EnvironmentObject private var accounts: AccountStore
+    @EnvironmentObject private var wallet: WalletStore
+    @EnvironmentObject private var assistantRollout: AssistantRolloutStore
+    private var showsAssistant: Bool {
+        let user = accounts.user?.isUsable == true ? accounts.user?.id : nil
+        return assistantRollout.rollout.admits(userID: user, isMember: wallet.snapshot?.membership.isActive)
+    }
+
+    var body: some View {
+        Group {
+            if showsAssistant {
+                NavigationLink { AssistantView() } label: { Label("AI 助手", systemImage: "sparkles").labelStyle(.iconOnly) }
+                    .accessibilityIdentifier("home.assistant")
+            }
+        }
+    }
+}
+
+private struct HomeMembershipRefresh: View {
+    let refreshTrigger: Int
+    @EnvironmentObject private var accounts: AccountStore
+    @EnvironmentObject private var wallet: WalletStore
+    @EnvironmentObject private var assistantRollout: AssistantRolloutStore
+    @Environment(\.scenePhase) private var scenePhase
+
+    private func loadMembership(force: Bool = false) async {
+        guard assistantRollout.rollout.audience == .members, accounts.user?.isUsable == true, !wallet.isLoading else { return }
+        if !force, wallet.snapshot != nil, let checked = wallet.checkedAt, Date().timeIntervalSince(checked) < 10 * 60 { return }
+        await wallet.refreshAccount()
+    }
+
+    var body: some View {
+        Color.clear.allowsHitTesting(false)
+        // Read membership once per identity, and again when it is unknown or stale on returning to the app.
+        .task(id: "\(accounts.identityGeneration)|\(assistantRollout.rollout.audience.rawValue)") {
+            await loadMembership()
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                Task { await loadMembership() }
+            }
+        }
+        .onChange(of: refreshTrigger) { _ in
+            Task { await loadMembership(force: true) }
+        }
+    }
+}
+
+private struct HomeApplicationsGrid: View, Equatable {
+    let dockApplications: [CloudApplication]
+    let recentApplications: [CloudApplication]
+    let mainItems: [HomeGridItem]
+    let metrics: HomeGridMetrics
+    let isAccessibilitySize: Bool
+    let installedIDs: Set<String>
+    let installedKeys: Set<String>
+    let pinnedKeys: Set<String>
+    let dockFull: Bool
+    let folders: [HomeFolder]
+    let folderByAppKey: [String: HomeFolder]
+    let runningAppIDs: Set<String>
+    let reduceMotion: Bool
+    let layoutKey: [String]
+    let openApp: (CloudApplication) -> Void
+    let enterEditing: () -> Void
+    let setPinned: (CloudApplication, Bool) -> Void
+    let removeApp: (CloudApplication) -> Void
+    let openFolder: (String) -> Void
+    let removeFromFolder: (String) -> Void
+    let addToFolder: (String, String) -> Void
+    let createFolder: (CloudApplication) -> Void
+    let dissolveFolder: (String) -> Void
+    let endRuntime: (CloudApplication) -> Void
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.dockApplications == rhs.dockApplications
+            && lhs.recentApplications == rhs.recentApplications
+            && lhs.mainItems == rhs.mainItems
+            && lhs.metrics == rhs.metrics
+            && lhs.isAccessibilitySize == rhs.isAccessibilitySize
+            && lhs.installedIDs == rhs.installedIDs
+            && lhs.installedKeys == rhs.installedKeys
+            && lhs.pinnedKeys == rhs.pinnedKeys
+            && lhs.dockFull == rhs.dockFull
+            && lhs.folders == rhs.folders
+            && lhs.runningAppIDs == rhs.runningAppIDs
+            && lhs.reduceMotion == rhs.reduceMotion
+            && lhs.layoutKey == rhs.layoutKey
+    }
+
+    private func contains(_ app: CloudApplication) -> Bool {
+        installedIDs.contains(app.id) || installedKeys.contains(app.homeKey)
+    }
+
+    private func isPinned(_ app: CloudApplication) -> Bool {
+        pinnedKeys.contains(app.homeKey)
+    }
+
+    var body: some View {
+        // The dock leads, as a pinned shelf under the title; edit mode keeps
+        // the same order so it doesn't move when jiggling starts.
+        if !dockApplications.isEmpty {
+            if isAccessibilitySize {
+                section("常用应用", applications: dockApplications)
+            } else {
+                dock(dockApplications)
+            }
+        }
+        if !recentApplications.isEmpty {
+            section("最近使用", applications: recentApplications)
+        }
+        if !mainItems.isEmpty {
+            mainSection(mainItems)
+        }
+    }
+
+    @ViewBuilder private func mainSection(_ items: [HomeGridItem]) -> some View {
+        if isAccessibilitySize {
             Section("我的应用") {
                 ForEach(items) { item in
                     switch item {
-                    case .app(let app): applicationButton(app, labelWidth: metrics.labelWidth)
-                    case .folder(let folder, let apps): folderButton(folder, apps: apps, labelWidth: metrics.labelWidth)
+                    case .app(let app): applicationButton(app)
+                    case .folder(let folder, let apps): folderButton(folder, apps: apps)
                     }
                 }
             }
@@ -510,8 +644,8 @@ struct HomeView: View {
                     ForEach(items) { item in
                         Group {
                             switch item {
-                            case .app(let app): applicationButton(app, labelWidth: metrics.labelWidth)
-                            case .folder(let folder, let apps): folderButton(folder, apps: apps, labelWidth: metrics.labelWidth)
+                            case .app(let app): applicationButton(app)
+                            case .folder(let folder, let apps): folderButton(folder, apps: apps)
                             }
                         }
                         .transition(Motion.appear(reduceMotion: reduceMotion))
@@ -522,9 +656,9 @@ struct HomeView: View {
         }
     }
 
-    private func folderButton(_ folder: HomeFolder, apps: [CloudApplication], labelWidth: CGFloat) -> some View {
-        Button { openFolder = HomeFolderSelection(id: folder.id) } label: {
-            if dynamicTypeSize.isAccessibilitySize {
+    private func folderButton(_ folder: HomeFolder, apps: [CloudApplication]) -> some View {
+        Button { openFolder(folder.id) } label: {
+            if isAccessibilitySize {
                 Label {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(folder.name).font(.headline).foregroundStyle(.primary)
@@ -532,20 +666,20 @@ struct HomeView: View {
                     }
                 } icon: { Image(systemName: "folder") }
             } else {
-                HomeAppGlyph(name: folder.name, labelWidth: labelWidth) { HomeFolderIcon(apps: apps) }
+                HomeAppGlyph(name: folder.name, labelWidth: metrics.labelWidth) { HomeFolderIcon(apps: apps) }
                     .contentShape(Rectangle())
                     .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
-        .modifier(HomeButtonStyle(grid: !dynamicTypeSize.isAccessibilitySize))
+        .modifier(HomeButtonStyle(grid: !isAccessibilitySize))
         .accessibilityLabel("\(folder.name)，文件夹，\(apps.count) 个应用")
         .accessibilityIdentifier("home.folder.\(folder.id)")
         .contextMenu {
-            Button { openFolder = HomeFolderSelection(id: folder.id) } label: { Label("打开", systemImage: "folder") }
-            if !dynamicTypeSize.isAccessibilitySize {
+            Button { openFolder(folder.id) } label: { Label("打开", systemImage: "folder") }
+            if !isAccessibilitySize {
                 Button(action: enterEditing) { Label("编辑云居", systemImage: "apps.iphone") }
             }
-            Button(role: .destructive) { withAnimation(Motion.fade) { library.dissolveFolder(folder.id) } } label: {
+            Button(role: .destructive) { dissolveFolder(folder.id) } label: {
                 Label("解散文件夹", systemImage: "folder.badge.minus")
             }
         }
@@ -554,30 +688,25 @@ struct HomeView: View {
     /// Non-drag way into folders (and the VoiceOver one): pick a folder, or
     /// start a new one named after the app's category.
     @ViewBuilder private func folderMenu(_ app: CloudApplication) -> some View {
-        let configuration = library.snapshot.configuration
-        if let folder = configuration.folder(containing: app.homeKey) {
-            Button { withAnimation(Motion.fade) { library.removeFromFolder(app.homeKey) } } label: {
+        if let folder = folderByAppKey[app.homeKey] {
+            Button { removeFromFolder(app.homeKey) } label: {
                 Label("移出“\(folder.name)”", systemImage: "arrow.up.forward.square")
             }
-        } else if library.contains(app) && !library.isPinned(app) {
+        } else if contains(app) && !isPinned(app) {
             Menu {
-                ForEach(configuration.folders) { folder in
-                    Button(folder.name) { withAnimation(Motion.fade) { library.addToFolder(folder.id, keys: [app.homeKey]) } }
+                ForEach(folders) { folder in
+                    Button(folder.name) { addToFolder(folder.id, app.homeKey) }
                 }
-                Button {
-                    withAnimation(Motion.fade) {
-                        _ = library.createFolder(named: HomeGridItem.suggestedFolderName(for: [app]), with: [app.homeKey], at: app.homeKey)
-                    }
-                } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
+                Button { createFolder(app) } label: { Label("新建文件夹", systemImage: "folder.badge.plus") }
             } label: { Label("移入文件夹", systemImage: "folder") }
         }
     }
 
-    @ViewBuilder private func section(_ title: String, applications: [CloudApplication], metrics: HomeGridMetrics) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
+    @ViewBuilder private func section(_ title: String, applications: [CloudApplication]) -> some View {
+        if isAccessibilitySize {
             Section(title) {
                 ForEach(applications, id: \.homeKey) { app in
-                    applicationButton(app, labelWidth: metrics.labelWidth)
+                    applicationButton(app)
                 }
             }
         } else {
@@ -585,7 +714,7 @@ struct HomeView: View {
                 Text(title).font(.headline).accessibilityAddTraits(.isHeader)
                 LazyVGrid(columns: metrics.gridItems, spacing: HomeGridMetrics.rowSpacing) {
                     ForEach(applications, id: \.homeKey) { app in
-                        applicationButton(app, labelWidth: metrics.labelWidth).transition(Motion.appear(reduceMotion: reduceMotion))
+                        applicationButton(app).transition(Motion.appear(reduceMotion: reduceMotion))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -595,10 +724,10 @@ struct HomeView: View {
 
     /// 常用应用 as a Home Screen dock: no visible title or names, one row of up
     /// to four icons. VoiceOver keeps the section name and every app name.
-    private func dock(_ applications: [CloudApplication], metrics: HomeGridMetrics) -> some View {
+    private func dock(_ applications: [CloudApplication]) -> some View {
         HomeDockPlatter {
             HomeDockRow(items: applications.map(HomeDockItem.init), metrics: metrics) { item in
-                applicationButton(item.app, showsName: false, labelWidth: metrics.labelWidth).transition(Motion.appear(reduceMotion: reduceMotion))
+                applicationButton(item.app, showsName: false).transition(Motion.appear(reduceMotion: reduceMotion))
             }
         }
         .accessibilityElement(children: .contain)
@@ -606,36 +735,38 @@ struct HomeView: View {
         .accessibilityIdentifier("home.dock")
     }
 
-    private func applicationButton(_ app: CloudApplication, showsName: Bool = true, labelWidth: CGFloat) -> some View {
-        Button { runtime.open(app, catalog: catalog, library: library) } label: {
-            if dynamicTypeSize.isAccessibilitySize {
+    private func applicationButton(_ app: CloudApplication, showsName: Bool = true) -> some View {
+        let isInHome = contains(app)
+        let pinned = isPinned(app)
+        return Button { openApp(app) } label: {
+            if isAccessibilitySize {
                 ApplicationRow(application: app).foregroundStyle(.primary)
             } else {
-                HomeAppGlyph(name: app.name, showsName: showsName, labelWidth: labelWidth, isUnavailable: app.isUnavailable == true) {
+                HomeAppGlyph(name: app.name, showsName: showsName, labelWidth: metrics.labelWidth, isUnavailable: app.isUnavailable == true) {
                     ApplicationIcon(application: app, size: HomeGridMetrics.iconSize)
                 }
                 .contentShape(Rectangle())
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
-        .modifier(HomeButtonStyle(grid: !dynamicTypeSize.isAccessibilitySize))
+        .modifier(HomeButtonStyle(grid: !isAccessibilitySize))
         .accessibilityLabel("打开\(app.name)")
         .accessibilityValue(app.accessLabel ?? "")
         .contextMenu {
-            if library.contains(app) && !dynamicTypeSize.isAccessibilitySize {
+            if isInHome && !isAccessibilitySize {
                 Button(action: enterEditing) { Label("编辑云居", systemImage: "apps.iphone") }
             }
             NavigationLink(value: app) { Label("应用详情", systemImage: "info.circle") }
-            if library.contains(app) {
-                Button { library.setPinned(app, !library.isPinned(app)); pinChanges += 1 } label: {
-                    Label(library.isPinned(app) ? "取消常用" : "设为常用", systemImage: library.isPinned(app) ? "pin.slash" : "pin")
+            if isInHome {
+                Button { setPinned(app, !pinned) } label: {
+                    Label(pinned ? "取消常用" : "设为常用", systemImage: pinned ? "pin.slash" : "pin")
                 }
-                .disabled(!library.isPinned(app) && library.snapshot.configuration.dockApps.count >= 4)
+                .disabled(!pinned && dockFull)
                 folderMenu(app)
-                Button(role: .destructive) { library.remove(app); removals += 1 } label: { Label("从云居移除", systemImage: "minus.circle") }
+                Button(role: .destructive) { removeApp(app) } label: { Label("从云居移除", systemImage: "minus.circle") }
             }
-            if runtime.contains(app) {
-                Button(role: .destructive) { runtime.end(app) } label: { Label("结束运行", systemImage: "xmark.circle") }
+            if runningAppIDs.contains(app.id) {
+                Button(role: .destructive) { endRuntime(app) } label: { Label("结束运行", systemImage: "xmark.circle") }
             }
         }
     }

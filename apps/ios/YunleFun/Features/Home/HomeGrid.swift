@@ -156,7 +156,7 @@ enum HomeEditOrder {
 }
 
 /// One cell of 我的应用: an app, or a folder standing where its first member is.
-enum HomeGridItem: Identifiable {
+enum HomeGridItem: Identifiable, Equatable {
     case app(CloudApplication)
     case folder(HomeFolder, [CloudApplication])
 
@@ -212,9 +212,17 @@ struct HomeFolderIcon: View {
     var body: some View {
         let inset = size * 0.14, spacing = size * 0.06
         let mini = (size - inset * 2 - spacing * 2) / 3
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(mini), spacing: spacing), count: 3), spacing: spacing) {
-            ForEach(apps.prefix(9), id: \.homeKey) { app in
-                ApplicationIcon(application: app, size: mini)
+        let visible = Array(apps.prefix(9))
+        let rows = stride(from: 0, to: visible.count, by: 3).map { start in
+            Array(visible[start..<min(start + 3, visible.count)])
+        }
+        VStack(alignment: .leading, spacing: spacing) {
+            ForEach(rows.indices, id: \.self) { rowIndex in
+                HStack(spacing: spacing) {
+                    ForEach(rows[rowIndex], id: \.homeKey) { app in
+                        ApplicationIcon(application: app, size: mini)
+                    }
+                }
             }
         }
         .padding(inset)

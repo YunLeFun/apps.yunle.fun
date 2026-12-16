@@ -45,6 +45,10 @@ enum DiagnosticLimits {
 /// must still exclude account data, request bodies and cloud-application text.
 enum DiagnosticText {
     static func redact(_ value: String, limit: Int = DiagnosticLimits.maximumMessageUTF16Length) -> String {
+        let utf8 = value.utf8
+        if !utf8.isEmpty && utf8.count <= limit && utf8.allSatisfy({ ($0 >= 97 && $0 <= 122) || $0 == 46 }) {
+            return value
+        }
         var result = replace(authorizationBearer, in: value, with: "$1Bearer [redacted]")
         result = replace(bearer, in: result, with: "Bearer [redacted]")
         result = replace(quotedSensitiveValue, in: result, with: "$1$2[redacted]$2")

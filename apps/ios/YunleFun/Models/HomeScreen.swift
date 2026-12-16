@@ -89,7 +89,7 @@ struct HomeConfiguration: Codable, Equatable, Sendable {
         let installed = Set(installedApps.map(\.appId))
         var folderIDs = Set<String>(), members = Set<String>()
         guard folders.count <= HomeFolder.limit, folders.allSatisfy({ folder in
-            folder.id.range(of: #"^[A-Za-z0-9_-]{1,64}$"#, options: .regularExpression) != nil
+            Self.isValidFolderID(folder.id)
                 && folderIDs.insert(folder.id).inserted && HomeFolder.isValidName(folder.name) && !folder.appIds.isEmpty
                 && folder.appIds.allSatisfy { installed.contains($0) && members.insert($0).inserted }
         }) else { throw HomeSyncError.invalidResponse }
@@ -99,6 +99,14 @@ struct HomeConfiguration: Codable, Equatable, Sendable {
             references.contains(source.appId) && sourceIDs.insert(source.appId).inserted
                 && DeveloperProfile.normalizedLogin(source.ownerLogin) == source.ownerLogin
         }) else { throw HomeSyncError.invalidResponse }
+    }
+
+    private static func isValidFolderID(_ id: String) -> Bool {
+        let utf8 = id.utf8
+        guard (1...64).contains(utf8.count) else { return false }
+        return utf8.allSatisfy {
+            ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122) || $0 == 95 || $0 == 45
+        }
     }
 }
 extension HomeConfiguration {
@@ -194,27 +202,65 @@ struct HomeLibrarySnapshot: Codable, Equatable {
     var legacyImportID: String?
     var lastRestoreID: String?
 
-    var applications: [CloudApplication] {
-        let items = configuration.installedApps
-        guard items.count > 12 else { return items.map { application(reference: $0.appId) } }
-        // Build positions once for a large grid. An ambiguous alias never grants a match.
-        var ids = [String: Int](), markets = [String: Int](), slugs = [String: Int]()
-        for (position, app) in cachedApplications.enumerated() {
-            if ids[app.id] == nil { ids[app.id] = position }
-            if let key = app.marketShortName { markets[key] = markets[key] == nil ? position : -1 }
-            if let key = app.slug { slugs[key] = slugs[key] == nil ? position : -1 }
+    struct ResolutionIndex {
+        private let snapshot: HomeLibrarySnapshot
+        private let ids: [String: Int]
+        private let markets: [String: Int]
+        private let slugs: [String: Int]
+        private let sources: [String: HomeApplicationSource]
+
+        init(_ snapshot: HomeLibrarySnapshot) {
+            self.snapshot = snapshot
+            var ids = [String: Int]()
+            ids.reserveCapacity(snapshot.cachedApplications.count)
+            var markets = [String: Int]()
+            var slugs = [String: Int]()
+            for (position, app) in snapshot.cachedApplications.enumerated() {
+                if ids[app.id] == nil { ids[app.id] = position }
+                if let key = app.marketShortName { markets[key] = markets[key] == nil ? position : -1 }
+                if let key = app.slug { slugs[key] = slugs[key] == nil ? position : -1 }
+            }
+            self.ids = ids
+            self.markets = markets
+            self.slugs = slugs
+            self.sources = Dictionary(snapshot.configuration.applicationSources.map { ($0.appId, $0) },
+                                      uniquingKeysWith: { first, _ in first })
         }
-        let sources = Dictionary(configuration.applicationSources.map { ($0.appId, $0) },
-                                 uniquingKeysWith: { first, _ in first })
-        func unique(_ index: Int?) -> Int? { index.flatMap { $0 >= 0 ? $0 : nil } }
-        return items.map { item in
-            let key = item.appId
-            let index = ids[key] ?? unique(markets[key]) ?? unique(slugs[key])
-            return resolve(reference: key, cached: index.map { cachedApplications[$0] }, source: sources[key])
+
+        func cachedApplication(reference: String) -> CloudApplication? {
+            if let position = ids[reference] { return snapshot.cachedApplications[position] }
+            if let position = markets[reference], position >= 0 { return snapshot.cachedApplications[position] }
+            if let position = slugs[reference], position >= 0 { return snapshot.cachedApplications[position] }
+            return nil
+        }
+
+        func resolve(reference: String) -> CloudApplication {
+            snapshot.resolve(reference: reference, cached: cachedApplication(reference: reference), source: sources[reference])
         }
     }
-    var dockApplications: [CloudApplication] { configuration.dockApps.map { application(reference: $0.appId) } }
-    var recentApplications: [CloudApplication] { configuration.recentApps.map { application(reference: $0.appId) } }
+
+    var applications: [CloudApplication] {
+        let items = configuration.installedApps
+        guard items.count > 12 || cachedApplications.count > 12 else { return items.map { application(reference: $0.appId) } }
+        let index = ResolutionIndex(self)
+        return items.map { index.resolve(reference: $0.appId) }
+    }
+    var dockApplications: [CloudApplication] {
+        let items = configuration.dockApps
+        guard items.count > 12 || cachedApplications.count > 12 else { return items.map { application(reference: $0.appId) } }
+        let index = ResolutionIndex(self)
+        return items.map { index.resolve(reference: $0.appId) }
+    }
+    var recentApplications: [CloudApplication] {
+        recentApplications(limit: configuration.recentApps.count)
+    }
+    func recentApplications(limit: Int) -> [CloudApplication] {
+        guard limit > 0 else { return [] }
+        let slice = configuration.recentApps.prefix(limit)
+        guard slice.count > 12 || cachedApplications.count > 12 else { return slice.map { application(reference: $0.appId) } }
+        let index = ResolutionIndex(self)
+        return slice.map { index.resolve(reference: $0.appId) }
+    }
     var recentIDs: [String] { configuration.recentApps.map(\.appId) }
 
     func cachedApplication(reference: String) -> CloudApplication? {

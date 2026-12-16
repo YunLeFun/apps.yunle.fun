@@ -18,10 +18,10 @@ struct CatalogIconManifest: Sendable {
         var assets: [String: CatalogIconAssets.Asset] = [:]
         for entry in document.assets {
             let selected = entry.desktopAsset, image = selected.thumbnail
-            guard Self.matches(entry.slug, #"^[a-z0-9]+(?:-[a-z0-9]+)*$"#), entry.slug.count <= 100,
+            guard Self.isSlug(entry.slug),
                   assets[entry.slug] == nil, selected.usage == "desktop-selected",
                   selected.status == nil || selected.status == "active",
-                  ["official", "generated"].contains(selected.kind), Self.matches(selected.version, #"^v[1-9]\d*$"#),
+                  ["official", "generated"].contains(selected.kind), Self.isVersion(selected.version),
                   image.width == 256, image.height == 256, image.mime == "image/webp",
                   image.bytes > 0, image.bytes <= 5 * 1024 * 1024, Self.isHash(image.sha256),
                   Self.publicURL(image.url) != nil,
@@ -41,16 +41,18 @@ struct CatalogIconManifest: Sendable {
         }
         var websites: [String: CatalogIconAssets.WebsiteAsset] = [:]
         for entry in document.websiteIcons ?? [] {
+            let variant: String
+            if entry.icon.hasSuffix("-app-icon") { variant = "app-icon" }
+            else if entry.icon.hasSuffix("-mark") { variant = "mark" }
+            else { throw CatalogIconError.invalidManifest }
+            let product = String(entry.icon.dropLast(variant.count + 1))
             guard websites.count < 2_000, websites[entry.origin] == nil,
                   let origin = Self.publicURL(entry.origin), PublicMediaURL.origin(of: origin) == entry.origin,
-                  Self.matches(origin.host ?? "", #"^[a-z0-9-]+(?:\.[a-z0-9-]+)+$"#),
-                  Self.matches(entry.icon, #"^([a-z0-9]+(?:-[a-z0-9]+)*)-(app-icon|mark)$"#),
+                  Self.isValidHost(origin.host ?? ""),
+                  Self.isSlug(product, maxLength: nil),
                   Self.publicURL(entry.url) != nil, Self.isHash(entry.sha256) else { throw CatalogIconError.invalidManifest }
-            let variant = entry.icon.hasSuffix("-app-icon") ? "app-icon" : "mark"
-            let product = String(entry.icon.dropLast(variant.count + 1))
             let canonical = "https://icons.yunle.fun/products/\(product)/\(variant).svg"
-            let pinned = #"^https://raw\.githubusercontent\.com/YunLeFun/icons/[a-f0-9]{40}/packages/icons/svg/"# + entry.icon + #"\.svg$"#
-            guard entry.url == canonical || Self.matches(entry.url, pinned) else { throw CatalogIconError.invalidManifest }
+            guard entry.url == canonical || Self.isPinnedGitHubURL(entry.url, icon: entry.icon) else { throw CatalogIconError.invalidManifest }
             websites[entry.origin] = .init(url: entry.url, role: variant == "app-icon" ? .appIcon : .mark, revision: entry.sha256)
         }
         self.websiteIcons = websites
@@ -58,10 +60,68 @@ struct CatalogIconManifest: Sendable {
         self.assets = assets
     }
 
-    private static func matches(_ string: String, _ expression: String) -> Bool {
-        string.range(of: expression, options: .regularExpression) != nil
+    private static func isSlug(_ value: String, maxLength: Int? = 100) -> Bool {
+        let utf8 = value.utf8
+        guard !utf8.isEmpty else { return false }
+        if let maxLength, utf8.count > maxLength { return false }
+        var previousWasHyphen = true
+        for byte in utf8 {
+            if (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) {
+                previousWasHyphen = false
+            } else if byte == 45 {
+                if previousWasHyphen { return false }
+                previousWasHyphen = true
+            } else {
+                return false
+            }
+        }
+        return !previousWasHyphen
     }
-    private static func isHash(_ value: String) -> Bool { matches(value, "^[a-f0-9]{64}$") }
+
+    private static func isVersion(_ value: String) -> Bool {
+        var iterator = value.utf8.makeIterator()
+        guard iterator.next() == 118, let firstDigit = iterator.next(), (49...57).contains(firstDigit) else { return false }
+        while let byte = iterator.next() {
+            guard (48...57).contains(byte) else { return false }
+        }
+        return true
+    }
+
+    private static func isValidHost(_ value: String) -> Bool {
+        let utf8 = value.utf8
+        guard !utf8.isEmpty else { return false }
+        var dotCount = 0
+        var labelLength = 0
+        for byte in utf8 {
+            if byte == 46 {
+                guard labelLength > 0 else { return false }
+                dotCount += 1
+                labelLength = 0
+            } else if (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) || byte == 45 {
+                labelLength += 1
+            } else {
+                return false
+            }
+        }
+        return dotCount >= 1 && labelLength > 0
+    }
+
+    private static func isPinnedGitHubURL(_ value: String, icon: String) -> Bool {
+        let prefix = "https://raw.githubusercontent.com/YunLeFun/icons/"
+        let suffix = "/packages/icons/svg/\(icon).svg"
+        guard value.hasPrefix(prefix), value.hasSuffix(suffix) else { return false }
+        let start = value.index(value.startIndex, offsetBy: prefix.count)
+        let end = value.index(value.endIndex, offsetBy: -suffix.count)
+        guard start < end else { return false }
+        let commit = value[start..<end].utf8
+        return commit.count == 40 && commit.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }
+    }
+
+    private static func isHash(_ value: String) -> Bool {
+        let utf8 = value.utf8
+        guard utf8.count == 64 else { return false }
+        return utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }
+    }
     private static func publicURL(_ value: String) -> URL? {
         guard value.count <= 2_048, let parts = URLComponents(string: value), parts.scheme == "https",
               parts.host?.isEmpty == false, parts.user == nil, parts.password == nil,
@@ -114,16 +174,14 @@ struct CatalogIconService: CatalogIconFetching {
             do {
                 var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData)
                 request.setValue("application/json", forHTTPHeaderField: "Accept")
-                let (bytes, response) = try await session.bytes(for: request)
-                defer { bytes.task.cancel() }
-                guard let response = response as? HTTPURLResponse, response.statusCode == 200,
-                      response.expectedContentLength <= CatalogIconManifest.maximumBytes
-                else { throw CatalogIconError.invalidResponse }
-                var data = Data()
-                for try await byte in bytes {
-                    guard data.count < CatalogIconManifest.maximumBytes else { throw CatalogIconError.invalidManifest }
-                    data.append(byte)
-                }
+                let outcome = try await BoundedHTTPDownload.fetch(
+                    request,
+                    session: session,
+                    maximumBytes: CatalogIconManifest.maximumBytes,
+                    tooLargeError: CatalogIconError.invalidManifest,
+                    badResponseError: CatalogIconError.invalidResponse
+                )
+                guard case .data(let data, _) = outcome else { throw CatalogIconError.invalidResponse }
                 return try CatalogIconManifest(data: data)
             } catch is CancellationError { throw CancellationError() }
             catch let error as URLError where error.code == .cancelled { throw CancellationError() }
@@ -199,8 +257,10 @@ final class CatalogIconStore: ObservableObject {
             if websiteIcons != manifest.websiteIcons { websiteIcons = manifest.websiteIcons }
             source = .network; lastSuccess = now()
             do {
-                try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try manifest.data.write(to: cacheURL, options: .atomic)
+                try await Task.detached(priority: .utility) { [cacheURL, data = manifest.data] in
+                    try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try data.write(to: cacheURL, options: .atomic)
+                }.value
             } catch { logger.error("Icon manifest cache write failed; keeping the downloaded manifest in memory") }
         } catch is CancellationError { return }
         catch { logger.info("Icon manifest refresh failed; retaining cached and bundled artwork") }

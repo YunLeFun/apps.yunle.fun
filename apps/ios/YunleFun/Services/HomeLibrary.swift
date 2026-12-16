@@ -4,10 +4,89 @@ import CryptoKit
 
 @MainActor
 final class HomeLibrary: ObservableObject {
-    @Published private(set) var snapshot = HomeLibrarySnapshot()
+    @Published private(set) var snapshot = HomeLibrarySnapshot() {
+        didSet { projectionCache = nil }
+    }
     @Published private(set) var storageError: String?
     @Published private var previousLayout: HomeConfiguration?
     var canUndoLayout: Bool { previousLayout != nil }
+
+    private struct ProjectionCache {
+        let installedApplications: [CloudApplication]
+        let dockApplications: [CloudApplication]
+        let recentPreviewApplications: [CloudApplication]
+        let installedIDs: Set<String>
+        let installedKeys: Set<String>
+        let pinnedKeys: Set<String>
+        let folderByAppKey: [String: HomeFolder]
+        let layoutKey: [String]
+        let hasUnavailableHomeApp: Bool
+
+        init(snapshot: HomeLibrarySnapshot) {
+            let index = HomeLibrarySnapshot.ResolutionIndex(snapshot)
+            let installed = snapshot.configuration.installedApps.map { index.resolve(reference: $0.appId) }
+            let dock = snapshot.configuration.dockApps.map { index.resolve(reference: $0.appId) }
+            let recent = snapshot.configuration.recentApps.prefix(4).map { index.resolve(reference: $0.appId) }
+            installedApplications = installed
+            dockApplications = dock
+            recentPreviewApplications = recent
+
+            var ids = Set<String>()
+            var keys = Set<String>()
+            ids.reserveCapacity(installed.count + dock.count)
+            keys.reserveCapacity(installed.count + dock.count)
+            var unavailable = false
+            for app in installed {
+                ids.insert(app.id)
+                keys.insert(app.homeKey)
+                if app.isUnavailable == true { unavailable = true }
+            }
+            for app in dock {
+                ids.insert(app.id)
+                keys.insert(app.homeKey)
+                if app.isUnavailable == true { unavailable = true }
+            }
+            installedIDs = ids
+            installedKeys = keys
+            hasUnavailableHomeApp = unavailable
+            pinnedKeys = Set(snapshot.configuration.dockApps.map(\.appId))
+
+            var folderMap = [String: HomeFolder]()
+            for folder in snapshot.configuration.folders {
+                for key in folder.appIds where folderMap[key] == nil {
+                    folderMap[key] = folder
+                }
+            }
+            folderByAppKey = folderMap
+            layoutKey = snapshot.configuration.installedApps.map(\.appId) + ["|"] + snapshot.configuration.dockApps.map(\.appId)
+        }
+    }
+
+    private var projectionCache: ProjectionCache?
+    private var hasPersistedCurrentSnapshot = false
+
+    private var projection: ProjectionCache {
+        if let projectionCache { return projectionCache }
+        let built = ProjectionCache(snapshot: snapshot)
+        projectionCache = built
+        return built
+    }
+
+    var installedApplications: [CloudApplication] { projection.installedApplications }
+    var dockApplications: [CloudApplication] { projection.dockApplications }
+    var installedIDs: Set<String> { projection.installedIDs }
+    var installedKeys: Set<String> { projection.installedKeys }
+    var pinnedKeys: Set<String> { projection.pinnedKeys }
+    var layoutKey: [String] { projection.layoutKey }
+    var hasUnavailableHomeApp: Bool { projection.hasUnavailableHomeApp }
+
+    func recentApplications(limit: Int) -> [CloudApplication] {
+        guard limit > 0 else { return [] }
+        if limit <= 4 { return Array(projection.recentPreviewApplications.prefix(limit)) }
+        return snapshot.recentApplications(limit: limit)
+    }
+
+    var folderByAppKey: [String: HomeFolder] { projection.folderByAppKey }
 
     func undoLayout() {
         guard var previousLayout else { return }
@@ -41,6 +120,8 @@ final class HomeLibrary: ObservableObject {
         self.accountID = accountID
         browsingHistory.activate(accountID)
         generation = UUID()
+        projectionCache = nil
+        hasPersistedCurrentSnapshot = false
         snapshot = HomeLibrarySnapshot()
         storageError = nil
         canWrite = true
@@ -51,6 +132,7 @@ final class HomeLibrary: ObservableObject {
         do {
             let data = try Data(contentsOf: fileURL)
             snapshot = try JSONDecoder().decode(HomeLibrarySnapshot.self, from: data)
+            hasPersistedCurrentSnapshot = true
             struct Version: Decodable { let version: Int? }
             if (try JSONDecoder().decode(Version.self, from: data).version ?? 1) < 3 { pendingMigrationBackup = data }
         }
@@ -62,7 +144,7 @@ final class HomeLibrary: ObservableObject {
     }
 
     func contains(_ app: CloudApplication) -> Bool {
-        (snapshot.applications + snapshot.dockApplications).contains { $0.id == app.id || $0.homeKey == app.homeKey }
+        projection.installedIDs.contains(app.id) || projection.installedKeys.contains(app.homeKey)
     }
 
     func add(_ app: CloudApplication) {
@@ -127,7 +209,7 @@ final class HomeLibrary: ObservableObject {
     }
 
     func clearRecent() { edit { $0.configuration.recentApps = [] } }
-    func isPinned(_ app: CloudApplication) -> Bool { snapshot.configuration.dockApps.contains { $0.appId == app.homeKey } }
+    func isPinned(_ app: CloudApplication) -> Bool { projection.pinnedKeys.contains(app.homeKey) }
     func setPinned(_ app: CloudApplication, _ pinned: Bool) {
         guard !pinned || snapshot.configuration.dockApps.count < 4 else { return }
         edit { state in
@@ -277,7 +359,39 @@ final class HomeLibrary: ObservableObject {
 
     func updateCatalog(_ applications: [CloudApplication], markingMissingPublicAppsUnavailable: Bool = false) {
         var next = snapshot
-        for app in applications { cache(app, in: &next, preservingSavedSource: true) }
+        var indexByID = [String: Int](minimumCapacity: next.cachedApplications.count + applications.count)
+        for (index, cached) in next.cachedApplications.enumerated() {
+            if indexByID[cached.id] == nil { indexByID[cached.id] = index }
+        }
+        var sourceByAppID = [String: HomeApplicationSource]()
+        var sourceByReference = [String: HomeApplicationSource]()
+        if !next.configuration.applicationSources.isEmpty {
+            let resolution = HomeLibrarySnapshot.ResolutionIndex(next)
+            for source in next.configuration.applicationSources {
+                if sourceByReference[source.appId] == nil { sourceByReference[source.appId] = source }
+                let resolvedID = resolution.cachedApplication(reference: source.appId)?.id ?? source.appId
+                if sourceByAppID[resolvedID] == nil { sourceByAppID[resolvedID] = source }
+            }
+        }
+        for rawApp in applications {
+            guard rawApp.isUnavailable != true else { continue }
+            var app = rawApp
+            app.homeReference = nil
+            if let index = indexByID[app.id] {
+                let selected = sourceByAppID[app.id] ?? sourceByReference[app.id]
+                guard canMerge(app, into: next.cachedApplications[index], selected: selected) else { continue }
+                next.cachedApplications[index] = app
+            } else {
+                indexByID[app.id] = next.cachedApplications.count
+                next.cachedApplications.append(app)
+                if let key = app.marketShortName, let source = sourceByReference[key], sourceByAppID[app.id] == nil {
+                    sourceByAppID[app.id] = source
+                }
+                if let key = app.slug, let source = sourceByReference[key], sourceByAppID[app.id] == nil {
+                    sourceByAppID[app.id] = source
+                }
+            }
+        }
         if markingMissingPublicAppsUnavailable {
             let availableIDs = Set(applications.map(\.id))
             for index in next.cachedApplications.indices {
@@ -287,7 +401,9 @@ final class HomeLibrary: ObservableObject {
                       app.isPublic != false, app.audience == nil || app.audience == "public" else { continue }
                 // Keep artwork and names for recognition; only a successful,
                 // complete public read can establish that an entry is missing.
-                next.cachedApplications[index].isUnavailable = true
+                if next.cachedApplications[index].isUnavailable != true {
+                    next.cachedApplications[index].isUnavailable = true
+                }
             }
         }
         if next.cachedApplications != snapshot.cachedApplications { _ = persist(next) }
@@ -462,6 +578,18 @@ final class HomeLibrary: ObservableObject {
             state.configuration.applicationSources += selected.map { HomeApplicationSource(appId: $0, ownerLogin: login) }
         }
     }
+    private func canMerge(_ app: CloudApplication, into existing: CloudApplication, selected: HomeApplicationSource?) -> Bool {
+        if let selected {
+            guard app.personalMarketOwnerLogin?.lowercased() == selected.ownerLogin.lowercased(),
+                  app.accessWorkshopID == nil, app.accessOwnerID == nil else { return false }
+        } else if app.personalMarketOwnerLogin != nil {
+            return false
+        }
+        return (existing.accessWorkshopID == nil && existing.accessOwnerID == nil
+                && (existing.personalMarketOwnerLogin == nil || selected == nil))
+            || app.accessWorkshopID != nil || app.accessOwnerID != nil || app.personalMarketOwnerLogin != nil
+    }
+
     private func cache(_ app: CloudApplication, in state: inout HomeLibrarySnapshot, preservingSavedSource: Bool = false) {
         guard app.isUnavailable != true else { return }
         var app = app
@@ -473,15 +601,7 @@ final class HomeLibrary: ObservableObject {
                 let selected = state.configuration.applicationSources.first {
                     $0.appId == app.id || state.cachedApplication(reference: $0.appId)?.id == app.id
                 }
-                if let selected {
-                    guard app.personalMarketOwnerLogin?.lowercased() == selected.ownerLogin.lowercased(),
-                          app.accessWorkshopID == nil, app.accessOwnerID == nil else { return }
-                } else if app.personalMarketOwnerLogin != nil {
-                    return
-                }
-                guard (state.cachedApplications[index].accessWorkshopID == nil && state.cachedApplications[index].accessOwnerID == nil
-                       && (state.cachedApplications[index].personalMarketOwnerLogin == nil || selected == nil))
-                    || app.accessWorkshopID != nil || app.accessOwnerID != nil || app.personalMarketOwnerLogin != nil else { return }
+                guard canMerge(app, into: state.cachedApplications[index], selected: selected) else { return }
             }
             state.cachedApplications[index] = app
         }
@@ -489,6 +609,10 @@ final class HomeLibrary: ObservableObject {
     }
     @discardableResult private func persist(_ proposed: HomeLibrarySnapshot, allowRecovery: Bool = false) -> Bool {
         guard canWrite || allowRecovery else { return false }
+        if !allowRecovery && canWrite && storageError == nil && pendingMigrationBackup == nil
+            && hasPersistedCurrentSnapshot && proposed == snapshot {
+            return true
+        }
         do {
             try proposed.configuration.validate()
             let data = try JSONEncoder().encode(proposed)
@@ -506,10 +630,11 @@ final class HomeLibrary: ObservableObject {
                 (proposed.configuration != snapshot.configuration && !proposed.hasPendingChanges) {
                 previousLayout = nil
             }
-            snapshot = proposed
+            if snapshot != proposed { snapshot = proposed }
             pendingMigrationBackup = nil
             canWrite = true
-            storageError = nil
+            hasPersistedCurrentSnapshot = true
+            if storageError != nil { storageError = nil }
             return true
         } catch {
             storageError = "这次更改未能保存，请检查设备存储空间后重试。"

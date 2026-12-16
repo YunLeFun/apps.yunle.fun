@@ -65,7 +65,6 @@ actor ApplicationImagePipeline {
     /// A view can draw a warm icon on its first frame without waiting for an actor hop.
     nonisolated func cachedIcon(_ candidates: [ApplicationIconCandidate], pixelSize: Int) -> LoadedApplicationIcon? {
         for candidate in candidates {
-            guard PublicMediaURL.resolve(candidate.url.absoluteString) == candidate.url else { continue }
             let key = Self.cacheKey(candidate.url, pixelSize: pixelSize, revision: candidate.revision)
             if let bitmap = cache.bitmap(for: key) {
                 return LoadedApplicationIcon(bitmap: bitmap, candidate: candidate)
@@ -140,6 +139,7 @@ actor ApplicationImagePipeline {
             await gate.acquire()
             do {
                 var entry = await diskCache?.entry(for: url)
+                var validatedBitmap: ApplicationBitmap?
                 if let stored = entry {
                     // Validate before reusing a body, including for a 304 response.
                     do {
@@ -150,19 +150,43 @@ actor ApplicationImagePipeline {
                             await gate.release()
                             return value
                         }
+                        validatedBitmap = value
                     } catch {
                         await diskCache?.remove(url)
                         entry = nil
                     }
                 }
                 let conditional = revision == nil && entry?.revision == nil ? entry : nil
-                let (data, response) = try await Self.download(url, session: session, cached: conditional)
-                let decode = Task.detached(priority: .utility) { try ApplicationImageDecoder.decode(data, maximumPixelSize: pixelSize) }
-                let result = try await decode.value
-                let stored = ApplicationImageDiskCache.Entry(url: url.absoluteString, revision: revision,
-                    eTag: response.value(forHTTPHeaderField: "ETag") ?? (response.statusCode == 304 ? entry?.eTag : nil),
-                    lastModified: response.value(forHTTPHeaderField: "Last-Modified") ?? (response.statusCode == 304 ? entry?.lastModified : nil), data: data)
-                await diskCache?.store(stored, for: url)
+                let outcome = try await Self.download(url, session: session, cached: conditional)
+                let result: ApplicationBitmap
+                switch outcome {
+                case .notModified(let response):
+                    guard let entry, let validatedBitmap else { throw ApplicationImageError.unavailable }
+                    result = validatedBitmap
+                    let nextETag = response.value(forHTTPHeaderField: "ETag") ?? entry.eTag
+                    let nextLastModified = response.value(forHTTPHeaderField: "Last-Modified") ?? entry.lastModified
+                    if nextETag != entry.eTag || nextLastModified != entry.lastModified {
+                        let stored = ApplicationImageDiskCache.Entry(
+                            url: url.absoluteString,
+                            revision: revision,
+                            eTag: nextETag,
+                            lastModified: nextLastModified,
+                            data: entry.data
+                        )
+                        await diskCache?.store(stored, for: url)
+                    }
+                case .data(let data, let response):
+                    let decode = Task.detached(priority: .utility) { try ApplicationImageDecoder.decode(data, maximumPixelSize: pixelSize) }
+                    result = try await decode.value
+                    let stored = ApplicationImageDiskCache.Entry(
+                        url: url.absoluteString,
+                        revision: revision,
+                        eTag: response.value(forHTTPHeaderField: "ETag"),
+                        lastModified: response.value(forHTTPHeaderField: "Last-Modified"),
+                        data: data
+                    )
+                    await diskCache?.store(stored, for: url)
+                }
                 await gate.release()
                 return result
             } catch {
@@ -185,27 +209,202 @@ actor ApplicationImagePipeline {
         }
     }
 
-    private static func download(_ url: URL, session: URLSession, cached: ApplicationImageDiskCache.Entry?) async throws -> (Data, HTTPURLResponse) {
+    private static func download(_ url: URL, session: URLSession, cached: ApplicationImageDiskCache.Entry?) async throws -> BoundedHTTPDownload.Outcome {
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("image/svg+xml,image/png,image/webp,image/jpeg,image/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue(cached?.eTag, forHTTPHeaderField: "If-None-Match")
         request.setValue(cached?.lastModified, forHTTPHeaderField: "If-Modified-Since")
-        // Streaming bounds the allocation even if a server omits or lies about Content-Length.
-        let (bytes, response) = try await session.bytes(for: request)
-        defer { bytes.task.cancel() }
-        guard let http = response as? HTTPURLResponse else { throw ApplicationImageError.unavailable }
-        if http.statusCode == 304, let cached, cached.eTag != nil || cached.lastModified != nil { return (cached.data, http) }
-        guard http.statusCode == 200 else { throw ApplicationImageError.unavailable }
-        let limit = 5 * 1024 * 1024
-        guard response.expectedContentLength <= limit else { throw ApplicationImageError.oversized }
-        var data = Data()
-        data.reserveCapacity(min(limit, max(0, Int(response.expectedContentLength))))
-        for try await byte in bytes {
-            if data.count >= limit { throw ApplicationImageError.oversized }
-            data.append(byte)
+        return try await BoundedHTTPDownload.fetch(
+            request,
+            session: session,
+            maximumBytes: 5 * 1024 * 1024,
+            allowNotModified: cached != nil && (cached?.eTag != nil || cached?.lastModified != nil),
+            tooLargeError: ApplicationImageError.oversized,
+            badResponseError: ApplicationImageError.unavailable
+        )
+    }
+}
+
+/// Chunked URLSessionDataDelegate download with a hard byte limit. Redirects
+/// fall through to the session delegate when this delegate omits the redirect callback.
+final class BoundedHTTPDownload: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    enum Outcome: Sendable {
+        case notModified(HTTPURLResponse)
+        case data(Data, HTTPURLResponse)
+    }
+
+    private let maximumBytes: Int
+    private let allowNotModified: Bool
+    private let tooLargeError: Error
+    private let badResponseError: Error
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Outcome, Error>?
+    private var httpResponse: HTTPURLResponse?
+    private var buffer = Data()
+    private var terminalError: Error?
+    private var finished = false
+
+    private init(maximumBytes: Int, allowNotModified: Bool, tooLargeError: Error, badResponseError: Error) {
+        self.maximumBytes = maximumBytes
+        self.allowNotModified = allowNotModified
+        self.tooLargeError = tooLargeError
+        self.badResponseError = badResponseError
+    }
+
+    static func fetch(
+        _ request: URLRequest,
+        session: URLSession,
+        maximumBytes: Int,
+        allowNotModified: Bool = false,
+        tooLargeError: Error,
+        badResponseError: Error
+    ) async throws -> Outcome {
+        try Task.checkCancellation()
+        let delegate = BoundedHTTPDownload(
+            maximumBytes: maximumBytes,
+            allowNotModified: allowNotModified,
+            tooLargeError: tooLargeError,
+            badResponseError: badResponseError
+        )
+        let task = session.dataTask(with: request)
+        task.delegate = delegate
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                delegate.start(task: task, continuation: continuation)
+            }
+        } onCancel: {
+            delegate.cancel(task: task)
         }
-        return (data, http)
+    }
+
+    private func start(task: URLSessionDataTask, continuation: CheckedContinuation<Outcome, Error>) {
+        lock.lock()
+        if finished {
+            let error = terminalError ?? CancellationError()
+            lock.unlock()
+            continuation.resume(throwing: error)
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+        task.resume()
+    }
+
+    private func cancel(task: URLSessionDataTask) {
+        let pending = finishWithError(CancellationError())
+        task.cancel()
+        pending?.resume(throwing: CancellationError())
+    }
+
+    private func finishWithError(_ error: Error) -> CheckedContinuation<Outcome, Error>? {
+        lock.lock()
+        defer { lock.unlock() }
+        if terminalError == nil { terminalError = error }
+        finished = true
+        let pending = continuation
+        continuation = nil
+        return pending
+    }
+
+    private func finishWithOutcome(_ outcome: Outcome) -> CheckedContinuation<Outcome, Error>? {
+        lock.lock()
+        defer { lock.unlock() }
+        finished = true
+        let pending = continuation
+        continuation = nil
+        return pending
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let http = response as? HTTPURLResponse else {
+            let pending = finishWithError(badResponseError)
+            completionHandler(.cancel)
+            pending?.resume(throwing: badResponseError)
+            return
+        }
+        if allowNotModified && http.statusCode == 304 {
+            let pending = finishWithOutcome(.notModified(http))
+            completionHandler(.cancel)
+            pending?.resume(returning: .notModified(http))
+            return
+        }
+        guard http.statusCode == 200 else {
+            let pending = finishWithError(badResponseError)
+            completionHandler(.cancel)
+            pending?.resume(throwing: badResponseError)
+            return
+        }
+        guard response.expectedContentLength <= Int64(maximumBytes) else {
+            let pending = finishWithError(tooLargeError)
+            completionHandler(.cancel)
+            pending?.resume(throwing: tooLargeError)
+            return
+        }
+        lock.lock()
+        if finished {
+            lock.unlock()
+            completionHandler(.cancel)
+            return
+        }
+        httpResponse = http
+        if response.expectedContentLength > 0 {
+            buffer.reserveCapacity(min(maximumBytes, Int(response.expectedContentLength)))
+        }
+        lock.unlock()
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock()
+        if finished {
+            lock.unlock()
+            dataTask.cancel()
+            return
+        }
+        if buffer.count + data.count > maximumBytes {
+            if terminalError == nil { terminalError = tooLargeError }
+            finished = true
+            let pending = continuation
+            continuation = nil
+            lock.unlock()
+            dataTask.cancel()
+            pending?.resume(throwing: tooLargeError)
+            return
+        }
+        buffer.append(data)
+        lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        finished = true
+        let recordedError = terminalError
+        let response = httpResponse
+        let data = buffer
+        buffer = Data()
+        lock.unlock()
+        guard let pending else { return }
+        if let recordedError {
+            pending.resume(throwing: recordedError)
+        } else if let error {
+            if (error as? URLError)?.code == .cancelled {
+                pending.resume(throwing: CancellationError())
+            } else {
+                pending.resume(throwing: error)
+            }
+        } else if let response {
+            pending.resume(returning: .data(data, response))
+        } else {
+            pending.resume(throwing: badResponseError)
+        }
     }
 }
 

@@ -4,8 +4,10 @@ import YunleSupportUI
 struct MeView: View {
     @EnvironmentObject private var library: HomeLibrary
     @EnvironmentObject private var accounts: AccountStore
-    @EnvironmentObject private var diagnostics: DiagnosticLogStore
+    @Environment(\.diagnosticLogStore) private var injectedDiagnostics
     @EnvironmentObject private var runtime: NativeWebRuntime
+    private var diagnostics: DiagnosticLogStore { injectedDiagnostics ?? Self.fallbackDiagnostics }
+    @MainActor private static let fallbackDiagnostics = DiagnosticLogStore(deferDiskWrites: true)
     let navigateTab: (AppTab) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme

@@ -219,6 +219,7 @@ struct HomeWorkshopView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var isRefreshing = false
+    @State private var viewportWidth: CGFloat = 0
     private let iconPipeline: ApplicationImagePipeline
 
     init(workshop: PersonalWorkshop, accounts: AccountStore, service: WorkshopServing = WorkshopService(),
@@ -233,25 +234,25 @@ struct HomeWorkshopView: View {
             if dynamicTypeSize.isAccessibilitySize {
                 List { content }
             } else {
-                GeometryReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 24) {
-                            status
-                            if let page = visiblePage {
-                                heading(page)
-                                let metrics = HomeGridMetrics(width: proxy.size.width - 32, sizeClass: sizeClass)
-                                LazyVGrid(columns: metrics.gridItems, spacing: HomeGridMetrics.rowSpacing) {
-                                    ForEach(page.apps) { app in
-                                        applicationButton(app, labelWidth: metrics.labelWidth)
-                                    }
+                let metrics = HomeGridMetrics(width: (viewportWidth > 0 ? viewportWidth : 390) - 32, sizeClass: sizeClass)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        status
+                        if let page = visiblePage {
+                            heading(page)
+                            LazyVGrid(columns: metrics.gridItems, spacing: HomeGridMetrics.rowSpacing) {
+                                ForEach(page.apps) { app in
+                                    applicationButton(app, labelWidth: metrics.labelWidth)
                                 }
-                            } else if isLoading {
-                                let metrics = HomeGridMetrics(width: proxy.size.width - 32, sizeClass: sizeClass)
-                                workshopGridPlaceholder(metrics: metrics)
                             }
+                        } else if isLoading {
+                            workshopGridPlaceholder(metrics: metrics)
                         }
-                        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                    if abs(width - viewportWidth) > 0.5 { viewportWidth = width }
                 }
             }
         }

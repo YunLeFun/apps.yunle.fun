@@ -73,7 +73,14 @@ struct ApplicationIconImage<Fallback: View>: View {
         .task(id: key) {
             let request = key
             showsLoadingSpinner = false
-            let warm = displayedIcon
+            let warm = pipeline.cachedIcon(request.candidates, pixelSize: request.pixels)
+            if let warm, warm.candidate == request.candidates.first {
+                if finishedKey != request || loaded?.candidate != warm.candidate || loaded?.bitmap.image !== warm.bitmap.image {
+                    loaded = warm
+                    finishedKey = request
+                }
+                return
+            }
             if let warm { loaded = warm }
             var hadArtwork = warm != nil
             var spinnerTask: Task<Void, Never>?

@@ -21,6 +21,7 @@ struct HomeFolderView: View {
     @State private var draftName = ""
     @FocusState private var nameFocused: Bool
     @State private var confirmDissolve = false
+    @State private var viewportWidth: CGFloat = 0
 
     private var folder: HomeFolder? { library.snapshot.configuration.folders.first { $0.id == folderID } }
     private var apps: [CloudApplication] {
@@ -97,32 +98,33 @@ struct HomeFolderView: View {
     }
 
     private var grid: some View {
-        GeometryReader { proxy in
-            let metrics = HomeGridMetrics(width: proxy.size.width - 2 * HomeGridMetrics.margin, sizeClass: sizeClass)
-            ScrollView {
-                LazyVGrid(columns: metrics.gridItems, spacing: HomeGridMetrics.rowSpacing) {
-                    ForEach(apps, id: \.homeKey) { app in
-                        Button { open(app) } label: {
-                            HomeAppGlyph(name: app.name, labelWidth: metrics.labelWidth, isUnavailable: app.isUnavailable == true) {
-                                ApplicationIcon(application: app, size: HomeGridMetrics.iconSize)
-                            }
-                            .contentShape(Rectangle())
+        let metrics = HomeGridMetrics(width: (viewportWidth > 0 ? viewportWidth : 390) - 2 * HomeGridMetrics.margin, sizeClass: sizeClass)
+        return ScrollView {
+            LazyVGrid(columns: metrics.gridItems, spacing: HomeGridMetrics.rowSpacing) {
+                ForEach(apps, id: \.homeKey) { app in
+                    Button { open(app) } label: {
+                        HomeAppGlyph(name: app.name, labelWidth: metrics.labelWidth, isUnavailable: app.isUnavailable == true) {
+                            ApplicationIcon(application: app, size: HomeGridMetrics.iconSize)
                         }
-                        .buttonStyle(PressableButtonStyle())
-                        .accessibilityLabel("打开\(app.name)")
-                        .accessibilityValue(app.accessLabel ?? "")
-                        .accessibilityIdentifier("home.folder.app.\(app.homeKey)")
-                        .contextMenu {
-                            Button { withAnimation(Motion.fade) { library.removeFromFolder(app.homeKey) } } label: {
-                                Label("移出文件夹", systemImage: "arrow.up.forward.square")
-                            }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel("打开\(app.name)")
+                    .accessibilityValue(app.accessLabel ?? "")
+                    .accessibilityIdentifier("home.folder.app.\(app.homeKey)")
+                    .contextMenu {
+                        Button { withAnimation(Motion.fade) { library.removeFromFolder(app.homeKey) } } label: {
+                            Label("移出文件夹", systemImage: "arrow.up.forward.square")
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(HomeGridMetrics.margin)
-                .animation(Motion.fade, value: folder?.appIds ?? [])
             }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .padding(HomeGridMetrics.margin)
+            .animation(Motion.fade, value: folder?.appIds ?? [])
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if abs(width - viewportWidth) > 0.5 { viewportWidth = width }
         }
     }
 

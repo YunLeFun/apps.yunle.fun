@@ -34,13 +34,17 @@ enum ContextualTipsCoordinator {
         return false
     }
 
-    static func shouldConfigure() -> Bool {
+    private static let cachedShouldConfigure: Bool = {
         let environment = ProcessInfo.processInfo.environment
         if environment["YUNLEFUN_DISABLE_TIPS"] == "1" { return false }
         if environment["XCTestConfigurationFilePath"] != nil {
             return environment["YUNLEFUN_ENABLE_TIPS_FOR_TESTING"] == "1"
         }
         return true
+    }()
+
+    static func shouldConfigure() -> Bool {
+        cachedShouldConfigure
     }
 
     static func configureIfNeeded(defaults: UserDefaults = .standard) {
@@ -210,16 +214,31 @@ struct RuntimeResumeTip: Tip {
 }
 #endif
 
-struct HomeContextualTipsView: View {
+struct HomeContextualTipsView: View, Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
+
+    #if canImport(TipKit)
+    @available(iOS 17, *)
+    private struct TipsContent: View {
+        let runtimeResumeTip = RuntimeResumeTip()
+        let homeOrganizeTip = HomeOrganizeTip()
+        let homeWorkspaceSwitchTip = HomeWorkspaceSwitchTip()
+
+        var body: some View {
+            TipView(runtimeResumeTip)
+                .tipBackground(Color(uiColor: .secondarySystemGroupedBackground))
+            TipView(homeOrganizeTip)
+                .tipBackground(Color(uiColor: .secondarySystemGroupedBackground))
+            TipView(homeWorkspaceSwitchTip)
+                .tipBackground(Color(uiColor: .secondarySystemGroupedBackground))
+        }
+    }
+    #endif
+
     var body: some View {
         #if canImport(TipKit)
         if #available(iOS 17, *), ContextualTipsCoordinator.shouldConfigure() {
-            TipView(RuntimeResumeTip())
-                .tipBackground(Color(uiColor: .secondarySystemGroupedBackground))
-            TipView(HomeOrganizeTip())
-                .tipBackground(Color(uiColor: .secondarySystemGroupedBackground))
-            TipView(HomeWorkspaceSwitchTip())
-                .tipBackground(Color(uiColor: .secondarySystemGroupedBackground))
+            TipsContent()
         }
         #endif
     }

@@ -93,11 +93,18 @@ private final class SVGResourcePolicy: NSObject, XMLParserDelegate {
             scanURLs(value, node: index, parser: parser)
         }
     }
+    private static let styleReferencePattern = try! NSRegularExpression(pattern: #"url\s*\(|@import"#, options: .caseInsensitive)
+    private static let importPattern = try! NSRegularExpression(pattern: #"@import"#, options: .caseInsensitive)
+    private static let urlFunctionPattern = try! NSRegularExpression(pattern: #"url\s*\(\s*['"]?([^)'"\s]+)"#, options: .caseInsensitive)
+
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        if let node = stack.last, let text = styleContent[node],
-           text.range(of: #"url\s*\(|@import"#, options: [.regularExpression, .caseInsensitive]) != nil {
-            // CSS resource references can create inheritance cycles outside the explicit element graph.
-            reject(parser); return
+        if let node = stack.last, let text = styleContent[node] {
+            let utf8 = text.utf8
+            if (utf8.contains(40) || utf8.contains(64))
+                && Self.styleReferencePattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil {
+                // CSS resource references can create inheritance cycles outside the explicit element graph.
+                reject(parser); return
+            }
         }
         if !stack.isEmpty { stack.removeLast() }
     }
@@ -113,12 +120,16 @@ private final class SVGResourcePolicy: NSObject, XMLParserDelegate {
         scanURLs(text, node: node, parser: parser)
     }
     private func scanURLs(_ text: String, node: Int, parser: XMLParser) {
-        if text.range(of: "@import", options: .caseInsensitive) != nil { reject(parser); return }
-        let pattern = #"url\s*\(\s*['"]?([^)'"\s]+)"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { reject(parser); return }
-        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            guard let range = Range(match.range(at: 1), in: text) else { reject(parser); return }
-            let value = String(text[range])
+        let utf8 = text.utf8
+        let hasAt = utf8.contains(64)
+        let hasParen = utf8.contains(40)
+        guard hasAt || hasParen else { return }
+        let range = NSRange(text.startIndex..., in: text)
+        if hasAt, Self.importPattern.firstMatch(in: text, range: range) != nil { reject(parser); return }
+        guard hasParen else { return }
+        for match in Self.urlFunctionPattern.matches(in: text, range: range) {
+            guard let matchRange = Range(match.range(at: 1), in: text) else { reject(parser); return }
+            let value = String(text[matchRange])
             guard value.hasPrefix("#"), value.count > 1 else { reject(parser); return }
             references.append((node, String(value.dropFirst())))
         }

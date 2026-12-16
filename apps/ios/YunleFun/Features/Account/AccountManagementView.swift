@@ -24,7 +24,7 @@ struct AccountManagementView: View {
                         }
                     }
                     .tint(.primary)
-                    .swipeActions {
+                    .swipeActions(allowsFullSwipe: false) {
                         Button("移除", role: .destructive) { removal = user }
                     }
                     .contextMenu {
@@ -51,7 +51,7 @@ struct AccountManagementView: View {
         ), titleVisibility: .visible, presenting: removal) { user in
             Button("退出并移除", role: .destructive) { run { try await accounts.remove(user.id) } }
         } message: { user in
-            Text("将退出 \(user.displayName)，并结束正在运行的云应用。已保存的云居会保留。")
+            Text("将从此设备退出「\(user.displayName)」并结束正在运行的云应用。账号和已保存的云居都会保留。")
         }
     }
 

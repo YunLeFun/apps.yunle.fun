@@ -31,7 +31,11 @@ struct AccountSecurityView: View {
     @State private var contactsReady: Bool?
     @State private var securityReady: Bool?
     @State private var failed = false
-    @State private var center: SecurityPage?
+    private struct Center: Identifiable {
+        let id: URL
+    }
+    @State private var center: Center?
+    @State private var centerError = false
 
     private func loadAvailability() async {
         failed = false
@@ -80,30 +84,38 @@ struct AccountSecurityView: View {
                 }
             }
             if securityReady == true { Section { row(.devices) } }
-            Section { row(.deletion) }
+            Section {
+                row(.deletion).accessibilityIdentifier("security.deletion")
+            }
             if let notice = accounts.notice { Section { Text(notice).foregroundStyle(.secondary) } }
         }
         .navigationTitle("账号与安全")
         .task(id: user.id) { await loadAvailability() }
         .refreshable { await accounts.restore(); await loadAvailability() }
         .onChange(of: accounts.identityGeneration) { _ in center = nil }
-        .sheet(item: $center, onDismiss: { Task { await accounts.restore() } }) { page in
-            if let url = page == .password
-                ? YunleAuthService.authOrigin.appendingPathComponent("account/security")
-                : SettingsGrant.contactCenter(userID: user.id, phone: page == .phone) {
-                SafariView(url: url).ignoresSafeArea()
-            }
+        .sheet(item: $center, onDismiss: { Task { await accounts.restore() } }) { center in
+            SafariView(url: center.id).ignoresSafeArea()
         }
+        .alert("无法打开账号中心", isPresented: $centerError) {
+            Button("好", role: .cancel) {}
+        } message: { Text("请刷新账号信息后重试。") }
     }
 
     private func centerRow(_ page: SecurityPage, title: String) -> some View {
-        Button { center = page } label: {
+        Button {
+            guard let url = page == .password
+                ? YunleAuthService.authOrigin.appendingPathComponent("account/security")
+                : SettingsGrant.contactCenter(userID: user.id, phone: page == .phone)
+            else { centerError = true; return }
+            center = Center(id: url)
+        } label: {
             HStack {
-                Label(title, systemImage: page.icon).foregroundStyle(.primary)
+                SettingsLabel(title, systemImage: page.icon, color: .teal).foregroundStyle(.primary)
                 Spacer()
-                Image(systemName: "arrow.up.right.square").accessibilityLabel("云乐坊账号中心")
+                Image(systemName: "arrow.up.right.square").accessibilityHidden(true)
             }
         }
+        .accessibilityHint("将在云乐坊账号中心打开")
     }
 
     private func row(_ page: SecurityPage, value: String? = nil) -> some View {
@@ -113,7 +125,13 @@ struct AccountSecurityView: View {
         } label: {
             LabeledContent {
                 if let value { Text(value).multilineTextAlignment(.trailing) }
-            } label: { Label(page.rawValue, systemImage: page.icon) }
+            } label: {
+                if page == .deletion {
+                    Label(page.rawValue, systemImage: page.icon).foregroundStyle(.red).tint(.red)
+                } else {
+                    SettingsLabel(page.rawValue, systemImage: page.icon, color: page == .devices ? .indigo : .teal)
+                }
+            }
         }
     }
 }
@@ -134,6 +152,8 @@ private struct SecurityEditor: View {
     @State private var challenge: String?
     @State private var code = ""
     @State private var retryAfter = Date.distantPast
+    @State private var retrySeconds = 0
+    @FocusState private var editing: Bool
     @State private var oldPassword = ""
     @State private var password = ""
     @State private var confirmation = ""
@@ -169,7 +189,6 @@ private struct SecurityEditor: View {
                     Text("请在系统授权窗口登录上方账号。验证完成后，将返回这里管理" + (page == .deletion ? "注销申请。" : page.rawValue + "。"))
                 }
             }
-            if busy { ProgressView("正在处理…") }
             if let error {
                 Section {
                     Text(error).foregroundStyle(.red)
@@ -178,6 +197,20 @@ private struct SecurityEditor: View {
             }
         }
         .disabled(busy)
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if busy { ProgressView().accessibilityLabel("正在处理") }
+            }
+            ToolbarItemGroup(placement: .keyboard) {
+                if editing {
+                    Spacer()
+                    Button("完成") { editing = false }
+                }
+            }
+        }
+        .onChange(of: error) { if let message = $0 { UIAccessibility.post(notification: .announcement, argument: message) } }
+        .onChange(of: success) { if let message = $0 { UIAccessibility.post(notification: .announcement, argument: message) } }
         .navigationTitle(page.rawValue)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { operation?.cancel(); service = nil; clearSecrets() }
@@ -194,6 +227,7 @@ private struct SecurityEditor: View {
 
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
+        editing = false
         busy = true
         error = nil
         operation = Task { @MainActor in
@@ -235,34 +269,41 @@ private struct SecurityEditor: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .keyboardType(page == .phone ? .phonePad : .emailAddress)
                 .textContentType(page == .phone ? .telephoneNumber : .emailAddress)
+                .focused($editing)
                 .disabled(challenge != nil)
             if challenge != nil {
                 Button("修改" + page.rawValue) { challenge = nil; code = "" }
-                TextField("6 位验证码", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode)
+                TextField("6 位验证码", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($editing)
             }
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                let seconds = max(0, Int(ceil(retryAfter.timeIntervalSince(context.date))))
-                Button(seconds > 0 ? "\(seconds) 秒后可重发" : (challenge == nil ? "发送验证码" : "重新发送")) {
-                    perform {
-                        let result: ContactChallenge = try await api.call(.begin, ["channel": channel, "target": target.trimmed])
-                        challenge = result.id
-                        code = ""
-                        retryAfter = Date().addingTimeInterval(60)
-                    }
+            Button(retrySeconds > 0 ? "\(retrySeconds) 秒后可重发" : (challenge == nil ? "发送验证码" : "重新发送")) {
+                perform {
+                    let result: ContactChallenge = try await api.call(.begin, ["channel": channel, "target": target.trimmed])
+                    try checkIdentity()
+                    challenge = result.id
+                    code = ""
+                    retrySeconds = 60
+                    retryAfter = Date().addingTimeInterval(60)
                 }
-                .disabled(seconds > 0 || target.trimmed.isEmpty)
+            }
+            .disabled(retrySeconds > 0 || target.trimmed.isEmpty)
+            .task(id: retryAfter) {
+                while !Task.isCancelled {
+                    retrySeconds = max(0, Int(ceil(retryAfter.timeIntervalSinceNow)))
+                    guard retrySeconds > 0 else { return }
+                    try? await Task.sleep(for: .seconds(1))
+                }
             }
             if let challenge {
                 Button("确认绑定") {
                     perform {
-                        try await api.submit(.verify, ["channel": channel, "id": challenge, "code": code])
+                        try await api.submit(.verify, ["channel": channel, "id": challenge, "code": code.trimmed])
                         try checkIdentity()
                         clearSecrets()
                         success = page.rawValue + "已更新。换绑后可能需要重新登录。"
                         await accounts.restore()
                     }
                 }
-                .disabled(code.range(of: #"^[0-9]{6}\z"#, options: .regularExpression) == nil)
+                .disabled(code.trimmed.range(of: #"^[0-9]{6}\z"#, options: .regularExpression) == nil)
             }
         } header: { Text("新" + page.rawValue) } footer: { Text("更换已绑定的联系方式后，其他登录会话将退出。") }
     }
@@ -327,7 +368,7 @@ private struct SecurityEditor: View {
                         try await api.submit(.rename, ["id": key.id, "name": keyName.trimmed])
                         self.snapshot = try await api.call(.status)
                     }
-                }.disabled(keyName.trimmed.isEmpty || keyName.utf16.count > 64)
+                }.disabled(keyName.trimmed.isEmpty || keyName.trimmed.utf16.count > 64)
             }
             .confirmationDialog("删除通行密钥？", isPresented: Binding(get: { removeKey != nil }, set: { if !$0 { removeKey = nil } }), titleVisibility: .visible, presenting: removeKey) { key in
                 Button("删除" + key.name, role: .destructive) {
@@ -374,7 +415,13 @@ private struct SecurityEditor: View {
                             }
                         }
                     } label: {
-                        LabeledContent(provider == "apple" ? "Apple" : "微信", value: linked ? "解除绑定" : (available ? "绑定" : "暂不可用"))
+                        LabeledContent {
+                            if linked { Text("解除绑定").foregroundStyle(.red) }
+                            else if available { Text("绑定").foregroundStyle(.tint) }
+                        } label: {
+                            Text(provider == "apple" ? "Apple" : "微信").foregroundStyle(.primary)
+                            Text(linked ? "已绑定" : (available ? "未绑定" : "暂不可用"))
+                        }
                     }.disabled(!linked && !available)
                 }
             } footer: { Text("关联第三方身份不会合并账号。请保留手机号、邮箱或通行密钥等登录方式。") }
@@ -389,19 +436,11 @@ private struct SecurityEditor: View {
         }
     }
 
-    private func deviceForm(_ api: AccountSecurityService) -> some View {
+    @ViewBuilder private func deviceForm(_ api: AccountSecurityService) -> some View {
         Section {
-            ForEach(Array((sessions?.sessions ?? []).enumerated()), id: \.offset) { _, item in
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(item.current ? "本次安全验证" : (item.userAgent?.nilIfEmpty ?? "未知设备")).lineLimit(3)
-                    if let date = try? Date(item.createdAt, strategy: .iso8601.time(includingFractionalSeconds: true)) {
-                        Text(date.formatted()).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
             Button("退出其他登录会话", role: .destructive) { confirm = true }
                 .disabled(sessions?.sessions.contains(where: { !$0.current }) != true)
-        } header: { Text("最近 100 个有效会话") } footer: {
+        } footer: {
             Text("同一设备可能有多个会话。退出后仅保留本次安全验证，当前 App 也可能需要重新登录。")
         }
         .confirmationDialog("退出其他所有登录会话？", isPresented: $confirm, titleVisibility: .visible) {
@@ -413,32 +452,80 @@ private struct SecurityEditor: View {
                 }
             }
         }
+        Section("最近 100 个有效会话") {
+            ForEach(Array((sessions?.sessions ?? []).enumerated()), id: \.offset) { _, item in
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.current ? "本次安全验证" : (item.userAgent?.nilIfEmpty ?? "未知设备")).lineLimit(3)
+                    if let date = item.loginDate {
+                        Text(date.formatted()).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder private func deletionForm(_ api: AccountSecurityService) -> some View {
         if let deletion {
-            Section {
-                Text(user.displayName)
-                if let scheduled = deletion.scheduledAt {
-                    LabeledContent("预计注销", value: Date(timeIntervalSince1970: scheduled / 1000).formatted())
-                }
-                if deletion.canCancel {
-                    Button("撤销注销申请") {
-                        perform {
-                            self.deletion = try await api.call(.cancelDeletion)
-                            success = "注销申请已撤销。"
-                        }
-                    }
-                } else if deletion.status == "none" {
-                    Text("注销将影响所有使用此账号的云乐坊服务。请先备份数据，注销完成后无法恢复。")
+            Section { AccountIdentityLabel(user: user) }
+            switch deletion.phase {
+            case .available:
+                Section {
+                    Text("注销会影响使用此账号的所有云乐坊服务。请先备份数据，注销完成后无法恢复。")
                     TextField("输入“注销账号”以确认", text: $confirmation)
-                    Button("申请注销", role: .destructive) { confirm = true }.disabled(confirmation != "注销账号")
-                } else { Text(deletion.status == "attention_required" ? "注销申请需要进一步处理，请联系支持。" : "账号已进入注销流程。") }
-            }
-            .confirmationDialog("确定申请注销此账号？", isPresented: $confirm, titleVisibility: .visible) {
-                Button("提交注销申请", role: .destructive) {
-                    perform { self.deletion = try await api.call(.requestDeletion) }
+                        .autocorrectionDisabled()
+                        .focused($editing)
+                        .submitLabel(.done)
+                } header: { Text("注销前请确认") }
+                Section {
+                    Button("申请注销", role: .destructive) { editing = false; confirm = true }
+                        .disabled(confirmation.trimmed != "注销账号")
                 }
+                .confirmationDialog("确定申请注销此账号？", isPresented: $confirm, titleVisibility: .visible) {
+                    Button("提交注销申请", role: .destructive) { changeDeletion(api, cancel: false) }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("注销完成后，无法恢复「\(user.displayName)」在云乐坊的账号和数据。")
+                }
+            case .pending(let date):
+                Section {
+                    Label("已提交注销申请", systemImage: "checkmark.circle")
+                    LabeledContent("预计注销", value: date.formatted())
+                    Button("撤销注销申请") { changeDeletion(api, cancel: true) }
+                } footer: { Text("如需保留账号，请在预计注销时间前回到此页撤销申请。") }
+            case .processing:
+                Text("注销申请正在处理，已无法撤销。")
+            case .completed:
+                Text("账号已注销。")
+            case .attention:
+                Text("注销申请需要进一步处理，请前往「我的」中的「反馈与建议」联系支持。")
+            case .unknown:
+                Text("暂时无法确认注销状态。")
+                Button("重新验证并查询") { authorize() }
+            }
+            if deletion.phase != .available { Button("完成") { dismiss() } }
+        }
+    }
+
+    private func changeDeletion(_ api: AccountSecurityService, cancel: Bool) {
+        perform {
+            clearSecrets()
+            do {
+                let result: DeletionStatus = try await api.call(cancel ? .cancelDeletion : .requestDeletion)
+                try checkIdentity()
+                deletion = result
+                if cancel && result.phase == .available {
+                    success = "注销申请已撤销。"
+                } else if !cancel && result.phase == .available {
+                    error = "未能确认注销申请，请重新验证并查询状态。"
+                } else if case .pending = result.phase {
+                    if cancel { error = "注销申请仍在等待处理，请重新验证并查询状态。" }
+                    else { UIAccessibility.post(notification: .announcement, argument: "已提交注销申请") }
+                }
+            } catch {
+                // A lost response may hide a successful write. Read the status before offering another write.
+                service = nil
+                deletion = nil
+                throw error
             }
         }
     }

@@ -9,6 +9,7 @@ struct SecurityIssue: LocalizedError {
 
     init(status: Int, code: String?) {
         switch code {
+        case "step_up_required": message = "本次身份验证已过期，请重新验证后再操作。"
         case "invalid_proof": message = "未能验证第三方授权，请重新授权。"
         case "already_linked": message = "此账号已关联，请先检查现有绑定。"
         case "same_contact": message = "请填写新的联系方式。"
@@ -48,6 +49,11 @@ struct SecuritySessions: Decodable {
         let userAgent: String?
         let createdAt: String
         let current: Bool
+
+        var loginDate: Date? {
+            (try? Date(createdAt, strategy: .iso8601.time(includingFractionalSeconds: true)))
+                ?? (try? Date(createdAt, strategy: .iso8601))
+        }
     }
 }
 
@@ -55,6 +61,23 @@ struct DeletionStatus: Decodable {
     let status: String
     let canCancel: Bool
     let scheduledAt: Double?
+
+    enum Phase: Equatable {
+        case available, pending(Date), processing, completed, attention, unknown
+    }
+
+    var phase: Phase {
+        switch status {
+        case "none" where !canCancel && scheduledAt == nil: return .available
+        case "pending" where canCancel:
+            guard let scheduledAt, scheduledAt > 0 else { return .unknown }
+            return .pending(Date(timeIntervalSince1970: scheduledAt / 1000))
+        case "pending", "finalizing": return .processing
+        case "completed": return .completed
+        case "attention_required": return .attention
+        default: return .unknown
+        }
+    }
 }
 
 struct ContactChallenge: Decodable { let id: String }

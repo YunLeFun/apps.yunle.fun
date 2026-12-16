@@ -281,10 +281,33 @@ extension YunleAuthServiceTests {
     }
 
     #if os(iOS)
+    func testDeletionPhaseOnlyOffersValidActions() {
+        func phase(_ status: String, cancel: Bool = false, at: Double? = nil) -> DeletionStatus.Phase {
+            DeletionStatus(status: status, canCancel: cancel, scheduledAt: at).phase
+        }
+        XCTAssertEqual(phase("none"), .available)
+        XCTAssertEqual(phase("none", cancel: true), .unknown)
+        XCTAssertEqual(phase("pending", cancel: true, at: 1900000000000), .pending(Date(timeIntervalSince1970: 1900000000)))
+        XCTAssertEqual(phase("pending", cancel: true), .unknown)
+        XCTAssertEqual(phase("pending"), .processing)
+        XCTAssertEqual(phase("finalizing"), .processing)
+        XCTAssertEqual(phase("completed"), .completed)
+        XCTAssertEqual(phase("attention_required"), .attention)
+        XCTAssertEqual(phase("future", cancel: true), .unknown)
+    }
+
+    func testSessionDatesWithAndWithoutFractionalSeconds() throws {
+        let seconds = SecuritySessions.Entry(userAgent: nil, createdAt: "2026-01-01T00:00:00Z", current: true)
+        let precise = SecuritySessions.Entry(userAgent: nil, createdAt: "2026-01-01T00:00:00.500Z", current: true)
+        let start = try XCTUnwrap(seconds.loginDate)
+        XCTAssertEqual(try XCTUnwrap(precise.loginDate).timeIntervalSince(start), 0.5, accuracy: 0.001)
+    }
+
     func testContactCodeAndDeletionRequestsNeverShareTokens() async throws {
         let auth = "auth.yunle.fun", platform = "api.yunle.fun"
         let fixture = AuthHTTPFixture(replies: [
             (200, #"{"id":"challenge"}"#), (200, #"{"ok":true}"#),
+            (200, #"{"status":"none","canCancel":false}"#),
             (200, #"{"status":"pending","canCancel":true,"scheduledAt":1900000000000}"#),
             (200, #"{"status":"none","canCancel":false}"#)
         ])
@@ -301,16 +324,21 @@ extension YunleAuthServiceTests {
         } catch { XCTAssertEqual(error as? AccountError, .invalidResponse) }
         let challenge: ContactChallenge = try await phone.call(.begin, ["channel": "phone", "target": "13800001234"])
         try await phone.submit(.verify, ["channel": "phone", "code": "000001", "id": challenge.id])
+        let initial: DeletionStatus = try await deletion.call(.deletionStatus)
+        XCTAssertEqual(initial.status, "none")
         let pending: DeletionStatus = try await deletion.call(.requestDeletion)
         XCTAssertTrue(pending.canCancel)
+        XCTAssertEqual(pending.scheduledAt, 1900000000000)
         let cancelled: DeletionStatus = try await deletion.call(.cancelDeletion)
         XCTAssertFalse(cancelled.canCancel)
-        XCTAssertEqual(fixture.requests.map { $0.url?.host }, [auth, auth, platform, platform])
-        XCTAssertEqual(fixture.requests.map { $0.httpMethod }, ["POST", "POST", "POST", "DELETE"])
+        XCTAssertEqual(fixture.requests.map { $0.url?.host }, [auth, auth, platform, platform, platform])
+        XCTAssertEqual(fixture.requests.map { $0.httpMethod }, ["POST", "POST", "GET", "POST", "DELETE"])
         XCTAssertEqual(fixture.requests[0].url?.path, "/account/contacts/begin")
         XCTAssertEqual(try jsonBody(fixture.requests[1])["uid"], "uid")
-        XCTAssertEqual(fixture.requests[2].value(forHTTPHeaderField: "Authorization"), "Bearer delete")
-        XCTAssertEqual(fixture.requests[2].url?.path, "/v1/account/deletion")
+        for request in fixture.requests.dropFirst(2) {
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer delete")
+            XCTAssertEqual(request.url?.path, "/v1/account/deletion")
+        }
     }
     #endif
 }

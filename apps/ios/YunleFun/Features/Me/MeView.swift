@@ -9,6 +9,7 @@ struct MeView: View {
     let navigateTab: (AppTab) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var shortcutSize: CGFloat = 48
     @State private var showLogin = false
     @State private var selectedShortcut: Shortcut?
     @State private var returningEntry: Entry?
@@ -18,7 +19,7 @@ struct MeView: View {
     private enum Shortcut: Hashable { case messages, wallet, applications, workshops }
 
     private enum Entry: Hashable {
-        case security, profile, login, membership, history, accounts, settings, about, reports, help, feedback
+        case friends, code, security, profile, login, membership, history, accounts, settings, about, reports, help, feedback
         case shortcut(Shortcut)
     }
 
@@ -67,19 +68,19 @@ struct MeView: View {
             }
             if let user, user.isUsable {
                 Section {
-                    NavigationLink { FriendDirectory().id(accounts.identityGeneration) } label: {
-                        Label("我的好友", systemImage: "person.2")
+                    navigationRow("我的好友", systemImage: "person.2.fill", color: .blue, entry: .friends) {
+                        FriendDirectory().id(accounts.identityGeneration)
                     }.accessibilityIdentifier("me.friends")
                     if UserLink.valid(user.id) {
-                        NavigationLink { PersonalCodeView(user: user) } label: {
-                            Label("我的二维码", systemImage: "qrcode")
+                        navigationRow("我的二维码", systemImage: "qrcode", color: .blue, entry: .code) {
+                            PersonalCodeView(user: user)
                         }.accessibilityIdentifier("me.code")
                     }
                 }
             }
             Section {
                 HistoryEntry(history: library.browsingHistory) {
-                    navigationRow("浏览历史", systemImage: "clock.arrow.circlepath", entry: .history) {
+                    navigationRow("浏览历史", systemImage: "clock.arrow.circlepath", color: .indigo, entry: .history) {
                         BrowsingHistoryView(history: library.browsingHistory)
                     }
                     .accessibilityIdentifier("me.history")
@@ -87,26 +88,28 @@ struct MeView: View {
                 // A user who removed their active account can still switch to another saved account.
                 if !accounts.overview.users.isEmpty {
                     if let user {
-                        navigationRow("账号与安全", systemImage: "lock.shield", entry: .security) {
+                        navigationRow("账号与安全", systemImage: "lock.shield", color: .teal, entry: .security) {
                             AccountSecurityView(user: user).id(user.id)
                         }
+                        .accessibilityIdentifier("me.security")
                     }
-                    navigationRow("账号管理", systemImage: "person.2", entry: .accounts) { AccountManagementView() }
+                    navigationRow("账号管理", systemImage: "person.crop.circle", color: .teal, entry: .accounts) { AccountManagementView() }
+                        .accessibilityIdentifier("me.accounts")
                 }
             }
             Section("支持") {
-                navigationRow("使用帮助", systemImage: "questionmark.circle", entry: .help) {
+                navigationRow("使用帮助", systemImage: "questionmark.circle", color: .blue, entry: .help) {
                     HelpView(logs: diagnostics, accounts: accounts, navigateTab: navigateTab)
                 }
                 .accessibilityIdentifier("me.help")
-                navigationRow("反馈与建议", systemImage: "bubble.left.and.bubble.right", entry: .feedback) {
+                navigationRow("反馈与建议", systemImage: "bubble.left.and.bubble.right", color: .blue, entry: .feedback) {
                     FeedbackView(logs: diagnostics, accounts: accounts)
                 }
                 .accessibilityIdentifier("me.feedback")
                 if user != nil {
-                    navigationRow("我的举报", systemImage: "flag", entry: .reports) { MyReportsView() }
+                    navigationRow("我的举报", systemImage: "flag", color: .blue, entry: .reports) { MyReportsView() }
                 }
-                navigationRow("关于云乐坊", systemImage: "info.circle", entry: .about) { AboutView() }
+                navigationRow("关于云乐坊", systemImage: "info.circle", color: .gray, entry: .about) { AboutView() }
                     .accessibilityIdentifier("me.about")
             }
         }
@@ -176,9 +179,6 @@ struct MeView: View {
     @ViewBuilder private var shortcuts: some View {
         shortcut(.messages, "消息", systemImage: "tray.fill", color: .blue)
             .accessibilityIdentifier("me.messages")
-            .overlay(alignment: .topTrailing) {
-                if badges.hasUnread { Circle().fill(.red).frame(width: 10, height: 10).accessibilityHidden(true) }
-            }
             .accessibilityValue(badges.hasUnread ? "有未读消息" : "")
         shortcut(.wallet, "钱包", systemImage: "wallet.pass.fill", color: .teal)
         shortcut(.applications, "我的应用", systemImage: "square.and.pencil", color: .indigo)
@@ -190,7 +190,13 @@ struct MeView: View {
             NavigationLink {
                 shortcutDestination(item).onAppear { returningEntry = .shortcut(item); focusedEntry = nil }
             } label: {
-                navigationLabel(title, systemImage: systemImage, color: color)
+                HStack {
+                    SettingsLabel(title, systemImage: systemImage, color: color)
+                    if item == .messages && badges.hasUnread {
+                        Spacer()
+                        Text("未读").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
+                }
             }
             .accessibilityFocused($focusedEntry, equals: .shortcut(item))
         } else {
@@ -198,12 +204,17 @@ struct MeView: View {
             Button { selectedShortcut = item } label: {
                 VStack(spacing: 7) {
                     Image(systemName: systemImage)
-                        .font(.system(size: 23, weight: .medium))
+                        .font(.system(size: shortcutSize * 0.48, weight: .medium))
                         .symbolRenderingMode(.monochrome)
                         .foregroundStyle(color)
-                        .frame(width: 48, height: 48)
+                        .frame(width: shortcutSize, height: shortcutSize)
                         .background(color.opacity(colorScheme == .dark ? 0.2 : 0.1),
-                                    in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                                    in: RoundedRectangle(cornerRadius: shortcutSize * 0.31, style: .continuous))
+                        .overlay(alignment: .topTrailing) {
+                            if item == .messages && badges.hasUnread {
+                                Circle().fill(.red).frame(width: 10, height: 10)
+                            }
+                        }
                         .accessibilityHidden(true)
                     Text(title).font(.footnote).foregroundStyle(Color.primary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -216,26 +227,12 @@ struct MeView: View {
         }
     }
 
-    private func navigationRow<Destination: View>(_ title: String, systemImage: String, entry: Entry,
+    private func navigationRow<Destination: View>(_ title: String, systemImage: String, color: Color, entry: Entry,
                                                   @ViewBuilder destination: @escaping () -> Destination) -> some View {
         NavigationLink { destination().onAppear { returningEntry = entry; focusedEntry = nil } } label: {
-            navigationLabel(title, systemImage: systemImage, color: .secondary)
+            SettingsLabel(title, systemImage: systemImage, color: color)
         }
         .accessibilityFocused($focusedEntry, equals: entry)
-    }
-
-    @ViewBuilder private func navigationLabel(_ title: String, systemImage: String, color: Color) -> some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            Text(title).font(.body).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
-        } else {
-            Label {
-                Text(title).font(.body).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: systemImage)
-                    .symbolRenderingMode(.monochrome)
-                    .foregroundStyle(color)
-            }
-        }
     }
 
     private var loginButton: some View {
@@ -281,6 +278,7 @@ private struct HistoryEntry<Content: View>: View {
 }
 
 struct SettingsView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var runtime: NativeWebRuntime
     @EnvironmentObject private var library: HomeLibrary
     @EnvironmentObject private var accounts: AccountStore
@@ -296,17 +294,20 @@ struct SettingsView: View {
         Form {
             Section("外观") {
                 if UIApplication.shared.supportsAlternateIcons {
-                    Toggle("夜空图标", isOn: Binding(get: { nightIcon }, set: { enabled in
+                    Toggle(isOn: Binding(get: { nightIcon }, set: { enabled in
+                        nightIcon = enabled
+                        iconError = false
                         changingIcon = true
                         Task { @MainActor in
-                            defer { changingIcon = false }
+                            defer {
+                                nightIcon = UIApplication.shared.alternateIconName == "NightIcon"
+                                changingIcon = false
+                            }
                             do {
                                 try await UIApplication.shared.setAlternateIconName(enabled ? "NightIcon" : nil)
-                                nightIcon = UIApplication.shared.alternateIconName == "NightIcon"
-                                iconError = false
                             } catch { iconError = true }
                         }
-                    }))
+                    })) { SettingsLabel("夜空图标", systemImage: "moon.stars.fill", color: .indigo) }
                     .disabled(changingIcon)
                     if iconError { Text("更换图标失败，请稍后重试。").foregroundStyle(.secondary) }
                 }
@@ -345,8 +346,10 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Toggle("截屏后显示反馈入口", isOn: $screenshotFeedbackEnabled)
-                    .accessibilityIdentifier("settings.screenshot-feedback")
+                Toggle(isOn: $screenshotFeedbackEnabled) {
+                    SettingsLabel("截屏后显示反馈入口", systemImage: "camera.viewfinder", color: .blue)
+                }
+                .accessibilityIdentifier("settings.screenshot-feedback")
             } header: {
                 Text("反馈")
             } footer: {
@@ -354,6 +357,12 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("设置")
+        .onChange(of: scenePhase) { phase in
+            if phase == .active && !changingIcon { nightIcon = UIApplication.shared.alternateIconName == "NightIcon" }
+        }
+        .onChange(of: iconError) { failed in
+            if failed { UIAccessibility.post(notification: .announcement, argument: "更换图标失败，请稍后重试。") }
+        }
         .confirmationDialog("清空最近使用记录？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清空记录", role: .destructive) { library.clearRecent() }
         } message: { Text("云居里的应用会继续保留。") }
@@ -365,7 +374,6 @@ struct AboutView: View {
 
     @State private var website: Website?
     @State private var copyNotice: String?
-    @AccessibilityFocusState(for: .voiceOver) private var noticeFocused: Bool
 
     private struct Website: Identifiable {
         let url: URL
@@ -386,12 +394,12 @@ struct AboutView: View {
                 website = Website(url: url)
             } copyOfficialAccount: { name in
                 UIPasteboard.general.string = name
-                copyNotice = "公众号名称已复制，请在微信中搜索“\(name)”。"
+                let notice = "公众号名称已复制，请在微信中搜索“\(name)”。"
+                copyNotice = notice
+                UIAccessibility.post(notification: .announcement, argument: notice)
             }
             if let copyNotice {
-                Text(copyNotice)
-                    .accessibilityFocused($noticeFocused)
-                    .accessibilityIdentifier("support.notice")
+                Section { Text(copyNotice).accessibilityIdentifier("support.notice") }
             }
             SupportAppsSection(currentProductID: "yunlefun") { url in
                 openURL(url)
@@ -403,6 +411,5 @@ struct AboutView: View {
         }
         .navigationTitle("关于")
         .sheet(item: $website) { SafariView(url: $0.url) }
-        .onChange(of: copyNotice) { noticeFocused = $0 != nil }
     }
 }

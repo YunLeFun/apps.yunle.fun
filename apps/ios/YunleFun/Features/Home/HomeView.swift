@@ -13,13 +13,14 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("home.showRecent") private var showRecent = true
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var searchText = ""
     @State private var editing = false
     @State private var isRefreshing = false
-    @State private var showScanner = false
     @State private var removals = 0
     @State private var openFolder: HomeFolderSelection?
     @State private var pinChanges = 0
     let browse: () -> Void
+    @Environment(\.openHomeRoute) private var openRoute
 
     /// Everything that changes the visible grid; animating on it lets icons
     /// glide into place after add / remove / pin instead of jumping.
@@ -44,7 +45,9 @@ struct HomeView: View {
 
     var body: some View {
         Group {
-            if let issue = library.storageError {
+            if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                HomeResults(query: searchText)
+            } else if let issue = library.storageError {
                 ScrollView {
                     ContentStateView(title: "云居需要一点帮助", systemImage: "externaldrive.badge.exclamationmark", message: issue,
                                      actionTitle: "重试") {
@@ -120,6 +123,10 @@ struct HomeView: View {
         .haptic(.selection, trigger: pinChanges)
         .refreshable { await refreshHome() }
         .navigationTitle("云居")
+        .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: Text(dynamicTypeSize.isAccessibilitySize ? "搜索" : "搜索应用、游戏、用户和功能"))
+        .modifier(HomeSearchSuggestions(query: $searchText))
+        .onChange(of: accounts.identityGeneration) { _ in searchText = "" }
         // Read membership once per identity, and again when it is unknown or stale on returning to the app.
         .task(id: "\(accounts.identityGeneration)|\(assistantRollout.rollout.audience.rawValue)") { await loadMembership() }
         .onChange(of: scenePhase) {
@@ -130,9 +137,14 @@ struct HomeView: View {
                 }
             }
         }
-        .sheet(isPresented: $showScanner) { QRScannerView(purpose: .general) }
         .sheet(item: $openFolder) { HomeFolderView(folderID: $0.id) }
         .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                if library.canUndoLayout {
+                    Button { library.undoLayout() } label: { Label("撤销上次编辑", systemImage: "arrow.uturn.backward") }
+                        .keyboardShortcut("z", modifiers: .command)
+                }
+            }
             ToolbarItem(placement: .navigationBarLeading) {
                 if showsAssistant {
                     NavigationLink { AssistantView() } label: { Label("AI 助手", systemImage: "sparkles").labelStyle(.iconOnly) }
@@ -140,15 +152,13 @@ struct HomeView: View {
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button(action: browse) { Label("添加应用", systemImage: "plus").labelStyle(.iconOnly) }
-                    .accessibilityIdentifier("home.add")
-            }
-            ToolbarItem(placement: .navigationBarTrailing) {
                 if editing {
                     Button("完成") { withAnimation(Motion.fade) { editing = false } }
                         .accessibilityIdentifier("home.edit.done")
                 } else if dynamicTypeSize.isAccessibilitySize {
-                    NavigationLink { HomeOptionsView(editing: $editing) } label: {
+                    NavigationLink { HomeOptionsView { dismiss in
+                        homeActions(edit: { enterEditing(); dismiss() }, add: { dismiss(); browse() })
+                    } } label: {
                         optionsLabel
                     }
                     .accessibilityLabel("云居选项")
@@ -156,27 +166,36 @@ struct HomeView: View {
                     .accessibilityIdentifier("home.options")
                 } else {
                     Menu {
-                        Button { showScanner = true } label: { Label("扫一扫", systemImage: "qrcode.viewfinder") }
-                            .accessibilityIdentifier("home.scan")
-                        if !library.snapshot.configuration.installedApps.isEmpty {
-                            Button(action: enterEditing) { Label("编辑云居", systemImage: "square.and.pencil") }
-                        }
-                        if accounts.user != nil || sync.supportsICloud {
-                            NavigationLink { HomeSyncSettingsView() } label: {
-                                Label(sync.message, systemImage: "icloud")
-                            }
-                        }
-                        if !runtime.applications.isEmpty {
-                            NavigationLink { RunningApplicationsView() } label: {
-                                Label("正在运行（\(runtime.applications.count)）", systemImage: "square.stack")
-                            }
-                        }
+                        homeActions(edit: enterEditing, add: browse)
                     } label: { optionsLabel }
                     .accessibilityLabel("云居选项")
                     .accessibilityValue(showsSyncActivity ? "正在同步云居" : (showsCatalogActivity ? "正在载入应用信息" : ""))
                     .accessibilityIdentifier("home.options")
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func homeActions(edit: @escaping () -> Void, add: @escaping () -> Void) -> some View {
+        Button { openRoute(.feature(.scan)) } label: { Label("扫一扫", systemImage: "qrcode.viewfinder") }
+            .accessibilityIdentifier("home.scan")
+        Button(action: add) { Label("添加应用", systemImage: "square.grid.2x2") }
+            .accessibilityIdentifier("home.add")
+        Button { openRoute(.feature(.friends)) } label: { Label("添加好友", systemImage: "person.badge.plus") }
+            .accessibilityIdentifier("home.friends")
+        Button { openRoute(.feature(.join)) } label: { Label("加入房间", systemImage: "person.2.badge.plus") }
+            .accessibilityIdentifier("home.join")
+        Divider()
+        if !library.snapshot.configuration.installedApps.isEmpty || !library.snapshot.configuration.dockApps.isEmpty {
+            Button(action: edit) { Label("编辑云居", systemImage: "square.and.pencil") }
+        }
+        if !runtime.applications.isEmpty {
+            NavigationLink { RunningApplicationsView() } label: {
+                Label("正在运行（\(runtime.applications.count)）", systemImage: "square.stack")
+            }
+        }
+        if accounts.user != nil || sync.supportsICloud {
+            NavigationLink { HomeSyncSettingsView() } label: { Label(sync.message, systemImage: "icloud") }
         }
     }
 
@@ -203,7 +222,7 @@ struct HomeView: View {
                     .accessibilityHidden(true)
                     .accessibilityIdentifier("home.sync.progress")
             } else {
-                Image(systemName: "ellipsis")
+                Image(systemName: "plus")
             }
         }
         .frame(width: 24, height: 24)
@@ -614,38 +633,19 @@ private struct HomeButtonStyle: ViewModifier {
     }
 }
 
-private struct HomeOptionsView: View {
-    @EnvironmentObject private var library: HomeLibrary
-    @EnvironmentObject private var runtime: NativeWebRuntime
-    @EnvironmentObject private var accounts: AccountStore
-    @EnvironmentObject private var sync: HomeSyncCoordinator
+private struct HomeOptionsView<Actions: View>: View {
     @Environment(\.dismiss) private var dismiss
-    @Binding var editing: Bool
-    @State private var showScanner = false
+    @ViewBuilder let actions: (DismissAction) -> Actions
 
     var body: some View {
-        List {
-            Button { showScanner = true } label: { Label("扫一扫", systemImage: "qrcode.viewfinder") }
-                .accessibilityIdentifier("home.scan")
-            if !library.snapshot.configuration.installedApps.isEmpty {
-                Button { editing = true; dismiss() } label: { Label("编辑云居", systemImage: "square.and.pencil") }
-            }
-            if accounts.user != nil || sync.supportsICloud {
-                NavigationLink { HomeSyncSettingsView() } label: { Label(sync.message, systemImage: "icloud") }
-            }
-            if !runtime.applications.isEmpty {
-                NavigationLink { RunningApplicationsView() } label: {
-                    Label("正在运行（\(runtime.applications.count)）", systemImage: "square.stack")
-                }
-            }
-        }
-        .navigationTitle("云居选项")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showScanner) { QRScannerView(purpose: .general) }
+        List { actions(dismiss) }
+            .navigationTitle("云居选项")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
 private struct RunningApplicationsView: View {
+    @State private var confirmClose = false
     @EnvironmentObject private var runtime: NativeWebRuntime
     @EnvironmentObject private var catalog: CatalogStore
     @EnvironmentObject private var library: HomeLibrary
@@ -659,7 +659,15 @@ private struct RunningApplicationsView: View {
             }
             ForEach(runtime.applications) { app in
                 Button { runtime.open(app, catalog: catalog, library: library) } label: {
-                    ApplicationRow(application: app).foregroundStyle(.primary)
+                    HStack {
+                        if let image = runtime.thumbnail(for: app) {
+                            Image(uiImage: image).resizable().scaledToFill()
+                                .frame(width: 54, height: 76, alignment: .top)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .accessibilityHidden(true)
+                        }
+                        ApplicationRow(application: app).foregroundStyle(.primary)
+                    }
                 }
                 .accessibilityIdentifier("home.running.application.\(app.id)")
                 .swipeActions {
@@ -669,6 +677,14 @@ private struct RunningApplicationsView: View {
         }
         .accessibilityIdentifier("home.running.list")
         .navigationTitle("正在运行")
+        .toolbar {
+            if !runtime.applications.isEmpty {
+                Button("全部关闭") { confirmClose = true }
+            }
+        }
+        .confirmationDialog("未保存的内容可能丢失", isPresented: $confirmClose, titleVisibility: .visible) {
+            Button("全部关闭", role: .destructive) { runtime.applications.forEach { runtime.end($0) } }
+        }
     }
 }
 
@@ -757,5 +773,148 @@ extension HomeStatusStrip where Actions == EmptyView {
         self.stacksActions = stacksActions
         self.refresh = refresh
         self.actions = { EmptyView() }
+    }
+}
+
+struct HomeResults: View {
+    @EnvironmentObject private var accounts: AccountStore
+    private func remember() { SearchRecents(accounts.user?.id).save(query) }
+    @Environment(\.openHomeRoute) private var openRoute
+    let query: String
+    @EnvironmentObject private var library: HomeLibrary
+    @EnvironmentObject private var catalog: CatalogStore
+    @EnvironmentObject private var games: NativeGameCatalogStore
+
+    var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let local = library.snapshot.applications + library.snapshot.dockApplications + library.snapshot.recentApplications
+        let apps = Self.results(local: local, catalog: catalog.applications, term: term)
+        let authors = Set(catalog.applications.compactMap(\.ownerLogin)).filter {
+            $0.localizedStandardContains(term) && DeveloperProfile.normalizedLogin($0) == $0
+        }.sorted()
+        let matches = games.games.filter { game in
+            game.name.localizedStandardContains(term) || game.launchModes.contains { $0.title.localizedStandardContains(term) }
+        }
+        let features = HomeFeature.allCases.filter { $0 != .search && (term.isEmpty || $0.matches(term)) }
+        let room = try? NativeGameRoomIntent(input: term)
+        let url = URL(string: term)
+        let route = url.flatMap(HomeRoute.parse)
+        let destination = url.flatMap(NativeLink.destination)
+        let userID = UserLink.identifier(term)
+        List {
+            if let route {
+                Button("打开站内链接") { openRoute(route) }
+            } else if let room {
+                Button("打开房间 \(room.inviteCode)") { openRoute(.link(room.url)) }
+            } else if let destination {
+                NavigationLink("打开站内页面") { NativeDestinationView(destination: destination) }
+            }
+            if let userID, destination == nil {
+                NavigationLink { SocialProfileView(identifier: userID) } label: {
+                    Label("查找用户「\(userID)」", systemImage: "person.crop.circle")
+                }
+            }
+            if !features.isEmpty {
+                Section("功能") {
+                    ForEach(features) { value in
+                        Button { remember(); openRoute(.feature(value)) } label: {
+                            Label(value.label.title, systemImage: value.label.icon)
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("home.search." + value.rawValue)
+                    }
+                }
+            }
+            if !matches.isEmpty {
+                Section("游戏") {
+                    ForEach(matches) { game in
+                        Menu(game.name) {
+                            ForEach(game.availableModes) { mode in
+                                Button(mode.title) { remember(); launch(game, mode) }
+                            }
+                        }.disabled(game.availableModes.isEmpty)
+                    }
+                }
+            }
+            ForEach(apps) { app in
+                NavigationLink { ApplicationDetailView(application: app).onAppear { remember() } } label: { ApplicationRow(application: app) }
+            }
+            if !authors.isEmpty {
+                Section("开发者") {
+                    ForEach(authors, id: \.self) { login in
+                        NavigationLink(login) { DeveloperApplicationsView(login: login) }
+                    }
+                }
+            }
+            if features.isEmpty && userID == nil && room == nil && route == nil && destination == nil && matches.isEmpty && authors.isEmpty && apps.isEmpty { Text("没有找到匹配内容") }
+        }
+    }
+
+    @Environment(\.homeGameLaunch) private var launch
+
+    static func results(local: [CloudApplication], catalog: [CloudApplication], term: String) -> [CloudApplication] {
+        var seen = Set<String>()
+        return (local + catalog).filter { $0.matches(term) && seen.insert($0.id).inserted }
+    }
+}
+
+private struct HomeGameLaunch: EnvironmentKey {
+    static let defaultValue: (NativeGame, NativeGameMode) -> Void = { _, _ in }
+}
+
+extension EnvironmentValues {
+    var homeGameLaunch: (NativeGame, NativeGameMode) -> Void {
+        get { self[HomeGameLaunch.self] }
+        set { self[HomeGameLaunch.self] = newValue }
+    }
+}
+
+struct SearchRecents {
+    let defaults: UserDefaults
+    private let key: String
+    init(_ uid: String?, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        key = "home.recentSearch." + (uid.map { "user." + $0 } ?? "guest")
+    }
+    var items: [String] { defaults.stringArray(forKey: key) ?? [] }
+    func clear() { defaults.removeObject(forKey: key) }
+    func save(_ input: String) {
+        let term = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...40).contains(term.count), (try? NativeGameRoomIntent(input: term)) == nil,
+              term.allSatisfy({ $0.isLetter || $0 == " " }) else { return }
+        defaults.set(Array(([term] + items.filter { $0.caseInsensitiveCompare(term) != .orderedSame }).prefix(8)), forKey: key)
+    }
+}
+
+struct HomeSearchSuggestions: ViewModifier {
+    @Binding var query: String
+    @EnvironmentObject private var accounts: AccountStore
+    @Environment(\.openHomeRoute) private var openRoute
+    @State private var recent: [String] = []
+    private var store: SearchRecents { SearchRecents(accounts.user?.id) }
+
+    func body(content: Content) -> some View {
+        content.searchSuggestions {
+            if query.isEmpty {
+                if !recent.isEmpty {
+                    Section("最近搜索") {
+                        ForEach(recent, id: \.self) { term in
+                            Label(term, systemImage: "clock").searchCompletion(term)
+                        }
+                        Button("清空最近搜索") { store.clear(); recent = [] }
+                    }
+                }
+                Section("快捷功能") {
+                    ForEach([HomeFeature.scan, .friends, .join, .create]) { feature in
+                        Button { openRoute(.feature(feature)) } label: {
+                            Label(feature.label.title, systemImage: feature.label.icon)
+                        }
+                    }
+                }
+            }
+        }
+        .onSubmit(of: .search) { store.save(query); recent = store.items }
+        .task(id: accounts.identityGeneration) { recent = store.items }
+        .onChange(of: query) { if $0.isEmpty { recent = store.items } }
     }
 }

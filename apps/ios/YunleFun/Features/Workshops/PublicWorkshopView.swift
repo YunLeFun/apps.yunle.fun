@@ -112,7 +112,7 @@ struct WorkshopLookupView: View {
                 Button { showScanner = true } label: { Label("扫描工坊二维码", systemImage: "qrcode.viewfinder") }
             }
         }
-        .sheet(isPresented: $showScanner) { QRScannerView(purpose: .workshop) }
+        .fullScreenCover(isPresented: $showScanner) { QRScannerView(purpose: .workshop) }
         .navigationDestination(isPresented: $showWorkshop) { if let destination { PublicWorkshopView(id: destination) } }
     }
     private func open() {

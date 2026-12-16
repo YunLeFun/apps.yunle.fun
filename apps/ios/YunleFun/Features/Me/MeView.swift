@@ -14,6 +14,7 @@ struct MeView: View {
     @State private var returningEntry: Entry?
     @AccessibilityFocusState(for: .voiceOver) private var focusedEntry: Entry?
 
+    @EnvironmentObject private var badges: SocialBadges
     private enum Shortcut: Hashable { case messages, wallet, applications, workshops }
 
     private enum Entry: Hashable {
@@ -63,6 +64,18 @@ struct MeView: View {
                     }
                 }
             }
+            if let user, user.isUsable {
+                Section {
+                    NavigationLink { FriendDirectory().id(accounts.identityGeneration) } label: {
+                        Label("我的好友", systemImage: "person.2")
+                    }.accessibilityIdentifier("me.friends")
+                    if UserLink.valid(user.id) {
+                        NavigationLink { PersonalCodeView(user: user) } label: {
+                            Label("我的二维码", systemImage: "qrcode")
+                        }.accessibilityIdentifier("me.code")
+                    }
+                }
+            }
             Section {
                 HistoryEntry(history: library.browsingHistory) {
                     navigationRow("浏览历史", systemImage: "clock.arrow.circlepath", entry: .history) {
@@ -79,7 +92,6 @@ struct MeView: View {
                     }
                     navigationRow("账号管理", systemImage: "person.2", entry: .accounts) { AccountManagementView() }
                 }
-                navigationRow("设置", systemImage: "gearshape", entry: .settings) { SettingsView() }
             }
             Section("支持") {
                 navigationRow("使用帮助", systemImage: "questionmark.circle", entry: .help) {
@@ -94,12 +106,22 @@ struct MeView: View {
                     navigationRow("我的举报", systemImage: "flag", entry: .reports) { MyReportsView() }
                 }
                 navigationRow("关于云乐坊", systemImage: "info.circle", entry: .about) { AboutView() }
+                    .accessibilityIdentifier("me.about")
             }
         }
         .accessibilityIdentifier("me.root")
-        // Keep the back button label on pushed screens without reserving a title bar here.
-        .navigationTitle("我")
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("我的")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                NavigationLink {
+                    SettingsView().onAppear { returningEntry = .settings; focusedEntry = nil }
+                } label: {
+                    Label("设置", systemImage: "gearshape")
+                }
+                .accessibilityFocused($focusedEntry, equals: .settings)
+            }
+        }
         .navigationDestination(isPresented: Binding(
             get: { selectedShortcut != nil },
             set: { if !$0 { selectedShortcut = nil } }
@@ -153,6 +175,10 @@ struct MeView: View {
     @ViewBuilder private var shortcuts: some View {
         shortcut(.messages, "消息", systemImage: "tray.fill", color: .blue)
             .accessibilityIdentifier("me.messages")
+            .overlay(alignment: .topTrailing) {
+                if badges.hasUnread { Circle().fill(.red).frame(width: 10, height: 10).accessibilityHidden(true) }
+            }
+            .accessibilityValue(badges.hasUnread ? "有未读消息" : "")
         shortcut(.wallet, "钱包", systemImage: "wallet.pass.fill", color: .teal)
         shortcut(.applications, "我的应用", systemImage: "square.and.pencil", color: .indigo)
         shortcut(.workshops, "个人工坊", systemImage: "hammer.fill", color: .blue)
@@ -261,10 +287,28 @@ struct SettingsView: View {
     @AppStorage("home.showRecent") private var showRecent = true
     @AppStorage(ScreenshotFeedbackPromptState.preferenceKey) private var screenshotFeedbackEnabled = true
     @State private var confirmClear = false
+    @State private var nightIcon = UIApplication.shared.alternateIconName == "NightIcon"
+    @State private var iconError = false
+    @State private var changingIcon = false
 
     var body: some View {
         Form {
             Section("外观") {
+                if UIApplication.shared.supportsAlternateIcons {
+                    Toggle("夜空图标", isOn: Binding(get: { nightIcon }, set: { enabled in
+                        changingIcon = true
+                        Task { @MainActor in
+                            defer { changingIcon = false }
+                            do {
+                                try await UIApplication.shared.setAlternateIconName(enabled ? "NightIcon" : nil)
+                                nightIcon = UIApplication.shared.alternateIconName == "NightIcon"
+                                iconError = false
+                            } catch { iconError = true }
+                        }
+                    }))
+                    .disabled(changingIcon)
+                    if iconError { Text("更换图标失败，请稍后重试。").foregroundStyle(.secondary) }
+                }
                 Picker(selection: $appearance) {
                     ForEach(AppAppearance.allCases) { Text($0.label).tag($0) }
                 } label: { SettingsLabel("显示模式", systemImage: "circle.lefthalf.filled", color: .blue) }
@@ -318,6 +362,15 @@ struct SettingsView: View {
 struct AboutView: View {
     @Environment(\.openURL) private var openURL
 
+    @State private var website: Website?
+    @State private var copyNotice: String?
+    @AccessibilityFocusState(for: .voiceOver) private var noticeFocused: Bool
+
+    private struct Website: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
     var body: some View {
         Form {
             Section {
@@ -325,14 +378,30 @@ struct AboutView: View {
                 Text("在工坊发现云应用，把喜欢的带回云居。").foregroundStyle(.secondary)
                 LabeledContent("版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             }
-            Section {
-                Link("隐私政策", destination: URL(string: "https://www.yunle.fun/docs/privacy-policy")!)
-                Link("服务条款", destination: URL(string: "https://www.yunle.fun/docs/terms-of-service")!)
+            Section("本版更新") {
+                Text("下拉云居搜索应用和开发者，编辑后可撤销上一步。在正在运行列表中可一次结束所有会话。")
+            }
+            SupportSocialSection { url in
+                website = Website(url: url)
+            } copyOfficialAccount: { name in
+                UIPasteboard.general.string = name
+                copyNotice = "公众号名称已复制，请在微信中搜索“\(name)”。"
+            }
+            if let copyNotice {
+                Text(copyNotice)
+                    .accessibilityFocused($noticeFocused)
+                    .accessibilityIdentifier("support.notice")
             }
             SupportAppsSection(currentProductID: "yunlefun") { url in
                 openURL(url)
             }
+            Section {
+                Link("隐私政策", destination: SupportContactLinks.privacy)
+                Link("服务条款", destination: SupportContactLinks.terms)
+            }
         }
         .navigationTitle("关于")
+        .sheet(item: $website) { SafariView(url: $0.url) }
+        .onChange(of: copyNotice) { noticeFocused = $0 != nil }
     }
 }

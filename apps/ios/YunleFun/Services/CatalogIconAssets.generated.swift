@@ -41,7 +41,7 @@ enum CatalogIconAssets {
         "wc-github-corners": Asset(official: nil, thumbnail: "https://yunlefun-cos-1253292018.cos.ap-shanghai.myqcloud.com/desktop/app-icons/v1/wc-github-corners.webp"),
         "web-resume": Asset(official: "https://raw.githubusercontent.com/YunYouJun/web-resume/e56147cac81cb89d390eb1a04cf05ea0e83b82c6/apps/web/public/img/icons/web-resume-app-icon.svg", thumbnail: "https://yunlefun-cos-1253292018.cos.ap-shanghai.myqcloud.com/desktop/app-icons/v2/web-resume.webp"),
         "wenta": Asset(official: "https://wenta.yunle.fun/brand/wenta-app-icon.svg", thumbnail: "https://yunlefun-cos-1253292018.cos.ap-shanghai.myqcloud.com/desktop/app-icons/v1/wenta.webp"),
-        "yunjian": Asset(official: "https://7975-yunlefun-8g7ybcxc7345c490-1325586649.tcb.qcloud.la/catalog-icons/cms-app-icon-v2.svg", thumbnail: "https://yunlefun-cos-1253292018.cos.ap-shanghai.myqcloud.com/desktop/app-icons/v1/yunjian.webp"),
+        "yunjian": Asset(official: "https://raw.githubusercontent.com/YunLeFun/icons/cf3b05edf027e75641cb153f6cb98fca91137567/packages/icons/svg/cms-app-icon.svg", thumbnail: "https://yunlefun-cos-1253292018.cos.ap-shanghai.myqcloud.com/desktop/app-icons/v1/yunjian.webp"),
     ]
     static let byOrigin: [String: WebsiteAsset] = [
         "https://admin.yunle.fun": WebsiteAsset(url: "https://raw.githubusercontent.com/YunLeFun/icons/73c6a0173e79cd0e8a12403b6b469f450f3061d7/packages/icons/svg/brand-app-icon.svg", role: .appIcon, revision: "b9983de18b6998a15f216041423eb6bf5da0023bc1f27e1517c4a5e1e0442c99"),

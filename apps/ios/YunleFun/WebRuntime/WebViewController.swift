@@ -176,6 +176,12 @@ class WebViewController: UIViewController {
     }
 
     private var previewImage = ""
+    var sessionThumbnail: UIImage? {
+        let prefix = "data:image/jpeg;base64,"
+        guard previewImage.hasPrefix(prefix),
+              let data = Data(base64Encoded: String(previewImage.dropFirst(prefix.count))) else { return nil }
+        return UIImage(data: data)
+    }
     private var minimizePending = false
     private var minimizeGeneration = 0
     private var webView: WKWebView!

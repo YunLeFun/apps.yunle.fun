@@ -285,7 +285,7 @@ final class NativeVoiceOverTests: XCTestCase {
             screenshot.name = "voiceover-help-expanded-faq-\(large ? "largest" : "standard")"
             screenshot.lifetime = .keepAlways; add(screenshot)
 
-            try seek("我", service: voiceOver, speech: speech, forward: false, labelBoundary: true)
+            try seek("我的", service: voiceOver, speech: speech, forward: false, labelBoundary: true)
             app.navigationBars["帮助"].buttons.element(boundBy: 0).doubleTap()
             XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
             expectFocus("使用帮助", service: voiceOver, speech: speech)
@@ -329,7 +329,7 @@ final class NativeVoiceOverTests: XCTestCase {
             copiedScreenshot.name = "voiceover-feedback-copy-email-\(large ? "largest" : "standard")"
             copiedScreenshot.lifetime = .keepAlways; add(copiedScreenshot)
 
-            try seek("我", service: voiceOver, speech: speech, forward: false, labelBoundary: true)
+            try seek("我的", service: voiceOver, speech: speech, forward: false, labelBoundary: true)
             app.navigationBars["反馈与建议"].buttons.element(boundBy: 0).doubleTap()
             XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
             expectFocus("反馈与建议", service: voiceOver, speech: speech)
@@ -340,18 +340,18 @@ final class NativeVoiceOverTests: XCTestCase {
         guard #available(iOS 27, *) else { throw XCTSkip("VoiceOver service requires iOS 27") }
         let app = try guestApp(tab: "我", large: large)
         try withVoiceOver(app: app, name: "me-\(large ? "largest" : "standard")") { voiceOver, speech in
+            try seek("设置", service: voiceOver, speech: speech)
+            app.buttons["设置"].doubleTap()
+            XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+            try seek("显示模式", service: voiceOver, speech: speech)
+            try seek("我的", service: voiceOver, speech: speech, forward: false, labelBoundary: true)
+            app.navigationBars["设置"].buttons.element(boundBy: 0).doubleTap()
+            XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
+            expectFocus("设置", service: voiceOver, speech: speech)
             try seek("登录云乐坊", service: voiceOver, speech: speech)
             if app.buttons["me.history"].exists {
                 try next("浏览历史", service: voiceOver, speech: speech)
             }
-            try next("设置", service: voiceOver, speech: speech)
-            app.buttons["设置"].doubleTap()
-            XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
-            try seek("显示模式", service: voiceOver, speech: speech)
-            try seek("我", service: voiceOver, speech: speech, forward: false, labelBoundary: true)
-            app.navigationBars["设置"].buttons.element(boundBy: 0).doubleTap()
-            XCTAssertTrue(app.collectionViews["me.root"].waitForExistence(timeout: 5))
-            expectFocus("设置", service: voiceOver, speech: speech)
             for label in ["支持", "使用帮助", "反馈与建议", "关于云乐坊"] {
                 try next(label, service: voiceOver, speech: speech)
             }

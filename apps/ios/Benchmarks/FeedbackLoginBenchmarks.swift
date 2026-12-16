@@ -1,15 +1,12 @@
-import Darwin
 import Foundation
 import UIKit
 import XCTest
 
 /// Explicit simulator journeys against the real Benchmark app and auth service.
-/// Run the canary alone and audit its complete xcresult before enabling real input.
+/// The runner never handles a password. Managed sign-in uses the system browser.
 @MainActor
 final class FeedbackLoginBenchmarks: XCTestCase {
     private let draft = "Feedback continuation 🧩\nSteps: open feedback, then sign in.\nExpected: preserve every line.\nActual: return to a fresh feedback page."
-    // Non-secret audit marker. Never submit this value to authentication.
-    private let canary = "YLF_Feedback_Canary_20261017_Aa9!"
     private let username = "ylf_prod_zero"
     private var passwordSavePromptAtLaunch = false
     private var passwordSavePromptObserved = false
@@ -20,23 +17,23 @@ final class FeedbackLoginBenchmarks: XCTestCase {
         let app = try launchFreshGuest()
         var phase = "prepare feedback login"
         do {
-        try await prepareFeedbackLogin(app)
-        let submit = app.buttons["login.submit"]
-        try require(submit.waitForExistence(timeout: 5) && submit.isEnabled, "OIDC submit button must be ready")
-        capture(app, name: "feedback-canary-login-sheet")
-        // Do not tap login.submit; verify cancellation retains the guest draft.
-        phase = "cancel and verify guest draft"
-        try cancelLogin(app)
-        try verifyDraft(app, expectedRange: "24 小时")
-        try returnToMe(app)
-        try revealMeIdentity(app)
-        try require(app.buttons["me.login"].exists, "Canary cancellation must remain a guest")
-        capture(app, name: "feedback-canary-cancelled")
-        report(["canaryOnly": true, "authenticationSubmitted": false,
-                "credentialFileRead": false, "guestDraftRetained": true,
-                "inputChannel": "oidc-sheet",
-                "inputChannelAudit": "Verified native OIDC continuation sheet cancellation"])
-    } catch {
+            try prepareFeedbackLogin(app)
+            let submit = app.buttons["login.submit"]
+            try require(submit.waitForExistence(timeout: 5) && submit.isEnabled, "OIDC submit button must be ready")
+            capture(app, name: "feedback-canary-login-sheet")
+            // Do not tap login.submit; verify cancellation retains the guest draft.
+            phase = "cancel and verify guest draft"
+            try cancelLogin(app)
+            try verifyDraft(app, expectedRange: "24 小时")
+            try returnToMe(app)
+            try revealMeIdentity(app)
+            try require(app.buttons["me.login"].exists, "Canary cancellation must remain a guest")
+            capture(app, name: "feedback-canary-cancelled")
+            report(["canaryOnly": true, "authenticationSubmitted": false,
+                    "credentialFileRead": false, "guestDraftRetained": true,
+                    "inputChannel": "oidc-sheet",
+                    "inputChannelAudit": "Verified native OIDC continuation sheet cancellation"])
+        } catch {
             let detail = (error as? JourneyFailure)?.message ?? "Unclassified validation failure; details omitted"
             var failure = "Canary failed during \(phase): \(detail)"
             // This method has only used a public non-secret canary. Preserve the
@@ -54,25 +51,19 @@ final class FeedbackLoginBenchmarks: XCTestCase {
 
     func testManagedGuestLoginResumesFreshFeedbackOnlyOnce() throws {
         try requireOptIn("YLF_FEEDBACK_LOGIN_UI")
-        guard ProcessInfo.processInfo.environment["YLF_FEEDBACK_LOGIN_CANARY_AUDITED"] == "local-paste-v1" else {
-            throw XCTSkip("Audit local-paste-v1 activities, attachments and host clipboard isolation before real input")
+        guard ProcessInfo.processInfo.environment["YLF_FEEDBACK_LOGIN_CANARY_AUDITED"] == "oidc-sheet-v1" else {
+            throw XCTSkip("Audit the guest cancellation run before supervised OIDC sign-in")
         }
         let app = try launchFreshGuest()
         var phase = "prepare guest feedback"
         var failure: String?
         var submitted = false
         var resumed = false
-        var consumed = false
         var removed = false
         do {
             try prepareFeedbackLogin(app)
-            phase = "consume one-shot runner input"
-            // No master pool access, environment secrets, app hooks or Store calls.
-            // This is deliberately after all opt-ins and the real form preflight.
-            let credential = try consumeCredential { consumed = true }
-            phase = "enter approved credentials"
-            try fillPasswordForm(app, username: credential.username, password: credential.password)
-            try dismissKeyboard(app)
+            // The operator completes OIDC for the fixed synthetic identity in the system UI.
+            // No browser hierarchy, clipboard, password or authorization code belongs in this test.
             let submit = app.buttons["login.submit"]
             try reveal(submit, in: app)
             try require(submit.isEnabled, "The real login submit action must be enabled")
@@ -82,7 +73,7 @@ final class FeedbackLoginBenchmarks: XCTestCase {
             // The old feedback was scoped to the guest NavigationStack. Seeing
             // the exact text plus a fresh range after the actual sheet is gone
             // exercises root.onDismiss; no model dismissal is invoked here.
-            try disappeared(app.navigationBars["登录并继续"], timeout: 40,
+            try disappeared(app.navigationBars["登录并继续"], timeout: 100,
                             message: "The actual login sheet did not disappear after submission")
             phase = "observe fresh feedback destination"
             try require(app.navigationBars["反馈与建议"].waitForExistence(timeout: 10),
@@ -124,8 +115,8 @@ final class FeedbackLoginBenchmarks: XCTestCase {
             do { try cancelLogin(app) }
             catch { failure = (failure.map { $0 + "; " } ?? "") + "Login cancellation was not verified" }
         }
-        report(["canaryOnly": false, "credentialInputConsumed": consumed,
-                "authenticationSubmitted": submitted, "freshFeedbackResumed": resumed,
+        report(["canaryOnly": false, "credentialInputConsumed": false,
+                "authorizationRequested": submitted, "freshFeedbackResumed": resumed,
                 "nativeAccountRemoved": removed,
                 "remoteSignOutEvidence": removed
                     ? "Native removal requested revocation; no failure notice during the auth timeout window. No independent HTTP acknowledgement observed."
@@ -148,8 +139,6 @@ final class FeedbackLoginBenchmarks: XCTestCase {
               owned == environment["SIMULATOR_UDID"], environment["YLF_FEEDBACK_LOGIN_FRESH_GUEST_FIXTURE"] == "1" else {
             throw JourneyFailure(message: "Requires this newly created simulator's explicit owned fresh-guest fixture declaration")
         }
-        try require(environment["YLF_FEEDBACK_LOGIN_PASTEBOARD_ISOLATED"] == "1",
-                    "Root must isolate Simulator's host pasteboard bridge and monitor host changeCount before local paste")
         try require(UIDevice.current.userInterfaceIdiom == .phone, "This bounded journey currently covers an iPhone simulator")
         continueAfterFailure = true // Throw controlled failures so post-submit cleanup still runs.
         executionTimeAllowance = 240
@@ -189,7 +178,12 @@ final class FeedbackLoginBenchmarks: XCTestCase {
         let editor = app.textViews["feedback.description"]
         try reveal(editor, in: app, upward: false)
         editor.tap(); editor.typeText(draft)
-        try dismissKeyboard(app)
+        if app.keyboards.firstMatch.exists {
+            let hide = app.buttons["feedback.dismiss-keyboard"]
+            try require(hide.waitForExistence(timeout: 5) && hide.isHittable, "Expected feedback keyboard toolbar")
+            hide.tap()
+            try disappeared(app.keyboards.firstMatch, timeout: 5, message: "Keyboard did not dismiss")
+        }
         try require((editor.value as? String) == draft, "The real TextEditor must retain the exact multiline emoji fixture")
         let range = rangePicker(in: app)
         try reveal(range, in: app); range.tap()
@@ -236,7 +230,7 @@ final class FeedbackLoginBenchmarks: XCTestCase {
 
     private func returnToMe(_ app: XCUIApplication) throws {
         if app.navigationBars["反馈与建议"].exists {
-            let back = app.navigationBars["反馈与建议"].buttons["我"]
+            let back = app.navigationBars["反馈与建议"].buttons["我的"]
             try require(back.exists && back.isHittable, "The resumed feedback must have Me as its Back destination")
             back.tap()
         }
@@ -352,48 +346,4 @@ final class FeedbackLoginBenchmarks: XCTestCase {
     }
 
     private struct JourneyFailure: Error { let message: String }
-    private struct Pool: Decodable { let accounts: [Credential] }
-    private struct Credential: Decodable { let id: String; let environment: String; let username: String; let password: String }
-
-    private func consumeCredential(onConsumed: () -> Void) throws -> Credential {
-        let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("iOSNativeValidation", isDirectory: true)
-        let folder = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard folder >= 0 else { throw JourneyFailure(message: "The runner's private one-shot input directory is unavailable") }
-        defer { Darwin.close(folder) }
-        var folderInfo = stat()
-        try require(fstat(folder, &folderInfo) == 0 && folderInfo.st_uid == geteuid()
-                    && folderInfo.st_mode & mode_t(0o7777) == mode_t(0o700), "The runner input directory must be owner-only 0700")
-        let file = openat(folder, "feedback-login-account.json", O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        guard file >= 0 else { throw JourneyFailure(message: "The runner's one-shot credential input is unavailable") }
-        defer { Darwin.close(file) }
-        var info = stat()
-        try require(fstat(file, &info) == 0 && info.st_uid == geteuid() && info.st_nlink == 1
-                    && info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG)
-                    && info.st_mode & mode_t(0o7777) == mode_t(0o600)
-                    && info.st_size > 0 && info.st_size <= 65_536,
-                    "Input must be a bounded owner-only 0600 regular file without links")
-        // Consume the verified open inode before reading/parsing. Even malformed
-        // input leaves no pathname behind, and no second test can read it again.
-        try require(unlinkat(folder, "feedback-login-account.json", 0) == 0, "One-shot input could not be consumed")
-        onConsumed()
-        var data = Data(), buffer = [UInt8](repeating: 0, count: 4096)
-        while true {
-            let count = buffer.withUnsafeMutableBytes { Darwin.read(file, $0.baseAddress, $0.count) }
-            if count < 0 && errno == EINTR { continue }
-            try require(count >= 0 && data.count + max(0, count) <= 65_536, "One-shot input could not be read safely")
-            if count == 0 { break }
-            data.append(contentsOf: buffer.prefix(count))
-        }
-        let pool: Pool
-        do { pool = try JSONDecoder().decode(Pool.self, from: data) }
-        catch { throw JourneyFailure(message: "One-shot input is malformed; values omitted") }
-        guard pool.accounts.count == 1, let credential = pool.accounts.first,
-              credential.id == "production-zero-balance", credential.environment == "production",
-              credential.username == username, !credential.password.isEmpty, credential.password.utf8.count <= 1024,
-              credential.password.rangeOfCharacter(from: .controlCharacters) == nil else {
-            throw JourneyFailure(message: "Only the fixed zero-balance synthetic identity may be used")
-        }
-        return credential
-    }
 }

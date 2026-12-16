@@ -30,17 +30,11 @@ final class ApplicationIconTests: XCTestCase {
     }
     func testPublicCloudIconReopensWithoutSignedURLOrAccount() throws {
         let path = "/app-icons/0123456789abcdef/123e4567-e89b-12d3-a456-426614174000.png"
-        let source = "cloud://" + PublicMediaURL.environment + "." + PublicMediaURL.bucket + path
-        let expected = PublicMediaURL.origin + path
-        XCTAssertEqual(PublicMediaURL.resolve(source)?.absoluteString, expected)
-        XCTAssertEqual(PublicMediaURL.resolve(expected + "?sign=expired#old")?.absoluteString, expected)
-        let privateURL = PublicMediaURL.origin + "/private/file.png?sign=keep"
-        XCTAssertEqual(PublicMediaURL.resolve(privateURL)?.absoluteString, privateURL)
+        let assetsURL = "https://assets.yunle.fun" + path
+        XCTAssertEqual(PublicMediaURL.resolve(assetsURL)?.absoluteString, assetsURL)
         for value in [
-            "cloud://other." + PublicMediaURL.bucket + path,
-            source + "?sign=untrusted", source + "#part",
-            "cloud://" + PublicMediaURL.environment + ".other" + path,
-            "cloud://" + PublicMediaURL.environment + "." + PublicMediaURL.bucket + "/private/image.png",
+            "cloud://test-env.bucket" + path,
+            "cloud://other.bucket/private/image.png",
             "https://user:secret@example.test/icon.png", "http://example.test/icon.png", "file:///icon.png"
         ] { XCTAssertNil(PublicMediaURL.resolve(value), value) }
         XCTAssertEqual(PublicMediaURL.resolve("https://example.test/icon.png?size=50")?.query, "size=50")

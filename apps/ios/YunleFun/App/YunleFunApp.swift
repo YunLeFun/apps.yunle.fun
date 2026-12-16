@@ -33,7 +33,7 @@ struct YunleFunApp: App {
         let catalog = CatalogStore(deferCacheRead: true)
         let library = HomeLibrary(accountID: initialAccountID)
         let runtime = NativeWebRuntime()
-        let games = NativeGameCatalogStore()
+        let games = NativeGameCatalogStore(bundledData: { NativeGameCatalogService.bundledData() }, deferSnapshot: true)
         let gameHistory = NativeGameHistoryStore()
         let gameRooms = NativeGameRoomStore(registeredGameIDs: Set(games.games.map(\.gameId)))
         gameHistory.activate(accountID: initialAccountID)

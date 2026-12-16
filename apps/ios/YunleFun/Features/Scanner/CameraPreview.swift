@@ -4,8 +4,10 @@ import UIKit
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
+    var rotation: (CGFloat) -> Void = { _ in }
     func makeUIView(context: Context) -> CameraPreviewView {
         let view = CameraPreviewView(); view.preview.session = session; view.preview.videoGravity = .resizeAspectFill
+        view.rotation = rotation
         return view
     }
     func updateUIView(_ view: CameraPreviewView, context: Context) { view.updateOrientation() }
@@ -14,6 +16,7 @@ struct CameraPreview: UIViewRepresentable {
 final class CameraPreviewView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+    var rotation: (CGFloat) -> Void = { _ in }
     private var rotationCoordinator: NSObject?
     private var rotationObservation: NSKeyValueObservation?
     override func layoutSubviews() { super.layoutSubviews(); updateOrientation() }
@@ -34,6 +37,7 @@ final class CameraPreviewView: UIView {
                 applyRotation(coordinator.videoRotationAngleForHorizonLevelPreview)
             }
         } else if connection.isVideoOrientationSupported {
+            rotation(orientation == .landscapeLeft ? 180 : orientation == .landscapeRight ? 0 : orientation == .portraitUpsideDown ? 270 : 90)
             switch orientation { case .landscapeLeft: connection.videoOrientation = .landscapeLeft
             case .landscapeRight: connection.videoOrientation = .landscapeRight
             case .portraitUpsideDown: connection.videoOrientation = .portraitUpsideDown
@@ -43,6 +47,7 @@ final class CameraPreviewView: UIView {
     @available(iOS 17, *)
     private func applyRotation(_ angle: CGFloat) {
         guard let connection = preview.connection, connection.isVideoRotationAngleSupported(angle) else { return }
+        rotation(angle)
         connection.videoRotationAngle = angle
     }
 

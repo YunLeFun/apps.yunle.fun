@@ -22,6 +22,11 @@ final class NativeGamesUITests: XCTestCase {
 
         let join = app.buttons["games.join-room"]
         XCTAssertTrue(join.waitForExistence(timeout: 10)); join.tap()
+        capture(app, "join-room-options")
+        app.buttons["games.scan-room"].tap()
+        XCTAssertTrue(app.buttons["scanner.photos"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["输入工坊编号或链接"].exists)
+        app.navigationBars["扫码加入房间"].buttons.firstMatch.tap()
         let field = app.textFields["games.room-input"]
         XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("BAD")
         app.buttons["games.room-submit"].tap()
@@ -40,6 +45,10 @@ final class NativeGamesUITests: XCTestCase {
         tab.tap()
         let featured = app.buttons["games.featured.watermelon"]
         XCTAssertTrue(featured.waitForExistence(timeout: 10))
+        for id in ["games.create-room", "games.public-rooms"] {
+            XCTAssertTrue(app.buttons[id].exists)
+            XCTAssertLessThan(app.buttons[id].frame.maxY, featured.frame.minY)
+        }
         capture(app, "games-featured")
         featured.tap()
         let done = app.buttons["完成"]
@@ -84,6 +93,16 @@ final class NativeGamesUITests: XCTestCase {
             reveal(resume, nearTop: true)
             if cycle == 0 { resume.tap() }
         }
+        // The list may stop with the top half of the row behind the search bar.
+        app.swipeDown()
+        resume.press(forDuration: 1)
+        app.buttons["结束游戏"].firstMatch.tap()
+        app.alerts.buttons["取消"].tap()
+        XCTAssertTrue(resume.isHittable)
+        resume.swipeLeft()
+        app.buttons["结束游戏"].firstMatch.tap()
+        app.alerts.buttons["结束游戏"].tap()
+        XCTAssertTrue(resume.waitForNonExistence(timeout: 5))
     }
 
     func testPaperStarFliesWithNativeLandscapeTouchControls() throws {

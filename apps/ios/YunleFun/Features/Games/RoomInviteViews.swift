@@ -1,3 +1,4 @@
+import Photos
 import SwiftUI
 
 struct RoomInviteCard: View {
@@ -69,11 +70,39 @@ struct RoomInviteInbox: View {
     @ObservedObject var accounts: AccountStore
     @EnvironmentObject private var games: NativeGameCatalogStore
     @Environment(\.requestGameRoom) private var joinRoom
+    @EnvironmentObject private var badges: SocialBadges
+    @State private var activity = false
     @State private var joinedProjectID: String?
     @State private var openWebBuild = false
     let service: RoomInviteService
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("消息类型", selection: $activity) {
+                Text(badges.invites ? "游戏邀请 •" : "游戏邀请").tag(false)
+                Text(badges.activity ? "关注与奖励 •" : "关注与奖励").tag(true)
+            }.pickerStyle(.segmented).padding()
+            if activity {
+                RoomInviteList(emptyTitle: "暂无新动态", emptyIcon: "bell", fetch: notifications) { (item: SocialNotice, _) in
+                    if let actor = item.actor {
+                        NavigationLink { SocialProfileView(identifier: actor.userId) } label: {
+                            Label("\(actor.nickname) 关注了你", systemImage: "person.badge.plus")
+                        }
+                    } else {
+                        Label(item.reward?.rewardName ?? "收到奖励", systemImage: "gift")
+                    }
+                }
+            } else {
+                invitations
+            }
+        }
+        .navigationTitle("消息")
+        .navigationDestination(isPresented: $openWebBuild) {
+            if let joinedProjectID { WebBuildEditorView(projectID: joinedProjectID) }
+        }
+    }
+
+    private var invitations: some View {
         RoomInviteList(emptyTitle: "还没有邀请", emptyIcon: "tray", fetch: fetch) { (message: RoomInviteMessage, repliesEnabled: Bool) in
             if message.isLaterReply {
                 VStack(alignment: .leading, spacing: 8) {
@@ -102,10 +131,20 @@ struct RoomInviteInbox: View {
                 .padding(.vertical, 8)
             }
         }
-        .navigationTitle("消息")
-        .navigationDestination(isPresented: $openWebBuild) {
-            if let joinedProjectID { WebBuildEditorView(projectID: joinedProjectID) }
+    }
+
+    private func notifications(skip: Int) async throws -> RoomInvitePage<SocialNotice> {
+        let access = AccountRequestAccess<RoomInviteError>(accounts: accounts)
+        let boundary = access.boundary
+        let page = try await access.perform(boundary: boundary) { try await service.notices(skip, $0) }
+        let ids = page.items.filter { !$0.read }.map(\.id)
+        if !ids.isEmpty {
+            try? await access.perform(boundary: boundary) { try await service.markRead(ids, $0) }
         }
+        if access.isCurrent(boundary) {
+            Task { await badges.refresh(accounts, service: service) }
+        }
+        return page
     }
 
     private func gameName(for id: String?) -> String {
@@ -114,9 +153,11 @@ struct RoomInviteInbox: View {
 
     private func fetch(skip: Int) async throws -> RoomInvitePage<RoomInviteMessage> {
         let access = AccountRequestAccess<RoomInviteError>(accounts: accounts)
-        return try await access.perform(boundary: access.boundary) { identity in
+        let page = try await access.perform(boundary: access.boundary) { identity in
             try await service.messages(skip: skip, identity: identity)
         }
+        badges.seen(page.items, uid: accounts.user?.id, first: skip == 0)
+        return page
     }
 
     private func replyLater(to id: String) async throws {
@@ -128,16 +169,152 @@ struct RoomInviteInbox: View {
 }
 
 @MainActor
+struct RoomInvitationCard: View {
+    let room: NativeGameRoomIntent
+    let gameName: String?
+    let qr: UIImage
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Label("云乐坊 · 寻乐", systemImage: "gamecontroller.fill")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.blue)
+            Text(gameName ?? "好友房间").font(.title2.bold()).multilineTextAlignment(.center)
+            Image(uiImage: qr).resizable().interpolation(.none).scaledToFit()
+                .frame(maxWidth: 224).clipShape(RoundedRectangle(cornerRadius: 16))
+                .accessibilityLabel("房间二维码")
+            Text(room.inviteCode).font(.system(.title, design: .monospaced).bold()).tracking(3)
+            Text(room.role == .spectator ? "扫码观战" : "扫码加入房间")
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+        .padding(22).frame(maxWidth: .infinity)
+        .background(LinearGradient(colors: [Color.blue.opacity(0.12), Color.cyan.opacity(0.04)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+    }
+
+    @MainActor func export() -> UIImage? {
+        let renderer = ImageRenderer(content: self.frame(width: 340).environment(\.colorScheme, .light)
+            .environment(\.dynamicTypeSize, .large))
+        renderer.scale = 3
+        return renderer.uiImage
+    }
+}
+
+struct RoomShareView: View {
+    let room: NativeGameRoomIntent
+    let gameName: String?
+    var inviteFriends: (() -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
+    @State private var qr: UIImage?
+    @State private var image: UIImage?
+    @State private var saving = false
+    @State private var notice: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    if let qr {
+                        Button {
+                            copy(room.inviteCode, message: "已复制房间号")
+                        } label: {
+                            RoomInvitationCard(room: room, gameName: gameName, qr: qr)
+                                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("复制房间号")
+                        .accessibilityIdentifier("games.invite.card")
+                        .recognizeQR(qr)
+                    }
+                    if let image {
+                        let picture = Image(uiImage: image)
+                        ShareLink(item: picture, preview: SharePreview("云乐坊房间邀请", image: picture)) {
+                            Label("分享二维码", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                        .accessibilityIdentifier("games.invite.share-qr")
+                    }
+                    if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary) }
+                    VStack(spacing: 0) {
+                        if let inviteFriends {
+                            Button(action: inviteFriends) { action("邀请互关好友", "person.2") }
+                            Divider()
+                        }
+                        Button { copy(room.inviteCode, message: "已复制房间号") } label: { action("复制房间号", "number") }
+                        Divider()
+                        Button { copy(room.url.absoluteString, message: "已复制邀请链接") } label: { action("复制链接", "link") }
+                        Divider()
+                        ShareLink(item: room.url) { action("分享邀请链接", "square.and.arrow.up") }
+                        if let image {
+                            Divider()
+                            Button { Task { await save(image) } } label: {
+                                action(saving ? "正在保存…" : "保存二维码到相册", "square.and.arrow.down")
+                            }.disabled(saving)
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 22))
+                }.frame(maxWidth: 400).padding(20).frame(maxWidth: .infinity)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle("邀请好友").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .task(id: room) {
+                qr = try? ApplicationShareQRCode.image(payload: room.url.absoluteString)
+                if let qr { image = RoomInvitationCard(room: room, gameName: gameName, qr: qr).export() }
+                if image == nil { notice = "二维码生成失败，请分享邀请链接。" }
+            }
+        }
+    }
+
+    private func action(_ title: String, _ icon: String) -> some View {
+        Label(title, systemImage: icon).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .contentShape(Rectangle())
+    }
+
+    private func copy(_ value: String, message: String) {
+        UIPasteboard.general.string = value
+        notice = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+    }
+
+    @MainActor private func save(_ image: UIImage) async {
+        guard !saving else { return }
+        saving = true
+        defer { saving = false }
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            notice = "请在设置中允许添加照片，或使用「分享二维码」。"
+            return
+        }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetChangeRequest.creationRequestForAsset(from: image)
+            }
+            notice = "已保存到相册"
+        } catch { notice = "保存失败，请稍后重试。" }
+    }
+}
+
 struct RoomInvitePicker: View {
     @ObservedObject var accounts: AccountStore
     let service: RoomInviteService
     let room: NativeGameRoomIntent
+    let gameName: String?
     let currentRoom: () -> NativeGameRoomIntent?
+    @State private var showFriends = false
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        MutualFriendInvitePicker(accounts: accounts, service: service) { friend, identity in
-            guard currentRoom() == room else { throw RoomInviteError.roomUnavailable }
-            try await service.send(room: room, to: friend, identity: identity)
+        RoomShareView(room: room, gameName: gameName) {
+            if currentRoom() == room { showFriends = true } else { dismiss() }
+        }
+        .onChange(of: accounts.identityGeneration) { _ in dismiss() }
+        .sheet(isPresented: $showFriends) {
+            MutualFriendInvitePicker(accounts: accounts, service: service) { friend, identity in
+                guard currentRoom() == room else { throw RoomInviteError.roomUnavailable }
+                try await service.send(room: room, to: friend, identity: identity)
+            }
         }
     }
 }
@@ -207,11 +384,12 @@ struct MutualFriendInvitePicker: View {
 }
 
 @MainActor
-private struct RoomInviteList<Item: Identifiable & Decodable, Row: View>: View {
+struct RoomInviteList<Item: Identifiable & Decodable, Row: View>: View {
     let emptyTitle: String
     let emptyIcon: String
     let fetch: (Int) async throws -> RoomInvitePage<Item>
     var actionError: String? = nil
+    var filter: (Item) -> Bool = { _ in true }
     @ViewBuilder let row: (Item, Bool) -> Row
 
     @State private var items: [Item] = []
@@ -223,7 +401,10 @@ private struct RoomInviteList<Item: Identifiable & Decodable, Row: View>: View {
     var body: some View {
         List {
             if let actionError { Text(actionError).foregroundStyle(.red) }
-            ForEach(items) { item in row(item, repliesEnabled) }
+            ForEach(items.filter(filter)) { item in row(item, repliesEnabled) }
+            if !items.isEmpty && !items.contains(where: filter) {
+                Text("当前列表没有匹配的用户").foregroundStyle(.secondary)
+            }
             if isLoading {
                 ProgressView("正在载入…")
             } else if let loadError {

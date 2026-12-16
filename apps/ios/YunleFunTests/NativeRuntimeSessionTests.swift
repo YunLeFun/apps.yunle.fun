@@ -259,6 +259,39 @@ final class NativeRuntimeSessionTests: XCTestCase {
         XCTAssertTrue(replacement.navigationController?.presentingViewController === fixture.root)
     }
 
+    // Time a real WKWebView and a document-owned JS readiness signal, independent of network latency.
+    func testContainerLaunchAndRetainedSessionSamples() async throws {
+        guard ProcessInfo.processInfo.environment["YLF_BENCHMARK_METRICS"] == "1" else {
+            throw XCTSkip("Run on an isolated benchmark installation")
+        }
+        let fixture = try await Fixture(test: self)
+        defer { fixture.close() }
+        let app = fixture.application
+        fixture.runtime.end(app)
+        try await fixture.waitForDismissal()
+        func elapsed(_ start: CFTimeInterval) -> Int { Int((CACurrentMediaTime() - start) * 1000) }
+        for n in 0..<10 {
+            let start = CACurrentMediaTime()
+            fixture.runtime.open(app, catalog: fixture.catalog, library: fixture.library)
+            let controller = try await fixture.waitForApplication(app)
+            let page = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? WKWebView }.first)
+            let attached = elapsed(start)
+            try await WebStoragePageFixture.load(in: page, origin: XCTUnwrap(app.launchURL), title: "sample-\(n)")
+            let ready = elapsed(start)
+            _ = controller.perform(NSSelectorFromString("minimizeTapped"))
+            try await fixture.waitForDismissal()
+            let resume = CACurrentMediaTime()
+            fixture.runtime.open(app, catalog: fixture.catalog, library: fixture.library)
+            let restored = try await fixture.waitForApplication(app)
+            XCTAssertTrue(restored === controller)
+            let title = try await WebStoragePageFixture.evaluate(in: page, script: "return document.title")
+            XCTAssertEqual(title as? String, "sample-\(n)")
+            print("YLF_HOST_SAMPLE \(attached),\(ready),\(elapsed(resume))")
+            fixture.runtime.end(app)
+            try await fixture.waitForDismissal()
+        }
+    }
+
     func testMinimizeClosesNestedSheetsAndRestoresSameBrowser() async throws {
         let fixture = try await Fixture(test: self); defer { fixture.close() }
         let original = fixture.browser

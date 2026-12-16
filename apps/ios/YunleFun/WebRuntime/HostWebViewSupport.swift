@@ -171,6 +171,7 @@ enum WebViewSessionPolicy {
 enum HostIdentitySessions {
     private static let identitySessionCookies: [(host: String, name: String)] = [
         ("play.yunle.fun", "__Host-ylf_play_session"),
+        ("api.play.yunle.fun", "__Host-ylf_play_session"),
         ("cms.yunle.fun", "__Host-ylf-cms-session"),
         ("cms.yunle.fun", "h3"),
     ]

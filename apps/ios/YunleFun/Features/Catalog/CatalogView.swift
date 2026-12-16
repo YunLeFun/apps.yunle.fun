@@ -68,7 +68,7 @@ struct CatalogView: View {
         .onAppear {
             if let returningShortcut { focusedShortcut = returningShortcut; self.returningShortcut = nil }
         }
-        .sheet(isPresented: $showScanner) { QRScannerView(purpose: .workshop) }
+        .fullScreenCover(isPresented: $showScanner) { QRScannerView(purpose: .workshop) }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text(dynamicTypeSize.isAccessibilitySize ? "搜索应用" : "搜索应用、用途或作者"))
         .task { await discovery.loadIfNeeded() }

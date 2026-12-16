@@ -26,18 +26,7 @@ struct NativeRoomCreationService: NativeRoomCreating {
     func create(_ draft: NativeRoomCreationDraft, key: UUID, identity: AuthorizedAccount, consent: Bool,
                 isCurrent: @escaping @Sendable () async -> Bool = { true }) async throws -> NativeGameRoomIntent {
         let payload = try draft.payload()
-        struct Connected: Decodable { struct User: Decodable { let userId: String }; let ok: Bool; let user: User }
-        let connected: (Connected, HTTPURLResponse) = try await send(
-            Self.api.appendingPathComponent("v1/session/exchange"),
-            fields: ["accessToken": identity.accessToken]
-        )
-        let headers = connected.1.allHeaderFields.reduce(into: [String: String]()) { if let k = $1.key as? String, let v = $1.value as? String { $0[k] = v } }
-        let cookies = HTTPCookie.cookies(withResponseHeaderFields: headers, for: Self.api).filter {
-            $0.name == "__Host-ylf_play_session" && $0.domain == Self.api.host && $0.path == "/" && $0.isSecure && $0.isHTTPOnly
-        }
-        guard connected.0.ok, connected.0.user.userId == identity.userID, cookies.count == 1 else {
-            throw NativeRoomCreationError.invalidResponse
-        }
+        let cookies = [try await exchangeSession(identity)]
         let cookie = HTTPCookie.requestHeaderFields(with: cookies)["Cookie"]!
         // This temporary API session is separate from the App and game WebViews.
         defer { Task { let _: (Acknowledgement, HTTPURLResponse)? = try? await send(Self.api.appendingPathComponent("v1/session"), method: "DELETE", cookie: cookie) } }
@@ -51,6 +40,35 @@ struct NativeRoomCreationService: NativeRoomCreating {
         let room = try NativeGameRoomIntent(input: created.0.room.inviteCode)
         guard room.inviteCode == created.0.room.inviteCode else { throw NativeRoomCreationError.invalidResponse }
         return room
+    }
+
+    /// Each caller owns a separate session. Never revoke the browser's cookie
+    /// when cleaning up the short-lived room creation request.
+    func exchangeSession(_ identity: AuthorizedAccount) async throws -> HTTPCookie {
+        struct Connected: Decodable { struct User: Decodable { let userId: String }; let ok: Bool; let user: User }
+        let connected: (Connected, HTTPURLResponse) = try await send(
+            Self.api.appendingPathComponent("v1/session/exchange"),
+            fields: ["accessToken": identity.accessToken]
+        )
+        let headers = connected.1.allHeaderFields.reduce(into: [String: String]()) { if let k = $1.key as? String, let v = $1.value as? String { $0[k] = v } }
+        let cookies = HTTPCookie.cookies(withResponseHeaderFields: headers, for: Self.api).filter {
+            $0.name == "__Host-ylf_play_session" && $0.domain == Self.api.host && $0.path == "/" && $0.isSecure && $0.isHTTPOnly
+        }
+        guard connected.0.ok, connected.0.user.userId == identity.userID, cookies.count == 1 else {
+            throw NativeRoomCreationError.invalidResponse
+        }
+        return cookies[0]
+    }
+
+    func available(_ room: NativeGameRoomIntent, identity: AuthorizedAccount) async throws -> Bool {
+        struct Status: Decodable { let ok: Bool; let available: Bool }
+        let sessionCookie = try await exchangeSession(identity)
+        let cookie = HTTPCookie.requestHeaderFields(with: [sessionCookie])["Cookie"]
+        defer { Task { let _: (Acknowledgement, HTTPURLResponse)? = try? await send(Self.api.appendingPathComponent("v1/session"), method: "DELETE", cookie: cookie) } }
+        let (status, _): (Status, HTTPURLResponse) = try await send(Self.api.appendingPathComponent("v1/rooms/availability"),
+                                                                  fields: ["inviteCode": room.inviteCode], cookie: cookie)
+        guard status.ok else { throw NativeRoomCreationError.invalidResponse }
+        return status.available
     }
 
     private struct Acknowledgement: Decodable { let ok: Bool }

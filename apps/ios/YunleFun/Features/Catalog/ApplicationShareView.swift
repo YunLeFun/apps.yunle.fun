@@ -57,6 +57,7 @@ struct ApplicationShareView: View {
                 .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.primary.opacity(0.06), lineWidth: 0.5) }
                 .accessibilityLabel("\(application.name)，\(application.summary)，\(selected.title)分享卡片，含网站二维码")
                 .accessibilityIdentifier(accessibilityPrefix + ".preview")
+                .recognizeQR(card)
         } else if let issue {
             ContentStateView(title: "卡片暂不可用", systemImage: "qrcode", message: issue,
                              actionTitle: "重试", action: { retry += 1 })

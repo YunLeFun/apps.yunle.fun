@@ -24,6 +24,8 @@ struct CameraPermissionService: CameraPermissionChecking {
 enum CameraReaderEvent {
     case running(torchAvailable: Bool)
     case codes([String])
+    case located([LocatedQR])
+    case dark(Bool)
     case interrupted
     case failed
     case torch(Bool)
@@ -40,6 +42,15 @@ final class CameraQRReader: NSObject, CameraQRReading, AVCaptureMetadataOutputOb
     private let queue = DispatchQueue(label: "fun.yunle.apps.qr-camera", qos: .userInitiated)
     private var device: AVCaptureDevice?
     private var configured = false
+    private func checkLighting(_ id: UUID, previous: Bool = false) {
+        queue.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.activeID == id, let device = self.device else { return }
+            let dark = !device.isTorchActive && device.iso >= min(800, device.activeFormat.maxISO * 0.65)
+                && device.exposureDuration.seconds >= 0.025
+            if dark != previous { self.emit(.dark(dark)) }
+            self.checkLighting(id, previous: dark)
+        }
+    }
     private var activeID: UUID?
     private var receive: ((UUID, CameraReaderEvent) -> Void)?
     private var observers: [NSObjectProtocol] = []
@@ -70,7 +81,10 @@ final class CameraQRReader: NSObject, CameraQRReading, AVCaptureMetadataOutputOb
             do {
                 if !self.configured { try self.configure() }
                 if !self.session.isRunning { self.session.startRunning() }
-                if self.session.isRunning { self.emit(.running(torchAvailable: self.device?.isTorchAvailable == true)) }
+                if self.session.isRunning {
+                    self.emit(.running(torchAvailable: self.device?.isTorchAvailable == true))
+                    self.checkLighting(id)
+                }
                 else { self.emit(.failed) }
             } catch { self.emit(.failed) }
         }
@@ -121,8 +135,11 @@ final class CameraQRReader: NSObject, CameraQRReading, AVCaptureMetadataOutputOb
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
         guard activeID != nil, session.isRunning else { return }
         var seen = Set<String>()
-        let codes = metadataObjects.compactMap { ($0 as? AVMetadataMachineReadableCodeObject)?.stringValue }
-            .filter { !$0.isEmpty && $0.utf8.count <= 10_000 && seen.insert($0).inserted }
-        if !codes.isEmpty { emit(.codes(Array(codes.prefix(20)))) }
+        let codes = metadataObjects.compactMap { object -> LocatedQR? in
+            guard let text = (object as? AVMetadataMachineReadableCodeObject)?.stringValue,
+                  !text.isEmpty, text.utf8.count <= 10_000, seen.insert(text).inserted else { return nil }
+            return LocatedQR(text: text, center: CGPoint(x: object.bounds.midX, y: object.bounds.midY))
+        }
+        if !codes.isEmpty { emit(.located(Array(codes.prefix(20)))) }
     }
 }

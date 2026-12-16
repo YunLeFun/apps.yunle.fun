@@ -26,6 +26,7 @@ struct FeedbackScreenshotSection: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("预览截图 \(index + 1)")
                     .accessibilityIdentifier("feedback.screenshot.preview.\(index)")
+                    .recognizeQR(UIImage(data: screenshot.data))
                     Spacer()
                     Button(role: .destructive) { screenshots.removeAll { $0.id == screenshot.id } } label: {
                         Image(systemName: "trash").frame(minWidth: 44, minHeight: 44)

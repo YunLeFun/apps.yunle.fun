@@ -27,8 +27,12 @@ enum ApplicationShareQRCode {
     }
 
     static func image(for application: CloudApplication) throws -> UIImage {
+        try image(payload: payload(for: application))
+    }
+
+    static func image(payload: String) throws -> UIImage {
         let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(try payload(for: application).utf8)
+        filter.message = Data(payload.utf8)
         filter.correctionLevel = "M"
         guard let output = filter.outputImage,
               let code = CIContext().createCGImage(output, from: output.extent, format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()),

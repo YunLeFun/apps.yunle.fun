@@ -48,9 +48,9 @@
 		<string>weixinURLParamsAPI</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>用于扫描云应用和个人工坊二维码。</string>
+	<string>用于扫描房间邀请、云应用和个人工坊二维码。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>用于将你选择的应用分享卡片存储到照片。</string>
+	<string>用于将你选择的房间二维码和应用分享卡片存储到照片。</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>YunleAppleLink</key>

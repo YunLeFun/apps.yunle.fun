@@ -30,7 +30,25 @@ final class NativeRoomCreationLiveTests: XCTestCase {
 }
 
 final class NativeRoomCreationServiceTests: XCTestCase {
-    override func tearDown() { CreationHTTPProtocol.fixture = nil; super.tearDown() }
+    func testAvailabilityRequiresAnExplicitAnswer() async throws {
+        let user = AuthorizedAccount(userID: "create-user", accessToken: "synthetic-access")
+        let room = try NativeGameRoomIntent(input: "ABC234")
+        let available = try await makeService(CreationHTTPFixture(mode: "expired")).available(room, identity: user)
+        XCTAssertFalse(available)
+        do {
+            _ = try await makeService(CreationHTTPFixture(mode: "unknown")).available(room, identity: user)
+            XCTFail("No availability verdict on a failed check")
+        } catch {}
+    }
+
+    func testBrowserSessionUsesOnlyVerifiedPlayCookieWithoutCreatingRoom() async throws {
+        let fixture = CreationHTTPFixture()
+        let cookie = try await makeService(fixture).exchangeSession(.init(userID: "create-user", accessToken: "synthetic-access"))
+        XCTAssertEqual(cookie.domain, "api.play.yunle.fun")
+        XCTAssertEqual(cookie.value, "synthetic-session")
+        XCTAssertTrue(cookie.isSecure && cookie.isHTTPOnly)
+        XCTAssertEqual(fixture.requests.compactMap(\.url?.path), ["/v1/session/exchange"])
+    }
 
     func testOIDCExchangeAndCreationUseScopedCookieAndPublicPayload() async throws {
         let fixture = CreationHTTPFixture()
@@ -99,8 +117,11 @@ final class NativeRoomCreationServiceTests: XCTestCase {
     }
 
     private func makeService(_ fixture: CreationHTTPFixture) -> NativeRoomCreationService {
-        CreationHTTPProtocol.fixture = fixture
+        let key = UUID().uuidString
+        CreationHTTPProtocol.set(fixture, for: key)
+        addTeardownBlock { CreationHTTPProtocol.set(nil, for: key) }
         let config = URLSessionConfiguration.ephemeral
+        config.httpAdditionalHeaders = ["X-Test-Fixture": key]
         config.protocolClasses = [CreationHTTPProtocol.self]; config.httpShouldSetCookies = false; config.httpCookieStorage = nil
         return NativeRoomCreationService(session: URLSession(configuration: config))
     }
@@ -202,6 +223,7 @@ private final class CreationHTTPFixture: @unchecked Sendable {
         case "/v1/session/exchange":
             headers["Set-Cookie"] = "__Host-ylf_play_session=synthetic-session; Path=/; Secure; HttpOnly; SameSite=Lax"
             return (["ok": true, "user": ["userId": mode == "wrong-user" ? "other" : "create-user"]], headers)
+        case "/v1/rooms/availability": return (["ok": mode != "unknown", "available": mode == "valid"], headers)
         case "/v1/rooms": return (["ok": true, "room": ["inviteCode": mode == "bad-code" ? "bad" : "ABC234", "roomCapacity": mode == "large" ? 8 : 4]], headers)
         default: return (["ok": true], headers)
         }
@@ -209,11 +231,21 @@ private final class CreationHTTPFixture: @unchecked Sendable {
 }
 
 private final class CreationHTTPProtocol: URLProtocol {
-    static var fixture: CreationHTTPFixture?
+    // Session cleanup may complete after another test starts.
+    private static let lock = NSLock()
+    private static var fixtures: [String: CreationHTTPFixture] = [:]
+    static func set(_ fixture: CreationHTTPFixture?, for key: String) {
+        lock.lock(); defer { lock.unlock() }
+        fixtures[key] = fixture
+    }
+    private static func fixture(for request: URLRequest) -> CreationHTTPFixture? {
+        lock.lock(); defer { lock.unlock() }
+        return fixtures[request.value(forHTTPHeaderField: "X-Test-Fixture") ?? ""]
+    }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
-        guard let fixture = Self.fixture else { client?.urlProtocol(self, didFailWithError: URLError(.badURL)); return }
+        guard let fixture = Self.fixture(for: request) else { client?.urlProtocol(self, didFailWithError: URLError(.badURL)); return }
         var recorded = request
         if recorded.httpBody == nil, let stream = recorded.httpBodyStream {
             stream.open(); defer { stream.close() }; var data = Data(), buffer = [UInt8](repeating: 0, count: 4096)

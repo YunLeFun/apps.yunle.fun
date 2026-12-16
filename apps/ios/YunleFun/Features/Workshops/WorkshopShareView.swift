@@ -20,6 +20,7 @@ struct WorkshopShareView: View {
                         Image(uiImage: qrImage).interpolation(.none).resizable().scaledToFit()
                             .padding(20).background(.white).frame(maxWidth: 280).frame(maxWidth: .infinity)
                             .accessibilityLabel("工坊分享二维码，编号 \(workshop.id)")
+                            .recognizeQR(try? ApplicationShareQRCode.image(payload: workshop.shareURL.absoluteString))
                     }
                     LabeledContent("工坊编号", value: workshop.id).textSelection(.enabled)
                     Text(workshop.shareURL.absoluteString).textSelection(.enabled).font(.footnote)

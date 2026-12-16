@@ -194,7 +194,25 @@ struct HomeLibrarySnapshot: Codable, Equatable {
     var legacyImportID: String?
     var lastRestoreID: String?
 
-    var applications: [CloudApplication] { configuration.installedApps.map { application(reference: $0.appId) } }
+    var applications: [CloudApplication] {
+        let items = configuration.installedApps
+        guard items.count > 12 else { return items.map { application(reference: $0.appId) } }
+        // Build positions once for a large grid. An ambiguous alias never grants a match.
+        var ids = [String: Int](), markets = [String: Int](), slugs = [String: Int]()
+        for (position, app) in cachedApplications.enumerated() {
+            if ids[app.id] == nil { ids[app.id] = position }
+            if let key = app.marketShortName { markets[key] = markets[key] == nil ? position : -1 }
+            if let key = app.slug { slugs[key] = slugs[key] == nil ? position : -1 }
+        }
+        let sources = Dictionary(configuration.applicationSources.map { ($0.appId, $0) },
+                                 uniquingKeysWith: { first, _ in first })
+        func unique(_ index: Int?) -> Int? { index.flatMap { $0 >= 0 ? $0 : nil } }
+        return items.map { item in
+            let key = item.appId
+            let index = ids[key] ?? unique(markets[key]) ?? unique(slugs[key])
+            return resolve(reference: key, cached: index.map { cachedApplications[$0] }, source: sources[key])
+        }
+    }
     var dockApplications: [CloudApplication] { configuration.dockApps.map { application(reference: $0.appId) } }
     var recentApplications: [CloudApplication] { configuration.recentApps.map { application(reference: $0.appId) } }
     var recentIDs: [String] { configuration.recentApps.map(\.appId) }
@@ -208,9 +226,13 @@ struct HomeLibrarySnapshot: Codable, Equatable {
     }
 
     func application(reference: String) -> CloudApplication {
-        let cached = cachedApplication(reference: reference)
+        resolve(reference: reference, cached: cachedApplication(reference: reference),
+                source: configuration.applicationSources.first { $0.appId == reference })
+    }
+
+    private func resolve(reference: String, cached: CloudApplication?, source: HomeApplicationSource?) -> CloudApplication {
         var app: CloudApplication
-        if let source = configuration.applicationSources.first(where: { $0.appId == reference }) {
+        if let source {
             if let cached, cached.personalMarketOwnerLogin?.lowercased() == source.ownerLogin.lowercased(),
                cached.accessOwnerID == nil, cached.accessWorkshopID == nil, cached.isUnavailable != true {
                 app = cached

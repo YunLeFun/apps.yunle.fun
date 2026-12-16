@@ -6,6 +6,112 @@ import XCTest
 @testable import YunleFun
 
 final class ScanRoutingTests: XCTestCase {
+    func testSocialDirectoryAndReadReceipt() async throws {
+        let host = "social.test"
+        let fixture = AuthHTTPFixture(replies: [
+            (200, #"{"items":[{"userId":"alice","nickname":"云","playing":false,"inviteCode":"ABC234"}]}"#),
+            (200, #"{"items":[]}"#), (200, #"{"items":[]}"#),
+            (200, #"{"unread":1}"#),
+            (200, #"{"items":[{"id":"one","read":false,"actor":{"userId":"alice","nickname":"云"}}]}"#),
+            (200, #"{"ok":true}"#)
+        ])
+        AuthHTTPProtocol.register(host, fixture: fixture)
+        defer { AuthHTTPProtocol.unregister(host) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AuthHTTPProtocol.self]
+        let service = RoomInviteService(session: URLSession(configuration: config), apiOrigin: URL(string: "https://" + host)!)
+        let user = AuthorizedAccount(userID: "viewer", accessToken: "fixture")
+        let friends = try await service.directory(.mutual, skip: 0, identity: user)
+        XCTAssertEqual(friends.items.first?.inviteCode, "ABC234")
+        XCTAssertEqual(friends.items.first?.playing, false)
+        _ = try await service.directory(.followers, skip: 0, identity: user)
+        _ = try await service.directory(.following, skip: 0, identity: user)
+        let unread = try await service.unread(user)
+        XCTAssertTrue(unread)
+        let page = try await service.notices(0, user)
+        XCTAssertEqual(page.items.first?.actor?.nickname, "云")
+        try await service.markRead([], user)
+        try await service.markRead(page.items.map(\.id), user)
+        XCTAssertEqual(fixture.requests.count, 6)
+        XCTAssertEqual(fixture.requests[1].url?.path, "/v1/social/users/viewer/followers")
+        XCTAssertEqual(fixture.requests[2].url?.path, "/v1/social/users/viewer/following")
+        XCTAssertEqual(fixture.requests.last?.httpMethod, "POST")
+        XCTAssertEqual(fixture.requests.last?.url?.path, "/v1/social/notifications/read")
+    }
+
+    func testHistoryIsScopedBoundedAndExcludesInvites() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = SearchRecents("a", defaults: defaults)
+        for term in ["设置", "用户", "好友", "钱包", "游戏", "工坊", "创建", "扫一扫", "关注", " 好友 ", "ABC234", "https://example.org/"] {
+            store.save(term)
+        }
+        XCTAssertEqual(store.items.count, 8)
+        XCTAssertEqual(store.items.first, "好友")
+        XCTAssertTrue(SearchRecents("b", defaults: defaults).items.isEmpty)
+        store.clear()
+        XCTAssertTrue(store.items.isEmpty)
+    }
+
+    func testUserCodesAreScopedToPublicProfiles() throws {
+        let link = UserLink.url("cloud-user")
+        for purpose in [ScanPurpose.general, .friend] {
+            XCTAssertEqual(ScanParser.parse(link.absoluteString, purpose: purpose), .destination(.user("cloud-user")))
+        }
+        XCTAssertEqual(UserLink.identifier(" @cloud-user "), "cloud-user")
+        XCTAssertEqual(ScanParser.parse(link.absoluteString, purpose: .room), .unsupportedLink)
+        for text in ["https://yunle.fun.evil.test/u/cloud-user", "https://yunle.fun/u/a%2Fb",
+                     "https://yunle.fun/u/a?code=x", "https://yunle.fun/u/a#private", "https://yunle.fun/u/..",
+                     "https://play.yunle.fun/room/ABC234", "cloud-user"] {
+            XCTAssertEqual(ScanParser.parse(text, purpose: .friend), .unsupportedLink)
+        }
+    }
+
+    func testFriendLookupAndExplicitFollowRequests() async throws {
+        let host = "friend-lookup.test"
+        let fixture = AuthHTTPFixture(replies: [(404, "{}"), (200, #"{"userId":"cloud-user","nickname":"云"}"#),
+            (200, #"{"isFollowing":false,"isFollowedBy":true}"#), (200, #"{"following":true}"#),
+            (200, #"{"following":false}"#), (200, #"{"userId":"wrong","login":"someone-else"}"#)])
+        AuthHTTPProtocol.register(host, fixture: fixture)
+        defer { AuthHTTPProtocol.unregister(host) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AuthHTTPProtocol.self]
+        let service = RoomInviteService(session: URLSession(configuration: config), apiOrigin: URL(string: "https://" + host)!)
+        let account = AuthorizedAccount(userID: "viewer", accessToken: "fixture")
+        let profile = try await service.publicUser("cloud-user")
+        XCTAssertEqual(profile?.nickname, "云")
+        XCTAssertNil(fixture.requests[0].value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(fixture.requests[1].url?.query, "userId=cloud-user")
+        let relation = try await service.relation(to: "cloud-user", identity: account)
+        XCTAssertTrue(relation.isFollowedBy)
+        XCTAssertFalse(relation.isFriend)
+        XCTAssertEqual(fixture.requests.map(\.httpMethod), ["GET", "GET", "GET"])
+        try await service.setFollowing(true, id: "cloud-user", identity: account)
+        try await service.setFollowing(false, id: "cloud-user", identity: account)
+        XCTAssertEqual(fixture.requests.suffix(2).map(\.httpMethod), ["PUT", "DELETE"])
+        XCTAssertEqual(fixture.requests.last?.url?.path, "/v1/social/following/cloud-user")
+        do { _ = try await service.publicUser("mismatch"); XCTFail("Accepted a mismatched account") }
+        catch RoomInviteError.unavailable {}
+        do { try await service.setFollowing(true, id: "viewer", identity: account); XCTFail("Self follow") }
+        catch RoomInviteError.unavailable {}
+        XCTAssertEqual(fixture.requests.count, 6)
+    }
+
+    func testOnlyRegisteredFeaturesAndCanonicalGamesCanRoute() {
+        for feature in HomeFeature.allCases {
+            XCTAssertEqual(ScanParser.parse("yunlefun://feature/" + feature.rawValue, purpose: .general),
+                           .route(.feature(feature)))
+        }
+        XCTAssertEqual(ScanParser.parse("https://play.yunle.fun/games/gomoku/computer", purpose: .general),
+                       .route(.game("gomoku", mode: "computer")))
+        for raw in ["yunlefun://feature/delete", "yunlefun://feature/settings?x=1", "yunlefun://feature/settings#x",
+                    "https://play.yunle.fun/games/gomoku//computer", "https://play.yunle.fun/games/gomoku?token=x",
+                    "https://play.yunle.fun.evil.test/games/gomoku"] {
+            XCTAssertNil(HomeRoute.parse(URL(string: raw)!))
+        }
+    }
+
     func testRecognizesCanonicalWorkshopAndApplicationLinksWithoutLegacySlugGuessing() {
         XCTAssertEqual(ScanParser.parse("https://apps.yunle.fun/w/abc234", purpose: .general), .destination(.workshop("ABC234")))
         XCTAssertEqual(ScanParser.parse("ABC234", purpose: .workshop), .destination(.workshop("ABC234")))
@@ -53,6 +159,32 @@ final class ScanRoutingTests: XCTestCase {
 }
 
 final class PhotoQRCodeTests: XCTestCase {
+    @MainActor
+    func testRoomCardRoundTrip() async throws {
+        for role in NativeGameRoomIntent.Role.allCases {
+            let room = try NativeGameRoomIntent(input: "H7LF57", role: role)
+            let qr = try ApplicationShareQRCode.image(payload: room.url.absoluteString)
+            let card = RoomInvitationCard(room: room, gameName: "胡闹云动会", qr: qr)
+            let image = try XCTUnwrap(card.export())
+            let preview = XCTAttachment(image: image)
+            preview.name = "room-invite-" + role.rawValue
+            preview.lifetime = .keepAlways
+            add(preview)
+            let data = try XCTUnwrap(image.pngData())
+            let decoded = try await PhotoQRCodeDecoder().payloads(in: data)
+            XCTAssertEqual(decoded, [room.url.absoluteString])
+            XCTAssertEqual(ScanParser.parse(decoded.first ?? "", purpose: .room), .room(room))
+            XCTAssertEqual(ScanParser.parse(decoded.first ?? "", purpose: .general), .room(room))
+        }
+    }
+
+    func testRoomScannerRejectsUnrelatedAndPrivatePayloads() {
+        for payload in ["ABC234", "https://apps.yunle.fun/w/ABC234", "https://example.org/room/ABC234",
+                        "https://play.yunle.fun/room/ABC234?token=private", "https://play.yunle.fun/room/ABC234#private"] {
+            XCTAssertEqual(ScanParser.parse(payload, purpose: .room), .unsupportedLink)
+        }
+    }
+
     func testNativeDecoderDecodesAnActualGeneratedShareQRCode() async throws {
         let payload = "https://apps.yunle.fun/w/ABC234"
         let data = try qrImageData([(payload, CGRect(x: 80, y: 80, width: 440, height: 440))], canvas: CGSize(width: 600, height: 600))
@@ -70,6 +202,9 @@ final class PhotoQRCodeTests: XCTestCase {
                                    ("https://example.invalid/", CGRect(x: 680, y: 100, width: 440, height: 440))], canvas: CGSize(width: 1200, height: 660))
         let decoded = try await PhotoQRCodeDecoder().payloads(in: data)
         XCTAssertEqual(Set(decoded), Set(["https://apps.yunle.fun/w/ABC234", "https://example.invalid/"]))
+        let locations = try await PhotoQRCodeDecoder().located(in: data)
+        XCTAssertLessThan(try XCTUnwrap(locations.first { $0.text.contains("ABC234") }?.center?.x), 0.5)
+        XCTAssertGreaterThan(try XCTUnwrap(locations.first { $0.text.contains("example") }?.center?.x), 0.5)
     }
     func testExportableAppQRCodeUsesTheSameNativeDecoder() async throws {
         let payload = "https://apps.yunle.fun/app/ai-sfc"
@@ -139,6 +274,26 @@ final class QRScannerModelTests: XCTestCase {
         model.pickerCancelled(); await running(camera, model)
         model.disappear(); XCTAssertEqual(model.cameraState, .paused); XCTAssertFalse(model.torchOn)
     }
+    func testDimCameraAndMultipleSelection() async {
+        let camera = ScannerCamera(), model = QRScannerModel(purpose: .general, permission: ScannerPermission(.authorized), camera: camera)
+        model.appear(); await running(camera, model)
+        let dark = expectation(description: "low light")
+        let observer = model.$lowLight.filter { $0 }.prefix(1).sink { _ in dark.fulfill() }
+        camera.emit(.dark(true))
+        await fulfillment(of: [dark], timeout: 3); withExtendedLifetime(observer) {}
+        let decoded = expectation(description: "located")
+        let codes = model.$candidates.filter { $0.count == 2 }.prefix(1).sink { _ in decoded.fulfill() }
+        camera.emit(.located([LocatedQR(text: "test", center: CGPoint(x: 0.2, y: 0.75)),
+                              LocatedQR(text: "other", center: CGPoint(x: 0.3, y: 0.25))]))
+        await fulfillment(of: [decoded], timeout: 3); withExtendedLifetime(codes) {}
+        XCTAssertFalse(model.lowLight)
+        XCTAssertEqual(model.positions["test"]?.x, 0.25)
+        if let last = model.candidates.last { model.choose(last) }
+        XCTAssertEqual(model.candidates.first?.payload, "other")
+        model.continueScanning()
+        XCTAssertTrue(model.positions.isEmpty)
+    }
+
     func testOldCameraCallbackCannotReplaceAResultOrAnotherCaptureSession() async {
         let camera = ScannerCamera(), model = QRScannerModel(purpose: .workshop, permission: ScannerPermission(.authorized), camera: camera)
         model.appear(); await running(camera, model)

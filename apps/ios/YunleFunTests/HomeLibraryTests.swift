@@ -10,6 +10,35 @@ final class HomeLibraryTests: XCTestCase {
     }
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: directory) }
 
+    func testLargeGridPreservesReferenceAndSourceRules() {
+        var snapshot = HomeLibrarySnapshot()
+        snapshot.cachedApplications = (0..<160).map { i in
+            CloudApplication(id: "entry-\(i)", name: "应用 \(i)", slug: i < 2 ? "ambiguous" : "slug-\(i)")
+        }
+        let keys = ["ambiguous", "yun-home", "missing", "slug-45"] + snapshot.cachedApplications.map(\.id).reversed()
+        snapshot.configuration.installedApps = keys.map { HomeAppReference(appId: $0) }
+        snapshot.configuration.applicationSources = [.init(appId: "entry-5", ownerLogin: "author")]
+        let expected = keys.map { snapshot.application(reference: $0) }
+        XCTAssertEqual(snapshot.applications, expected)
+        XCTAssertTrue(snapshot.applications[0].isUnavailable == true)
+        XCTAssertEqual(snapshot.applications[3].id, "entry-45")
+
+        guard ProcessInfo.processInfo.environment["YLF_BENCHMARK_METRICS"] == "1" else { return }
+        func sample(indexed: Bool) -> UInt64 {
+            let start = DispatchTime.now().uptimeNanoseconds
+            let resolved = indexed ? snapshot.applications : keys.map { snapshot.application(reference: $0) }
+            let duration = DispatchTime.now().uptimeNanoseconds - start
+            XCTAssertEqual(resolved, expected)
+            return duration / 1000
+        }
+        for iteration in 0..<10 {
+            let firstIndexed = iteration.isMultiple(of: 2)
+            let first = sample(indexed: firstIndexed)
+            let second = sample(indexed: !firstIndexed)
+            print("YLF_GRID_US \(firstIndexed ? second : first),\(firstIndexed ? first : second)")
+        }
+    }
+
     func testLegacyBuiltInYunHomeRestoresWithoutChangingCloudReferences() throws {
         let library = HomeLibrary(directory: directory)
         let configuration = HomeConfiguration(installedApps: [.init(appId: "yun-home"), .init(appId: "valaxy")],

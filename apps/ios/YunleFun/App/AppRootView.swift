@@ -1,4 +1,160 @@
 import SwiftUI
+import AppIntents
+import CoreSpotlight
+import UniformTypeIdentifiers
+
+enum SpotlightSearch {
+    static let identifier = "fun.yunle.apps.search"
+
+    static func item() -> CSSearchableItem {
+        // Only advertise the search action. The catalog and account stay inside the app.
+        let attributes = CSSearchableItemAttributeSet(contentType: .item)
+        attributes.title = "搜索云应用"
+        attributes.keywords = ["云乐坊", "工坊", "云居"]
+        return CSSearchableItem(uniqueIdentifier: identifier, domainIdentifier: "actions", attributeSet: attributes)
+    }
+
+    static func route(for activity: NSUserActivity) -> URL? {
+        guard activity.activityType == CSSearchableItemActionType,
+              activity.userInfo?[CSSearchableItemActivityIdentifier] as? String == identifier else { return nil }
+        return URL(string: "yunlefun://search")
+    }
+}
+
+@MainActor
+final class SearchRequest: ObservableObject {
+    static let shared = SearchRequest()
+    @Published var presented = false
+}
+
+struct SearchYunleIntent: AppIntent {
+    static var title: LocalizedStringResource = "搜索云应用"
+    static var openAppWhenRun: Bool = true
+    static var authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
+
+    @MainActor func perform() async throws -> some IntentResult {
+        SearchRequest.shared.presented = true
+        return .result()
+    }
+}
+
+struct YunleShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: SearchYunleIntent(), phrases: ["在 \(.applicationName) 搜索云应用"],
+                    shortTitle: "搜索云应用", systemImageName: "magnifyingglass")
+    }
+}
+
+private struct SearchSheet: View {
+    @State private var query = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            HomeResults(query: query)
+                .navigationTitle("搜索")
+                .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索应用、游戏、用户和功能")
+                .modifier(HomeSearchSuggestions(query: $query))
+                .toolbar { Button("完成") { dismiss() } }
+        }
+    }
+}
+
+private struct HomeRouteKey: EnvironmentKey {
+    static let defaultValue: (HomeRoute) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    var openHomeRoute: (HomeRoute) -> Void {
+        get { self[HomeRouteKey.self] }
+        set { self[HomeRouteKey.self] = newValue }
+    }
+}
+
+/// Wait for the current presentation to close before opening login or another sheet.
+private struct HomeRouting: ViewModifier {
+    let handleLink: (URL) -> Void
+    let addApp: () -> Void
+    let create: (String?) -> Void
+    @EnvironmentObject private var games: NativeGameCatalogStore
+    @EnvironmentObject private var library: HomeLibrary
+    @EnvironmentObject private var accounts: AccountStore
+    @Environment(\.homeGameLaunch) private var launch
+    @ObservedObject private var search = SearchRequest.shared
+    @State private var feature: HomeFeature?
+    @State private var scanning = false
+    @State private var detail: NativeGame?
+    @State private var next: HomeRoute?
+    @State private var unavailable = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openHomeRoute, open)
+            .sheet(isPresented: $search.presented, onDismiss: resume) {
+                SearchSheet()
+                    .id(accounts.identityGeneration)
+                    .environment(\.openHomeRoute, { next = $0; search.presented = false })
+                    .environment(\.homeGameLaunch, { game, mode in
+                        next = .game(game.gameId, mode: mode.id)
+                        search.presented = false
+                    })
+            }
+            .fullScreenCover(isPresented: $scanning, onDismiss: resume) {
+                QRScannerView(purpose: .general, onRoom: { next = .link($0.url); scanning = false },
+                              onRoute: { next = $0; scanning = false })
+            }
+            .sheet(item: $feature, onDismiss: resume) { value in
+                if value == .join {
+                    GameRoomJoinView { next = .link($0.url) }
+                } else {
+                    NavigationStack {
+                        Group {
+                            switch value {
+                            case .friends: AddFriendView()
+                            case .sync: HomeSyncSettingsView()
+                            case .settings: SettingsView()
+                            case .controls: GameInteractionSettingsView()
+                            case .history: BrowsingHistoryView(history: library.browsingHistory)
+                            default: EmptyView()
+                            }
+                        }
+                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { feature = nil } } }
+                    }
+                }
+            }
+            .sheet(item: $detail, onDismiss: resume) { game in
+                GameDetailSheet(game: game, isRestoring: accounts.isRestoring) { mode in
+                    next = .game(game.gameId, mode: mode.id)
+                }
+            }
+            .alert("暂时无法打开这个游戏或玩法", isPresented: $unavailable) { Button("好") {} }
+            .onChange(of: accounts.identityGeneration) { _ in
+                next = nil; scanning = false; feature = nil; detail = nil
+            }
+    }
+
+    private func resume() {
+        let route = next
+        next = nil
+        if let route { open(route) }
+    }
+
+    private func open(_ route: HomeRoute) {
+        switch route {
+        case .feature(.scan): scanning = true
+        case .feature(.apps): addApp()
+        case .feature(.create): create(nil)
+        case .feature(.search): SearchRequest.shared.presented = true
+        case .feature(let value): feature = value
+        case .link(let url): handleLink(url)
+        case .game(let id, let modeID):
+            guard let game = games.game(id: id) else { unavailable = true; return }
+            guard let modeID else { detail = game; return }
+            guard let mode = game.availableModes.first(where: { $0.id == modeID }) else { unavailable = true; return }
+            if mode.id == "online" { create(id) } else { launch(game, mode) }
+        }
+    }
+}
 
 struct AppRootView: View {
     @State private var selectedTab = AppTab.home
@@ -25,12 +181,35 @@ struct AppRootView: View {
     @EnvironmentObject private var diagnostics: DiagnosticLogStore
     @EnvironmentObject private var games: NativeGameCatalogStore
     @EnvironmentObject private var gameHistory: NativeGameHistoryStore
+    @StateObject private var badges = SocialBadges()
+    @Environment(\.scenePhase) private var socialPhase
     @EnvironmentObject private var gameRooms: NativeGameRoomStore
     @EnvironmentObject private var gameResources: NativeGameResourceCache
 
     var body: some View {
         tabs
+            .environmentObject(badges)
+            .task(id: "\(accounts.identityGeneration)-\(socialPhase)-\(accounts.user?.isUsable == true)") {
+                badges.select(accounts.user?.id)
+                guard socialPhase == .active, accounts.user?.isUsable == true else { return }
+                while !Task.isCancelled {
+                    await badges.refresh(accounts, service: runtime.roomInviteService)
+                    do { try await Task.sleep(nanoseconds: 90_000_000_000) } catch { return }
+                }
+            }
+            .task(id: "\(accounts.identityGeneration)-\(socialPhase)-\(accounts.user?.isUsable == true)-\(gameRooms.continuation?.id ?? "")") {
+                guard socialPhase == .active, let room = gameRooms.continuation,
+                      NativeGameHostEnvironment.previewOrigin == nil else { return }
+                let access = AccountRequestAccess<NativeRoomCreationError>(accounts: accounts)
+                let available = try? await access.perform(boundary: access.boundary) { identity in
+                    try await NativeRoomCreationService().available(room, identity: identity)
+                }
+                if available == false, gameRooms.continuation == room { gameRooms.clear() }
+            }
+            .modifier(HomeRouting(handleLink: handleLink, addApp: { selectedTab = .workshop },
+                                  create: { requestGameLaunch(.createRoom(gameID: $0)) }))
             .environment(\.screenshotFeedbackCoordinator, screenshotFeedback)
+            .environment(\.homeGameLaunch, { game, mode in requestGameLaunch(.game(game, mode)) })
             .environment(\.requestGameRoom, { room in requestGameLaunch(.room(room)) })
             .environment(\.requestFeedbackLogin, { text in
                 feedbackLogin.begin(text: text, origin: accountBoundary, isRestoring: accounts.isRestoring)
@@ -54,6 +233,9 @@ struct AppRootView: View {
                 }).frame(width: 0, height: 0))
             .onOpenURL { url in
                 if !WeChatAuthorization.shared.handle(url) { handleLink(url) }
+            }
+            .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                if let url = SpotlightSearch.route(for: activity) { handleLink(url) }
             }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                 if !WeChatAuthorization.shared.handle(activity), let url = activity.webpageURL { handleLink(url) }
@@ -124,8 +306,12 @@ struct AppRootView: View {
             .onChange(of: accounts.initialRestorePhase) { _ in drainDeferredGameLaunch() }
             .onChange(of: catalog.isLoading) { _ in drainDeferredGameLaunch() }
             .task {
+                await games.restoreSnapshot()
                 syncNativeGameCatalog()
                 await games.load()
+                if CSSearchableIndex.isIndexingAvailable() {
+                    try? await CSSearchableIndex.default().indexSearchableItems([SpotlightSearch.item()])
+                }
             }
     }
 
@@ -135,14 +321,14 @@ struct AppRootView: View {
                 Tab("云居", systemImage: "house", value: AppTab.home) { home }
                 Tab("寻乐", systemImage: "gamecontroller", value: AppTab.discovery) { discovery }
                 Tab("工坊", systemImage: "square.grid.2x2", value: AppTab.workshop) { workshop }
-                Tab("我", systemImage: "person.crop.circle", value: AppTab.me) { me }
+                Tab("我", systemImage: "person.crop.circle", value: AppTab.me) { me }.badge(badges.hasUnread ? Text("•") : nil)
             }
         } else {
             TabView(selection: $selectedTab) {
                 home.tabItem { Label("云居", systemImage: "house") }.tag(AppTab.home)
                 discovery.tabItem { Label("寻乐", systemImage: "gamecontroller") }.tag(AppTab.discovery)
                 workshop.tabItem { Label("工坊", systemImage: "square.grid.2x2") }.tag(AppTab.workshop)
-                me.tabItem { Label("我", systemImage: "person.crop.circle") }.tag(AppTab.me)
+                me.tabItem { Label("我", systemImage: "person.crop.circle") }.tag(AppTab.me).badge(badges.hasUnread ? Text("•") : nil)
             }
         }
     }
@@ -159,8 +345,8 @@ struct AppRootView: View {
             GamesView(store: games, history: gameHistory,
                       open: { game, mode in requestGameLaunch(.game(game, mode)) },
                       resume: { runtime.resumeSession($0, catalog: catalog, library: library) },
-                      runningSessions: runtime.gameContinuations,
-                      onRoom: { requestGameLaunch(.room($0)) }, continuationRoom: gameRooms.continuation,
+                      endSession: runtime.endGameSession, runningSessions: runtime.gameContinuations,
+                      onRoom: { requestGameLaunch(.room($0)) }, rooms: gameRooms,
                       fallback: { runtime.openGameFallback($0, catalog: catalog, library: library) },
                       prepareResources: prepareGameResources,
                       createRoom: { requestGameLaunch(.createRoom(gameID: $0)) })
@@ -188,6 +374,10 @@ struct AppRootView: View {
     }
 
     private func handleLink(_ url: URL) {
+        if url.absoluteString == "yunlefun://search" {
+            runtime.revealHostForNavigation { SearchRequest.shared.presented = true }
+            return
+        }
         if let link = ConversationCardLink.parse(url) {
             screenshotFeedback.cancelPendingLogin()
             let action = NativeGameLaunchIntent.card(link)
@@ -220,6 +410,16 @@ struct AppRootView: View {
         if let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
            NativeGame.publicHTTPS(url), parts.host?.lowercased() == "play.yunle.fun", parts.query == nil, parts.fragment == nil {
             let segments = parts.percentEncodedPath.split(separator: "/")
+            if segments.first == "games", games.catalog == nil, games.isRestoringSnapshot {
+                let boundary = accountBoundary
+                let selection = accounts.selectionOperationGeneration
+                Task { @MainActor in
+                    await games.restoreSnapshot()
+                    guard boundary == accountBoundary, selection == accounts.selectionOperationGeneration else { return }
+                    handleLink(url)
+                }
+                return
+            }
             if segments.count == 2 || segments.count == 3, segments.first == "games",
                let game = games.game(id: String(segments[1])) {
                 selectedTab = .discovery

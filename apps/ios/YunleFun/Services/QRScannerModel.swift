@@ -13,6 +13,9 @@ final class QRScannerModel: ObservableObject {
     @Published private(set) var isReadingPhoto = false
     @Published private(set) var candidates: [ScanCandidate] = []
     @Published private(set) var issue: String?
+    @Published private(set) var lowLight = false
+    private(set) var positions: [String: CGPoint] = [:]
+    var previewRotation: CGFloat = 90
     let purpose: ScanPurpose
     private let permission: CameraPermissionChecking
     private let camera: CameraQRReading
@@ -45,6 +48,14 @@ final class QRScannerModel: ObservableObject {
         if presented { pauseCamera() }
         // Cancel resumes only when the view confirms there is no selection.
     }
+    func readEntry(_ entry: String) {
+        pickingPhoto = false
+        let value = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+        if purpose == .general, NativeGameRoomIntent.validCode(value.uppercased()),
+           let room = try? NativeGameRoomIntent(input: value) {
+            receive([room.url.absoluteString])
+        } else { receive([value]) }
+    }
     func pickerCancelled() { pickingPhoto = false; activate() }
     func enableCamera() async {
         guard visible, sceneActive, !pickingPhoto, !isReadingPhoto, candidates.isEmpty, permissionID == nil else { return }
@@ -58,7 +69,7 @@ final class QRScannerModel: ObservableObject {
     }
     func continueScanning() {
         pauseCamera()
-        candidates = []; issue = nil; photoID = nil; photoTask?.cancel(); photoTask = nil; isReadingPhoto = false
+        positions.removeAll(); candidates = []; issue = nil; photoID = nil; photoTask?.cancel(); photoTask = nil; isReadingPhoto = false
         activate()
     }
     func toggleTorch() { guard cameraState == .running, torchAvailable else { return }; camera.torch(!torchOn) }
@@ -74,9 +85,9 @@ final class QRScannerModel: ObservableObject {
             do {
                 let data = try await load()
                 guard self.photoID == id, self.visible, !Task.isCancelled else { return }
-                let payloads = try await self.decoder.payloads(in: data)
+                let payloads = try await self.decoder.located(in: data)
                 guard self.photoID == id, self.visible, !Task.isCancelled else { return }
-                self.receive(payloads)
+                self.locate(payloads, camera: false)
             } catch is CancellationError { }
             catch {
                 guard self.photoID == id, self.visible, !Task.isCancelled else { return }
@@ -101,13 +112,15 @@ final class QRScannerModel: ObservableObject {
         }
     }
     private func pauseCamera() {
-        cameraID = nil; camera.stop(); torchOn = false; torchAvailable = false
+        lowLight = false; cameraID = nil; camera.stop(); torchOn = false; torchAvailable = false
         if cameraState == .running || cameraState == .checking || cameraState == .interrupted { cameraState = .paused }
     }
     private func receive(id: UUID, event: CameraReaderEvent) {
         guard cameraID == id, visible, sceneActive, !pickingPhoto, !isReadingPhoto, candidates.isEmpty else { return }
         switch event {
         case .running(let available): cameraState = .running; torchAvailable = available
+        case .dark(let dark): lowLight = dark
+        case .located(let codes): pauseCamera(); locate(codes, camera: true)
         case .codes(let payloads): pauseCamera(); receive(payloads)
         case .interrupted: cameraState = .interrupted; torchOn = false; torchAvailable = false
         case .failed: pauseCamera(); cameraState = .failed
@@ -115,6 +128,25 @@ final class QRScannerModel: ObservableObject {
         case .torchFailed(let currentOn): torchOn = currentOn; issue = "手电筒暂时不可用。"
         }
     }
+    private func locate(_ codes: [LocatedQR], camera: Bool) {
+        positions.removeAll()
+        for code in codes {
+            guard let p = code.center else { continue }
+            switch camera ? Int(previewRotation.rounded()) % 360 : 0 {
+            case 90: positions[code.text] = CGPoint(x: 1 - p.y, y: p.x)
+            case 180: positions[code.text] = CGPoint(x: 1 - p.x, y: 1 - p.y)
+            case 270: positions[code.text] = CGPoint(x: p.y, y: 1 - p.x)
+            default: positions[code.text] = p
+            }
+        }
+        receive(codes.map(\.text))
+    }
+
+    func choose(_ candidate: ScanCandidate) {
+        guard candidates.contains(candidate) else { return }
+        candidates = [candidate]
+    }
+
     private func receive(_ payloads: [String]) {
         var seen = Set<String>()
         candidates = payloads.filter { !$0.isEmpty && $0.utf8.count <= 10_000 && seen.insert($0).inserted }.prefix(20)

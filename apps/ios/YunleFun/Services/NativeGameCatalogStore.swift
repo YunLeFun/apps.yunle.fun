@@ -65,33 +65,49 @@ final class NativeGameCatalogStore: ObservableObject {
     private var lastOnlineLoadAt: Date?
     private let logger = Logger(subsystem: "fun.yunle.apps", category: "game-catalog")
 
+    private var pendingSnapshot: Task<(NativeGameCatalog, Source)?, Never>?
+
     init(service: NativeGameCatalogServing = NativeGameCatalogService(), cacheURL: URL? = nil,
-         bundledData: Data? = NativeGameCatalogService.bundledData()) {
+         bundledData: @escaping @Sendable () -> Data?, deferSnapshot: Bool) {
         self.service = service
-        self.cacheURL = cacheURL ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let url = cacheURL ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(NativeGameHostEnvironment.previewOrigin == nil ? "Games/catalog-v1.json" : "Games/Preview18146/catalog-v1.json")
-        let saved = (try? Data(contentsOf: self.cacheURL)).flatMap { try? NativeGameCatalog.decode($0) }
-        let bundled = bundledData.flatMap { try? NativeGameCatalog.decode($0) }
-        switch (saved, bundled) {
-        case let (.some(savedCatalog), .some(bundledCatalog)):
-            let savedDate = NativeGameCatalog.date(savedCatalog.generatedAt) ?? .distantPast
-            let bundledDate = NativeGameCatalog.date(bundledCatalog.generatedAt) ?? .distantPast
-            if bundledDate > savedDate {
-                catalog = bundledCatalog
-                source = .bundled
-            } else {
-                catalog = savedCatalog
-                source = .saved
+        self.cacheURL = url
+        if deferSnapshot {
+            pendingSnapshot = Task.detached(priority: .userInitiated) {
+                Self.snapshot(at: url, bundledData: bundledData())
             }
-        case let (.some(savedCatalog), .none):
-            catalog = savedCatalog
-            source = .saved
-        case let (.none, .some(bundledCatalog)):
-            catalog = bundledCatalog
-            source = .bundled
-        case (.none, .none):
-            break
+        } else if let snapshot = Self.snapshot(at: url, bundledData: bundledData()) {
+            (catalog, source) = snapshot
         }
+    }
+
+    convenience init(service: NativeGameCatalogServing = NativeGameCatalogService(), cacheURL: URL? = nil,
+                     bundledData: Data? = NativeGameCatalogService.bundledData()) {
+        self.init(service: service, cacheURL: cacheURL, bundledData: { bundledData }, deferSnapshot: false)
+    }
+
+    private nonisolated static func snapshot(at url: URL, bundledData: Data?) -> (NativeGameCatalog, Source)? {
+        let saved = (try? Data(contentsOf: url)).flatMap { try? NativeGameCatalog.decode($0) }
+        guard let bundled = bundledData.flatMap({ try? NativeGameCatalog.decode($0) }) else {
+            return saved.map { ($0, .saved) }
+        }
+        if let saved, let savedDate = NativeGameCatalog.date(saved.generatedAt),
+           let bundledDate = NativeGameCatalog.date(bundled.generatedAt), savedDate >= bundledDate {
+            return (saved, .saved)
+        }
+        return (bundled, .bundled)
+    }
+
+    var isRestoringSnapshot: Bool { pendingSnapshot != nil }
+
+    func restoreSnapshot() async {
+        guard let pendingSnapshot else { return }
+        let snapshot = await pendingSnapshot.value
+        // Another waiter may already have installed a newer online catalog.
+        guard self.pendingSnapshot != nil else { return }
+        self.pendingSnapshot = nil
+        if let snapshot { (catalog, source) = snapshot }
     }
 
     // All three sources pass NativeGame.validate() before publication.
@@ -106,6 +122,7 @@ final class NativeGameCatalogStore: ObservableObject {
     }
 
     func load(force: Bool = false) async {
+        await restoreSnapshot()
         guard !isLoading, force || !didAttemptLoad else { return }
         didAttemptLoad = true
         isLoading = true
@@ -113,15 +130,20 @@ final class NativeGameCatalogStore: ObservableObject {
         do {
             let next = try await service.catalog()
             try Task.checkCancellation()
-            try next.validate()
+            try await Task.detached(priority: .userInitiated) { try next.validate() }.value
+            try Task.checkCancellation()
+            let needsSave = source == .bundled || catalog != next || storageNotice != nil
             if catalog != next { catalog = next }
             source = .online
             lastOnlineLoadAt = Date()
             error = nil
+            guard needsSave else { return }
             do {
-                let data = try JSONEncoder().encode(next)
-                try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try data.write(to: cacheURL, options: .atomic)
+                try await Task.detached(priority: .utility) { [cacheURL] in
+                    let data = try JSONEncoder().encode(next)
+                    try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try data.write(to: cacheURL, options: .atomic)
+                }.value
                 storageNotice = nil
             } catch {
                 storageNotice = "游戏列表已更新，本机暂时无法保存离线列表。"

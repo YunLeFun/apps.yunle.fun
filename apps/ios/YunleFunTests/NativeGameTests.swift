@@ -2,6 +2,22 @@ import XCTest
 @testable import YunleFun
 
 final class NativeGameTests: XCTestCase {
+    @MainActor
+    func testDeferredSnapshotFallsBackAndMultipleWaitersShareResult() async throws {
+        let data = try catalogData()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("invalid".utf8).write(to: url)
+        let store = NativeGameCatalogStore(cacheURL: url, bundledData: { data }, deferSnapshot: true)
+        XCTAssertNil(store.catalog)
+        let other = Task { await store.restoreSnapshot() }
+        await store.restoreSnapshot()
+        await other.value
+        XCTAssertFalse(store.isRestoringSnapshot)
+        XCTAssertEqual(store.source, .bundled)
+        XCTAssertEqual(store.catalog, try NativeGameCatalog.decode(data))
+    }
+
     func testCatalogReadsModeSpecificCapabilitiesAndFractionalDate() throws {
         let catalog = try NativeGameCatalog.decode(catalogData())
         let game = try XCTUnwrap(catalog.games.first)

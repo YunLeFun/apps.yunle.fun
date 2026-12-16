@@ -1,3 +1,4 @@
+import CoreSpotlight
 import XCTest
 @testable import YunleFun
 
@@ -29,6 +30,74 @@ final class HomeSyncTests: XCTestCase {
         XCTAssertFalse(library.snapshot.hasPendingChanges)
         let saves = await service.writes
         XCTAssertTrue(saves.isEmpty)
+    }
+
+    // A synthetic payload is relayed by the local test harness, never by an account API.
+    func testAndroidLayoutRoundTrip() throws {
+        guard let stage = ProcessInfo.processInfo.environment["YLF_LAYOUT_RELAY"] else {
+            throw XCTSkip("Run the isolated two-platform layout relay")
+        }
+        let library = HomeLibrary(directory: directory, accountID: "fixture")
+        if stage == "emit" {
+            for id in ["a", "b", "c", "d"] {
+                library.add(CloudApplication(id: id, name: id))
+            }
+            let folder = try XCTUnwrap(library.createFolder(named: "日常", with: ["a", "b"], at: "a"))
+            library.setPinned(CloudApplication(id: "c", name: "c"), true)
+            library.setPinned(CloudApplication(id: "d", name: "d"), true)
+            let initial = RemoteHomeScreen(revision: String(repeating: "a", count: 64),
+                                           configuration: library.snapshot.configuration)
+            try initial.validate()
+            let data = try JSONEncoder().encode(initial)
+            print("YLF_SYNTHETIC_LAYOUT=\(folder):\(data.base64EncodedString())")
+        } else {
+            let parts = stage.split(separator: ":")
+            guard parts.count == 2 else { return XCTFail("Missing relay response") }
+            let data = try XCTUnwrap(Data(base64Encoded: String(parts[1])))
+            let remote = try JSONDecoder().decode(RemoteHomeScreen.self, from: data)
+            try remote.validate()
+            try library.adopt(remote)
+            let restored = HomeLibrary(directory: directory, accountID: "fixture").snapshot.configuration
+            XCTAssertEqual(restored.installedApps.map(\.appId), ["b", "a", "c", "d"])
+            XCTAssertEqual(restored.dockApps.map(\.appId), ["d", "c"])
+            XCTAssertEqual(restored.folders, [HomeFolder(id: String(parts[0]), name: "跨端", appIds: ["b", "a"])])
+        }
+    }
+
+    func testSpotlightOnlyRoutesPublicSearchAction() {
+        let activity = NSUserActivity(activityType: CSSearchableItemActionType)
+        activity.userInfo = [CSSearchableItemActivityIdentifier: "unrelated"]
+        XCTAssertNil(SpotlightSearch.route(for: activity))
+        let item = SpotlightSearch.item()
+        XCTAssertEqual(item.attributeSet.title, "搜索云应用")
+        XCTAssertNil(item.attributeSet.contentURL)
+        activity.userInfo = [CSSearchableItemActivityIdentifier: item.uniqueIdentifier]
+        XCTAssertEqual(SpotlightSearch.route(for: activity)?.absoluteString, "yunlefun://search")
+    }
+
+    func testSearchUsesOfflineAppsAndDeduplicatesPublicMatches() {
+        let local = CloudApplication(id: "one", name: "本机便笺")
+        let publicApp = CloudApplication(id: "one", name: "公开便笺")
+        let apps = HomeResults.results(local: [local, local], catalog: [publicApp], term: "便笺")
+        XCTAssertEqual(apps.map(\.name), ["本机便笺"])
+        XCTAssertTrue(HomeResults.results(local: [local], catalog: [], term: "无结果").isEmpty)
+    }
+
+    func testLayoutUndoPersistsAndDoesNotFollowIdentity() {
+        let library = HomeLibrary(directory: directory, accountID: "a")
+        let app = CloudApplication(id: "notes", name: "便笺")
+        library.add(app)
+        library.setPinned(app, true)
+        XCTAssertTrue(library.canUndoLayout)
+        library.undoLayout()
+        XCTAssertFalse(library.isPinned(app))
+        XCTAssertTrue(library.contains(app))
+        XCTAssertFalse(HomeLibrary(directory: directory, accountID: "a").isPinned(app))
+        library.remove(app)
+        library.activateAccount("b")
+        XCTAssertFalse(library.canUndoLayout)
+        library.undoLayout()
+        XCTAssertFalse(library.contains(app))
     }
 
     func testOfflineChangesKeepTheirRetryIdentityAcrossRestartAndAccounts() async throws {

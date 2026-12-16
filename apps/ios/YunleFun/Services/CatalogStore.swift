@@ -4,7 +4,11 @@ import OSLog
 
 @MainActor
 final class CatalogStore: ObservableObject {
-    @Published private(set) var applications: [CloudApplication] = []
+    @Published private(set) var applications: [CloudApplication] = [] {
+        didSet { lookup = nil }
+    }
+    private var lookup: [String: Int]?
+    private var persisted = false
     @Published private(set) var isLoading = false
     @Published private(set) var failure: ServiceFailure?
     @Published private(set) var isCached = false
@@ -26,6 +30,7 @@ final class CatalogStore: ObservableObject {
             }
         } else if let cached = Self.readCache(at: self.cacheURL, logger: logger) {
             applications = cached
+            persisted = true
             isCached = true
         }
     }
@@ -56,21 +61,27 @@ final class CatalogStore: ObservableObject {
                 self.pendingCache = nil
                 if let cached {
                     applications = cached
+                    persisted = true
                     isCached = true
                 }
             }
             let result = try await service.applications()
             try Task.checkCancellation()
-            if applications != result { applications = result }
+            if applications != result {
+                applications = result
+                persisted = false
+            }
             failure = nil
             isCached = false
             successfulLoadID = UUID()
             do {
-                try await Task.detached(priority: .utility) { [cacheURL] in
+                try await Task.detached(priority: .utility) { [cacheURL, persisted] in
+                    if persisted && FileManager.default.fileExists(atPath: cacheURL.path) { return }
                     let data = try JSONEncoder().encode(result)
                     try FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try data.write(to: cacheURL, options: .atomic)
                 }.value
+                persisted = true
             } catch {
                 logger.error("Public catalog cache could not be saved: \(error.localizedDescription, privacy: .public)")
             }
@@ -85,7 +96,17 @@ final class CatalogStore: ObservableObject {
     }
 
     func application(id: String) -> CloudApplication? {
-        applications.first { $0.id == id || $0.marketShortName == id || $0.slug == id }
+        if lookup == nil {
+            // Keep the original first-match rule even when an alias collides with a later ID.
+            var positions = [String: Int]()
+            for (index, app) in applications.enumerated().reversed() {
+                positions[app.id] = index
+                if let key = app.marketShortName { positions[key] = index }
+                if let key = app.slug { positions[key] = index }
+            }
+            lookup = positions
+        }
+        return lookup?[id].map { applications[$0] }
     }
 }
 

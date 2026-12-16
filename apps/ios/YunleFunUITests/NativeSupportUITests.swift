@@ -4,6 +4,23 @@ import XCTest
 final class NativeSupportUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testSocialLinksAndOfficialAccountCopyInAbout() {
+        let app = XCUIApplication()
+        app.launch()
+        openMe(app)
+        let about = app.buttons["me.about"]
+        reveal(about, in: app)
+        about.tap()
+        XCTAssertTrue(app.navigationBars["关于"].waitForExistence(timeout: 5))
+        let copy = app.buttons["support.wechat-official.copy"]
+        reveal(copy, in: app)
+        copy.tap()
+        let notice = app.staticTexts["support.notice"]
+        reveal(notice, in: app)
+        XCTAssertTrue(notice.label.contains("公众号名称已复制"))
+        XCTAssertTrue(app.buttons["support.social.github"].exists)
+    }
+
     func testScreenshotPickerCancellationPreservesTheDescription() {
         let app = XCUIApplication(); app.launch()
         openFeedback(app)

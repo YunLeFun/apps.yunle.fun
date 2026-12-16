@@ -21,9 +21,11 @@ struct GamesView: View {
     @ObservedObject var history: NativeGameHistoryStore
     let open: (NativeGame, NativeGameMode) -> Void
     let resume: (RuntimeSessionRecovery) -> Void
+    let endSession: (RuntimeSessionRecovery) -> Void
     let runningSessions: [NativeGameContinuation]
     let onRoom: (NativeGameRoomIntent) -> Void
-    let continuationRoom: NativeGameRoomIntent?
+    @ObservedObject var rooms: NativeGameRoomStore
+    @State private var endingSession: NativeGameContinuation?
     var fallback: ((NativeGame) -> Void)? = nil
     var prepareResources: ((NativeGame) -> Void)? = nil
     var createRoom: ((String?) -> Void)? = nil
@@ -38,6 +40,7 @@ struct GamesView: View {
     @Namespace private var featuredTransition
     @State private var detailGame: NativeGame?
     @State private var openedFromFeatured = false
+    @State private var sharingRoom: NativeGameRoomIntent?
     @State private var joinSheet: JoinSheet?
     @State private var pendingRoom: NativeGameRoomIntent?
     @State private var pendingRoomIdentity: UUID?
@@ -175,13 +178,23 @@ struct GamesView: View {
             if isBrowsing {
                 runningSection
                 roomSection
-                featuredSection
                 publicRoomsSection
+                featuredSection
                 recentSection
             }
             gamesSection(results)
         }
         .modifier(GameSectionSpacing())
+        .animation(reduceMotion ? nil : .default, value: runningSessions.map(\.id))
+        .alert(item: $endingSession) { session in
+            let name = session.gameID.flatMap { store.game(id: $0)?.name }
+            return Alert(
+                title: Text(name.map { "结束《\($0)》？" } ?? "结束游戏？"),
+                message: Text("未保存的进度可能会丢失。若正在联机，你将断开连接。"),
+                primaryButton: .destructive(Text("结束游戏")) { endSession(session.recovery) },
+                secondaryButton: .cancel(Text("取消"))
+            )
+        }
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("寻乐")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
@@ -209,6 +222,10 @@ struct GamesView: View {
             )
             .zoomDestination(id: game.id, in: featuredTransition, reduceMotion: reduceMotion || !openedFromFeatured)
         }
+        .sheet(item: $sharingRoom) { room in
+            RoomShareView(room: room, gameName: rooms.gameID.flatMap { store.game(id: $0)?.name })
+        }
+        .onChange(of: rooms.continuation) { if $0 != sharingRoom { sharingRoom = nil } }
         .sheet(item: $joinSheet, onDismiss: continueRequestedRoom) { sheet in
             if sheet.publicRooms {
                 NativePublicRoomsView(games: store.games, onCreate: {
@@ -233,6 +250,7 @@ struct GamesView: View {
             }
         }
         .onChange(of: accounts.identityGeneration) { _ in
+            sharingRoom = nil
             pendingRoom = nil
             pendingRoomIdentity = nil
             pendingCreation = nil
@@ -329,28 +347,55 @@ struct GamesView: View {
                     .buttonStyle(.plain)
                     .disabled(accounts.isRestoring)
                     .accessibilityIdentifier("games.resume.\(session.gameID ?? session.id)")
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        Button("结束游戏") { endingSession = session }
+                            .tint(.red)
+                            .disabled(accounts.isRestoring)
+                    }
+                    .contextMenu {
+                        Button("继续游戏") { resume(session.recovery) }
+                        Button(role: .destructive) { endingSession = session } label: {
+                            Label("结束游戏", systemImage: "stop.circle")
+                        }
+                    }
                 }
             }
         }
     }
 
     @ViewBuilder private var roomSection: some View {
-        if let room = continuationRoom {
+        if let room = rooms.continuation {
+            let name = rooms.gameID.flatMap { store.game(id: $0)?.name }
+            let role = room.role == .spectator ? "观战" : nil
+            let subtitle = [name, room.inviteCode, role].compactMap { $0 }.joined(separator: " · ")
             Section {
-                Button { onRoom(room) } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("返回上次房间")
-                            Text("\(room.inviteCode) · \(room.role == .spectator ? "观战" : "加入对局")")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    } icon: { Image(systemName: "arrow.uturn.backward.circle") }
-                }
-                .accessibilityIdentifier("games.continue-room")
-                .disabled(accounts.isRestoring)
-                ShareLink(item: room.url) { Label("分享房间邀请", systemImage: "square.and.arrow.up") }
+                HStack {
+                    Button { onRoom(room) } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("返回上次房间")
+                                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: "arrow.uturn.backward.circle") }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("games.continue-room")
+                    Button { sharingRoom = room } label: {
+                        Label("分享房间二维码", systemImage: "qrcode")
+                            .labelStyle(.iconOnly)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
                     .accessibilityIdentifier("games.share-room")
-            } footer: { Text("进入时会重新确认房间和席位是否仍可用。") }
+                }
+                .buttonStyle(.borderless)
+                .disabled(accounts.isRestoring)
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button("移除记录", role: .destructive) {
+                        if rooms.continuation == room { rooms.clear() }
+                    }
+                }
+            }
         }
     }
 
@@ -658,9 +703,11 @@ struct GameInteractionSettingsView: View {
     }
 }
 
-private struct GameRoomJoinView: View {
+struct GameRoomJoinView: View {
     let onJoin: (NativeGameRoomIntent) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var scanning = false
+    @State private var scannedRoom: NativeGameRoomIntent?
     @State private var input = ""
     @State private var role = NativeGameRoomIntent.Role.player
     @State private var error: String?
@@ -670,24 +717,73 @@ private struct GameRoomJoinView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("六位房间号或邀请链接", text: $input)
-                        .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                        .focused($focused).submitLabel(.go).onSubmit(join)
-                        .accessibilityIdentifier("games.room-input")
+                    Button { focused = false; scanning = true } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("扫码加入房间").font(.headline).foregroundStyle(Color.primary)
+                                Text("使用相机或从相册识别").font(.subheadline).foregroundStyle(Color.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "qrcode.viewfinder").font(.title).foregroundStyle(Color.accentColor)
+                        }
+                        .padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("games.scan-room")
+                    .fullScreenCover(isPresented: $scanning, onDismiss: {
+                        guard let scannedRoom else { return }
+                        onJoin(scannedRoom)
+                        dismiss()
+                    }) {
+                        QRScannerView(purpose: .room) { room in
+                            scannedRoom = room
+                            scanning = false
+                        }
+                    }
+                }
+                Section {
+                    HStack {
+                        TextField("六位房间号或邀请链接", text: $input)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .focused($focused).submitLabel(.go).onSubmit(join)
+                            .accessibilityIdentifier("games.room-input")
+                        PasteButton(payloadType: String.self) { values in
+                            if let value = values.first { input = value }
+                        }
+                        .labelStyle(.iconOnly)
+                    }
+                    .onChange(of: input) { _ in error = nil }
                     Picker("进入方式", selection: $role) {
                         Text("加入对局").tag(NativeGameRoomIntent.Role.player)
                         Text("观战").tag(NativeGameRoomIntent.Role.spectator)
                     }
-                } footer: { Text("邀请链接会保留其中指定的进入方式。进入后会确认房间是否可用，联机需要登录。") }
+                    .pickerStyle(.segmented)
+                    .disabled(link != nil)
+                    .onChange(of: link) { if let link = $0 { role = link.role } }
+                } header: { Text("手动加入") }
+                  footer: { Text("邀请链接会保留指定的进入方式。联机需要登录。") }
                 if let error { Section { Text(error).foregroundStyle(.red).accessibilityIdentifier("games.room-error") } }
                 Section {
-                    Button("继续", action: join).disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityIdentifier("games.room-submit")
+                    Button(action: join) {
+                        Text(role == .spectator ? "进入观战" : "加入房间").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+                    .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("games.room-submit")
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
             }
             .navigationTitle("加入房间").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
         }
+    }
+
+    private var link: NativeGameRoomIntent? {
+        guard input.contains("://") else { return nil }
+        return try? NativeGameRoomIntent(input: input)
     }
 
     private func join() {
@@ -700,7 +796,7 @@ private struct GameRoomJoinView: View {
     }
 }
 
-private struct GameDetailSheet: View {
+struct GameDetailSheet: View {
     let game: NativeGame
     let isRestoring: Bool
     let onLaunch: (NativeGameMode) -> Void

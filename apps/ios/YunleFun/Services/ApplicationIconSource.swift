@@ -13,32 +13,12 @@ enum PublicMediaURL {
               url.user == nil, url.password == nil, url.port == nil || url.port == 443 else { return nil }
         return "https://" + host
     }
-    // Explicitly matches apps/mobile/app/constants/cloudbase.ts and its public media path policy.
-    static let environment = "yunlefun-8g7ybcxc7345c490"
-    static let bucket = "7975-yunlefun-8g7ybcxc7345c490-1325586649"
-    static let origin = "https://" + bucket + ".tcb.qcloud.la"
 
     static func resolve(_ source: String) -> URL? {
         let source = source.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let parts = URLComponents(string: source), parts.user == nil, parts.password == nil else { return nil }
-        if parts.scheme?.lowercased() == "cloud" {
-            guard parts.host == environment + "." + bucket, parts.port == nil,
-                  parts.query == nil, parts.fragment == nil, isPublicPath(parts.percentEncodedPath)
-            else { return nil }
-            return URL(string: origin + parts.percentEncodedPath)
-        }
-        guard parts.scheme?.lowercased() == "https", parts.host?.isEmpty == false else { return nil }
-        var result = parts
-        if parts.host == bucket + ".tcb.qcloud.la", (parts.port == nil || parts.port == 443), isPublicPath(parts.percentEncodedPath) {
-            result.query = nil; result.fragment = nil
-        }
-        return result.url
-    }
-
-    private static func isPublicPath(_ path: String) -> Bool {
-        guard let decoded = path.removingPercentEncoding, !decoded.contains("\\"), !decoded.contains("/../") else { return false }
-        return decoded.range(of: #"^/avatars/[^/]+\.(?:jpe?g|png|webp)$"#, options: [.regularExpression, .caseInsensitive]) != nil ||
-            decoded.range(of: #"^/app-icons/[a-f0-9]{16}/[a-f0-9-]{36}\.png$"#, options: [.regularExpression, .caseInsensitive]) != nil
+        guard let parts = URLComponents(string: source), parts.user == nil, parts.password == nil,
+              parts.scheme?.lowercased() == "https", parts.host?.isEmpty == false else { return nil }
+        return parts.url
     }
 }
 

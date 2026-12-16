@@ -4,16 +4,25 @@ import SwiftUI
 
 struct QRScannerView: View {
     let purpose: ScanPurpose
+    var onRoom: ((NativeGameRoomIntent) -> Void)? = nil
+    var onRoute: ((HomeRoute) -> Void)? = nil
+    var initialImage: UIImage? = nil
+    @State private var path: [NativeDestination] = []
     @Environment(\.dismiss) private var dismiss
     var body: some View {
-        NavigationStack {
-            QRScannerContent(purpose: purpose)
+        NavigationStack(path: $path) {
+            QRScannerContent(purpose: purpose, onRoom: onRoom, onRoute: onRoute, initialImage: initialImage, navigate: { path.append($0) })
                 .navigationDestination(for: NativeDestination.self) { NativeDestinationView(destination: $0) }
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { dismiss() } } }
         }
     }
 }
 private struct QRScannerContent: View {
+    let onRoute: ((HomeRoute) -> Void)?
+    let initialImage: UIImage?
+    @State private var consumedImage = false
+    let navigate: (NativeDestination) -> Void
+    let onRoom: ((NativeGameRoomIntent) -> Void)?
     let purpose: ScanPurpose
     @StateObject private var model: QRScannerModel
     @Environment(\.scenePhase) private var scenePhase
@@ -23,38 +32,188 @@ private struct QRScannerContent: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var website: ScanWebsite?
     @AccessibilityFocusState private var resultFocused: Bool
-    init(purpose: ScanPurpose) {
+    init(purpose: ScanPurpose, onRoom: ((NativeGameRoomIntent) -> Void)?, onRoute: ((HomeRoute) -> Void)?,
+         initialImage: UIImage?, navigate: @escaping (NativeDestination) -> Void) {
+        self.initialImage = initialImage
+        self.onRoute = onRoute
+        self.navigate = navigate
+        self.onRoom = onRoom
         self.purpose = purpose; _model = StateObject(wrappedValue: QRScannerModel(purpose: purpose))
     }
-    var body: some View {
-        List {
-            Section {
-                if model.cameraState == .running {
-                    CameraPreview(session: model.session).frame(height: 280).clipped().accessibilityHidden(true)
-                        .listRowInsets(EdgeInsets())
-                } else { cameraStatus }
-            } footer: { Text(purpose == .workshop ? "将工坊二维码放入画面，或从相册选择二维码图片。" : "扫描应用、工坊或其他二维码。识别后可选择打开或查看内容。") }
-            if model.isReadingPhoto { Section { ProgressView("正在识别图片").accessibilityIdentifier("scanner.photo.progress") } }
-            if let issue = model.issue {
-                Section { Label(issue, systemImage: "exclamationmark.triangle").accessibilityFocused($resultFocused) }
-            }
-            if !model.candidates.isEmpty {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var manual = false
+    @State private var entry = ""
+
+    private var showingResults: Bool { !model.candidates.isEmpty }
+
+    @ViewBuilder private var scanner: some View {
+        if showingResults {
+            List {
                 Section(model.candidates.count > 1 ? "识别到多个二维码，请选择" : "识别结果") {
-                    ForEach(model.candidates) { candidate in result(candidate) }
+                    if model.candidates.count > 1 && !model.positions.isEmpty {
+                        GeometryReader { proxy in
+                            ForEach(Array(model.candidates.enumerated()), id: \.element.id) { index, candidate in
+                                if let point = model.positions[candidate.payload] {
+                                    Button { model.choose(candidate) } label: {
+                                        Text("\(index + 1)").bold().frame(width: 44, height: 44)
+                                            .background(.blue, in: Circle()).foregroundStyle(.white)
+                                    }.buttonStyle(.plain).accessibilityLabel("选择第 \(index + 1) 个二维码")
+                                    .position(x: 22 + point.x * max(0, proxy.size.width - 44),
+                                              y: 22 + point.y * (proxy.size.height - 44))
+                                }
+                            }
+                        }.frame(height: 190).background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                    ForEach(Array(model.candidates.enumerated()), id: \.element.id) { index, candidate in
+                        HStack {
+                            if model.candidates.count > 1 { Text("\(index + 1)").bold().foregroundStyle(.blue) }
+                            result(candidate)
+                        }
+                    }
                 }.accessibilityFocused($resultFocused)
-                Section { Button("继续扫描") { model.continueScanning() }.accessibilityIdentifier("scanner.continue") }
-            }
-            Section {
-                Button { photoItem = nil; model.pickerIsPresented(true); pickingPhoto = true } label: { Label("从相册选择", systemImage: "photo.on.rectangle") }
-                    .disabled(model.isReadingPhoto).accessibilityIdentifier("scanner.photos")
-                if model.torchAvailable {
-                    Button { model.toggleTorch() } label: { Label(model.torchOn ? "关闭手电筒" : "打开手电筒", systemImage: model.torchOn ? "flashlight.on.fill" : "flashlight.off.fill") }
-                        .accessibilityIdentifier("scanner.torch")
+                if initialImage == nil {
+                    Section { Button("继续扫描") { model.continueScanning() }.accessibilityIdentifier("scanner.continue") }
+                    Section { photoButton }
                 }
-                NavigationLink { WorkshopLookupView() } label: { Label("输入工坊编号或链接", systemImage: "number") }
             }
+        } else if initialImage != nil {
+            if let issue = model.issue { Label(issue, systemImage: "qrcode") }
+            else { ProgressView("正在识别图片") }
+        } else {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if model.cameraState == .running {
+                    CameraPreview(session: model.session) { model.previewRotation = $0 }
+                        .ignoresSafeArea().accessibilityHidden(true)
+                    viewfinder
+                } else {
+                    ScrollView {
+                        VStack(spacing: 18) {
+                            Image(systemName: "qrcode.viewfinder")
+                                .font(.system(size: 62, weight: .light))
+                                .foregroundStyle(.cyan).accessibilityHidden(true)
+                            if model.isReadingPhoto {
+                                ProgressView("正在识别图片").accessibilityIdentifier("scanner.photo.progress")
+                            } else {
+                                cameraStatus.labelStyle(.titleOnly)
+                            }
+                        }
+                        .font(.headline).multilineTextAlignment(.center)
+                        .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+                        .padding(24).frame(maxWidth: .infinity)
+                    }
+                    .modifier(ScannerCentering())
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 14) {
+                    if model.lowLight && model.torchAvailable && !model.torchOn {
+                        Button("光线较暗，打开照明") { model.toggleTorch() }.buttonStyle(.bordered)
+                    }
+                    if let issue = model.issue {
+                        Label(issue, systemImage: "exclamationmark.triangle")
+                            .font(.footnote).accessibilityFocused($resultFocused)
+                    }
+                    if model.cameraState == .running && !typeSize.isAccessibilitySize {
+                        Text(scanHint).font(.subheadline).multilineTextAlignment(.center)
+                    }
+                    if #available(iOS 26, *) {
+                        GlassEffectContainer(spacing: 12) { tools.buttonStyle(.glass) }
+                    } else { tools.buttonStyle(.bordered) }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 18)
+                .frame(maxWidth: .infinity)
+                .background(Color.black.opacity(0.76).ignoresSafeArea(edges: .bottom))
+            }
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .environment(\.colorScheme, .dark)
         }
-        .navigationTitle(purpose == .workshop ? "扫描工坊二维码" : "扫一扫").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var viewfinder: some View {
+        GeometryReader { proxy in
+            let side = min(320, min(proxy.size.width, proxy.size.height) * 0.79)
+            let frame = RoundedRectangle(cornerRadius: 28, style: .continuous)
+            ZStack {
+                Color.black.opacity(0.48)
+                    .overlay(frame.frame(width: side, height: side).blendMode(.destinationOut))
+                    .compositingGroup()
+                frame.stroke(.white.opacity(0.55), lineWidth: 1).frame(width: side, height: side)
+                Image(systemName: "viewfinder")
+                    .resizable().font(.system(size: 100, weight: .ultraLight))
+                    .frame(width: side + 8, height: side + 8).foregroundStyle(.white)
+                if !reduceMotion {
+                    TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+                        let phase = context.date.timeIntervalSinceReferenceDate * 2
+                        Capsule().fill(.cyan).frame(width: side - 42, height: 2)
+                            .shadow(color: .cyan, radius: 6)
+                            .offset(y: CGFloat(sin(phase)) * (side / 2 - 30))
+                    }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func pickPhoto() {
+        photoItem = nil
+        model.pickerIsPresented(true)
+        pickingPhoto = true
+    }
+
+    private var photoButton: some View {
+        Menu {
+            Button(action: pickPhoto) { Label("从相册选择", systemImage: "photo") }
+            Button {
+                model.readPhoto {
+                    guard let data = UIPasteboard.general.data(forPasteboardType: "public.png")
+                            ?? UIPasteboard.general.data(forPasteboardType: "public.jpeg")
+                            ?? UIPasteboard.general.image?.pngData() else { throw ScanImageError.invalidImage }
+                    return data
+                }
+            } label: { Label("识别剪贴板图片", systemImage: "doc.on.clipboard") }
+        } label: {
+            Label("相册", systemImage: "photo.on.rectangle")
+        } primaryAction: {
+            pickPhoto()
+        }
+        .accessibilityHint("长按可识别剪贴板图片")
+        .accessibilityLabel("从相册选择").disabled(model.isReadingPhoto).accessibilityIdentifier("scanner.photos")
+    }
+
+    private var tools: some View {
+        HStack(spacing: 10) {
+            Button {
+                if purpose == .room || purpose == .friend { dismiss() }
+                else { entry = ""; model.pickerIsPresented(true); manual = true }
+            } label: { Label("输入", systemImage: "keyboard") }
+            .accessibilityLabel("手动输入").accessibilityIdentifier("scanner.manual")
+            .disabled(model.isReadingPhoto)
+            if model.torchAvailable {
+                Button { model.toggleTorch() } label: {
+                    Label(model.torchOn ? "关灯" : "照明", systemImage: model.torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                }
+                .accessibilityLabel(model.torchOn ? "关闭手电筒" : "打开手电筒")
+                .accessibilityIdentifier("scanner.torch")
+            }
+            photoButton
+        }
+        .labelStyle(ScannerToolLabel()).buttonBorderShape(.capsule)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    var body: some View {
+        scanner
+        .navigationTitle(scannerTitle).navigationBarTitleDisplayMode(.inline)
+        .alert("手动输入", isPresented: $manual) {
+            TextField(purpose == .workshop ? "工坊编号或链接" : "房间号或链接", text: $entry)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("取消", role: .cancel) { model.pickerCancelled() }
+            Button("识别") { model.readEntry(entry) }
+                .disabled(entry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
         .photosPicker(isPresented: $pickingPhoto, selection: $photoItem, matching: .images, preferredItemEncoding: .current)
         .onChange(of: pickingPhoto) { presented in
             if !presented && photoItem == nil { model.pickerCancelled() }
@@ -67,13 +226,52 @@ private struct QRScannerContent: View {
             }
         }
         .sheet(item: $website) { SafariView(url: $0.url) }
-        .onAppear { model.sceneIsActive(scenePhase == .active); model.appear() }
+        .onAppear {
+            if let initialImage, !consumedImage {
+                consumedImage = true
+                model.pickerIsPresented(true)
+                model.appear()
+                model.readPhoto {
+                    guard let data = initialImage.pngData() else { throw ScanImageError.invalidImage }
+                    return data
+                }
+            } else { model.sceneIsActive(scenePhase == .active); model.appear() }
+        }
         .task { if purpose == .general { await catalog.load() } }
         .onDisappear { model.disappear() }
-        .onChange(of: scenePhase) { model.sceneIsActive($0 == .active) }
-        .onChange(of: model.candidates) { if !$0.isEmpty { resultFocused = true } }
+        .onChange(of: scenePhase) { if initialImage == nil { model.sceneIsActive($0 == .active) } }
+        .onChange(of: model.candidates) { candidates in
+            guard !candidates.isEmpty else { return }
+            resultFocused = true
+            guard candidates.count == 1, initialImage == nil else { return }
+            switch candidates[0].result {
+            case .room(let room): onRoom?(room)
+            case .route(let route): onRoute?(route)
+            case .destination(let destination): navigate(destination)
+            default: return
+            }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
         .onChange(of: model.issue) { if $0 != nil { resultFocused = true } }
     }
+    private var scannerTitle: String {
+        switch purpose {
+        case .general: return "扫一扫"
+        case .room: return "扫码加入房间"
+        case .workshop: return "扫描工坊二维码"
+        case .friend: return "扫码添加好友"
+        }
+    }
+
+    private var scanHint: String {
+        switch purpose {
+        case .friend: return "对准个人二维码，查看对方的公开资料。"
+        case .room: return "对准房间二维码，识别后自动进入。"
+        case .workshop: return "对准工坊二维码，或从相册选择图片。"
+        case .general: return "对准二维码，云乐坊链接将自动打开。"
+        }
+    }
+
     @ViewBuilder private var cameraStatus: some View {
         switch model.cameraState {
         case .permissionRequired:
@@ -86,11 +284,11 @@ private struct QRScannerContent: View {
             Button("前往设置") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
         case .restricted:
             Label("相机访问受到系统限制", systemImage: "camera")
-            Text("你仍可以从相册识别二维码，或输入工坊编号。").foregroundStyle(.secondary)
+            Text("你仍可以从相册识别二维码。").foregroundStyle(.secondary)
         case .unavailable:
             Label("当前设备没有可用的相机", systemImage: "camera")
                 .accessibilityIdentifier("scanner.camera.unavailable")
-            Text("可以从相册识别二维码，或输入工坊编号。").foregroundStyle(.secondary)
+            Text("可从相册选择图片或手动输入。").font(.body).foregroundStyle(.secondary)
         case .interrupted:
             Label("相机暂时被其他功能占用", systemImage: "pause.circle")
             Button("重新扫描") { model.continueScanning() }
@@ -114,6 +312,14 @@ private struct QRScannerContent: View {
                     Text(candidate.payload).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                 }
             }.accessibilityIdentifier("scanner.result.destination")
+        case .room(let room):
+            Button { onRoom?(room) } label: {
+                Label(candidate.title, systemImage: "gamecontroller")
+            }.accessibilityIdentifier("scanner.result.room")
+        case .route(let route):
+            Button { onRoute?(route) } label: {
+                Label(candidate.title, systemImage: "arrow.up.right")
+            }
         case .website(let url):
             VStack(alignment: .leading, spacing: 8) {
                 Label(candidate.title, systemImage: "globe").font(.headline)
@@ -129,18 +335,37 @@ private struct QRScannerContent: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("文本", systemImage: "text.alignleft").font(.headline)
                 Text(text).textSelection(.enabled)
+                Button("复制文本") { UIPasteboard.general.string = text }.buttonStyle(.borderless)
                 ShareLink(item: text) { Label("分享文本", systemImage: "square.and.arrow.up") }
             }
         case .unsupportedWorkshop:
             Label("未识别到工坊链接，请扫描云乐坊个人工坊二维码。", systemImage: "exclamationmark.triangle")
         case .unsupportedLink:
-            Label("无法打开此二维码中的链接。可以重新扫描其他二维码。", systemImage: "exclamationmark.triangle")
+            Label(purpose == .friend ? "请扫描云乐坊个人二维码。" : purpose == .room ? "这不是云乐坊房间邀请，请重新扫描。" : "无法打开此二维码中的链接。可以重新扫描其他二维码。", systemImage: "exclamationmark.triangle")
         }
     }
     private func destinationLabel(_ destination: NativeDestination) -> String {
-        switch destination { case .workshop: return "打开个人工坊"; case .application: return "查看云应用"; case .developer: return "查看作者主页" }
+        switch destination { case .user: return "查看个人主页"; case .workshop: return "打开个人工坊"; case .application: return "查看云应用"; case .developer: return "查看作者主页" }
     }
 }
+private struct ScannerToolLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(spacing: 5) {
+            configuration.icon.font(.title2)
+            configuration.title.font(.caption).lineLimit(1).minimumScaleFactor(0.75)
+        }
+        .frame(minWidth: 46, minHeight: 48)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ScannerCentering: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) { content.defaultScrollAnchor(.center, for: .alignment) }
+        else { content.padding(.top, 24) }
+    }
+}
+
 private struct ScanWebsite: Identifiable { let id = UUID(); let url: URL }
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
@@ -152,6 +377,7 @@ struct NativeDestinationView: View {
     let destination: NativeDestination
     var body: some View {
         switch destination {
+        case .user(let id): SocialProfileView(identifier: id)
         case .workshop(let id): PublicWorkshopView(id: id)
         case .application(let key): LinkedApplicationView(key: key)
         case .developer(let login): DeveloperApplicationsView(login: login)
@@ -175,4 +401,29 @@ private struct LinkedApplicationView: View {
         .navigationTitle(NativeLink.publicApplication(key: key, in: catalog.applications)?.name ?? "云应用").navigationBarTitleDisplayMode(.inline)
         .task { await catalog.load() }
     }
+}
+
+private struct ImageRecognition: ViewModifier {
+    let image: UIImage?
+    @Environment(\.openHomeRoute) private var openRoute
+    @State private var presented = false
+    @State private var pending: HomeRoute?
+
+    func body(content: Content) -> some View {
+        content.contextMenu {
+            Button { presented = true } label: {
+                Label("识别图中二维码", systemImage: "viewfinder")
+            }.disabled(image == nil)
+        }
+        .fullScreenCover(isPresented: $presented, onDismiss: {
+            if let pending { self.pending = nil; openRoute(pending) }
+        }) {
+            QRScannerView(purpose: .general, onRoom: { pending = .link($0.url); presented = false },
+                          onRoute: { pending = $0; presented = false }, initialImage: image)
+        }
+    }
+}
+
+extension View {
+    func recognizeQR(_ image: UIImage?) -> some View { modifier(ImageRecognition(image: image)) }
 }

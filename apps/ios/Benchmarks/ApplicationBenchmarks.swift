@@ -160,7 +160,7 @@ final class ApplicationBenchmarks: XCTestCase {
         try requireMetrics()
         let app = app
         let options = XCTMeasureOptions()
-        options.iterationCount = 5
+        options.iterationCount = 10
         // This system metric ends at a responsive first frame. Web content,
         // network-loaded catalog data and WebKit memory are separate measures.
         measure(metrics: [XCTApplicationLaunchMetric(waitUntilResponsive: true)], options: options) {
@@ -707,19 +707,14 @@ final class ApplicationBenchmarks: XCTestCase {
             attach(app, name: "scanner-system-photo-picker-\(attempt)")
             XCTAssertTrue(loaded, "The imported QR image must actually appear in the native picker")
             image.tap()
-            let result = app.buttons["scanner.result.destination"]
-            XCTAssertTrue(result.waitForExistence(timeout: 30), "Decode the selected image through the actual PhotosPicker transfer and native decoder")
-            XCTAssertTrue(app.staticTexts["识别结果"].exists)
-            attach(app, name: "scanner-photo-result-\(attempt)")
-            if attempt == 1 {
-                result.tap()
-                XCTAssertTrue(app.navigationBars["AI 春联"].waitForExistence(timeout: 15))
-                XCTAssertTrue(app.buttons["评分与评价"].exists)
-                attach(app, name: "scanner-linked-application")
-                app.navigationBars["AI 春联"].buttons["扫一扫"].tap()
-                XCTAssertTrue(app.navigationBars["扫一扫"].waitForExistence(timeout: 5))
-                app.buttons["scanner.continue"].tap()
-            }
+            XCTAssertTrue(app.navigationBars["AI 春联"].waitForExistence(timeout: 30),
+                          "A single trusted link should open directly after photo recognition")
+            XCTAssertTrue(app.buttons["评分与评价"].exists)
+            attach(app, name: "scanner-linked-application-\(attempt)")
+            app.navigationBars["AI 春联"].buttons["扫一扫"].tap()
+            XCTAssertTrue(app.navigationBars["扫一扫"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["scanner.result.destination"].exists)
+            if attempt == 1 { app.buttons["scanner.continue"].tap() }
         }
         app.buttons["完成"].tap()
         XCTAssertTrue(app.navigationBars["云居"].waitForExistence(timeout: 5))

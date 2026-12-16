@@ -6,6 +6,17 @@ import CryptoKit
 final class HomeLibrary: ObservableObject {
     @Published private(set) var snapshot = HomeLibrarySnapshot()
     @Published private(set) var storageError: String?
+    @Published private var previousLayout: HomeConfiguration?
+    var canUndoLayout: Bool { previousLayout != nil }
+
+    func undoLayout() {
+        guard var previousLayout else { return }
+        previousLayout.recentApps = snapshot.configuration.recentApps
+        previousLayout.updatedAt = snapshot.configuration.updatedAt
+        edit { $0.configuration = previousLayout }
+        if storageError == nil { self.previousLayout = nil }
+    }
+
     private(set) var fileURL: URL
     private(set) var accountID: String?
     private(set) var generation = UUID()
@@ -26,6 +37,7 @@ final class HomeLibrary: ObservableObject {
     }
 
     func activateAccount(_ accountID: String?) {
+        previousLayout = nil
         self.accountID = accountID
         browsingHistory.activate(accountID)
         generation = UUID()
@@ -425,7 +437,14 @@ final class HomeLibrary: ObservableObject {
         guard next.configuration != snapshot.configuration else { return }
         next.hasPendingChanges = true
         next.mutationId = UUID().uuidString
-        if persist(next) { onUserChange?() }
+        let before = snapshot.configuration
+        let after = next.configuration
+        let changesLayout = before.installedApps != after.installedApps || before.dockApps != after.dockApps ||
+            before.folders != after.folders || before.applicationSources != after.applicationSources
+        if persist(next) {
+            if changesLayout { previousLayout = before }
+            onUserChange?()
+        }
     }
     private func preference(_ update: (inout HomeLibrarySnapshot) -> Void) {
         var next = snapshot
@@ -483,6 +502,10 @@ final class HomeLibrary: ObservableObject {
                 } else { try original.write(to: backup, options: [.atomic, .completeFileProtectionUnlessOpen]) }
             }
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUnlessOpen])
+            if allowRecovery || proposed.lastRestoreID != snapshot.lastRestoreID || proposed.legacyImportID != snapshot.legacyImportID ||
+                (proposed.configuration != snapshot.configuration && !proposed.hasPendingChanges) {
+                previousLayout = nil
+            }
             snapshot = proposed
             pendingMigrationBackup = nil
             canWrite = true

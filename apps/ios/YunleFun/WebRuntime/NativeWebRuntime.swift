@@ -166,6 +166,13 @@ final class NativeWebRuntime: ObservableObject {
         return RuntimeSessionRecovery(applicationID: applicationID, sessionID: session.id, identity: identityReset, title: title)
     }
 
+    func endGameSession(_ recovery: RuntimeSessionRecovery) {
+        guard !isClearingIdentity, recovery.identity == identityReset,
+              let session = sessions[recovery.applicationID], session.id == recovery.sessionID,
+              let app = applications.first(where: { $0.id == recovery.applicationID }) else { return }
+        end(app)
+    }
+
     func resumeSession(_ recovery: RuntimeSessionRecovery, catalog: CatalogStore, library: HomeLibrary) {
         invalidateOpenRequest()
         guard !isClearingIdentity, recovery.identity == identityReset,
@@ -697,6 +704,13 @@ final class NativeWebRuntime: ObservableObject {
             }
             // iOS 16 remains on the existing compatibility path until its
             // persistent isolation and migration policy is implemented.
+            let usesPlayAccount = app.runtimeScope == "public" && url.scheme == "https"
+                && url.host?.lowercased() == "play.yunle.fun" && (url.port == nil || url.port == 443)
+                && url.user == nil && url.password == nil
+                && (gameContexts[app.id]?.modeID ?? "online") == "online"
+            if usesPlayAccount, controller.websiteDataStore == nil {
+                controller.websiteDataStore = .nonPersistent()
+            }
             controller.url = url
             if let game = gameContexts[app.id] {
                 controller.usesGameInteractionPolicy = true
@@ -715,8 +729,10 @@ final class NativeWebRuntime: ObservableObject {
                 controller.makeRoomInvitePicker = { [weak self, weak controller] room in
                     guard let self, let controller, let accounts = self.accounts else { return nil }
                     let generation = accounts.identityGeneration
+                    let gameID = self.resolvedGameID(game)
+                    let name = self.registeredGames.values.first { $0.gameId == gameID }?.name
                     return UIHostingController(rootView: RoomInvitePicker(accounts: accounts, service: self.roomInviteService,
-                                                                          room: room) { [weak controller, weak accounts] in
+                                                                          room: room, gameName: name) { [weak controller, weak accounts] in
                         guard accounts?.identityGeneration == generation else { return nil }
                         return controller?.roomForInvitation?()
                     })
@@ -737,6 +753,28 @@ final class NativeWebRuntime: ObservableObject {
                 Task { @MainActor [weak self, weak controller] in
                     defer { prepared() }
                     guard let self, let controller else { return }
+                    if usesPlayAccount, let accounts = self.accounts,
+                       let uid = self.profileAccountID, accounts.user?.id == uid, accounts.user?.isUsable == true {
+                        let access = AccountRequestAccess<NativeRoomCreationError>(accounts: accounts)
+                        let boundary = access.boundary
+                        let cookie = try? await access.perform(boundary: boundary) { account in
+                            try await NativeRoomCreationService().exchangeSession(account)
+                        }
+                        guard self.identityReset == identity, access.isCurrent(boundary),
+                              self.sessions[app.id]?.browser === controller else { return }
+                        let store = web.configuration.websiteDataStore.httpCookieStore
+                        if let cookie {
+                            await store.setCookie(cookie)
+                        } else {
+                            // Never fall back to a different identity left by web login.
+                            for old in await store.allCookies() where old.name == "__Host-ylf_play_session"
+                                && old.domain == NativeRoomCreationService.api.host {
+                                await store.delete(old)
+                            }
+                        }
+                        guard self.identityReset == identity, access.isCurrent(boundary),
+                              self.sessions[app.id]?.browser === controller else { return }
+                    }
                     if let game = self.gameContexts[app.id] {
                         guard self.identityReset == game.identity, self.sessions[app.id]?.browser === controller else { return }
                         // Game resources use the selected persistent WebKit
@@ -849,6 +887,11 @@ final class NativeWebRuntime: ObservableObject {
         if gameContexts[app.id] == nil || (NativeGameHostEnvironment.previewOrigin == nil && catalog.application(id: app.id) != nil) {
             library.recordUse(app)
         }
+    }
+
+    func thumbnail(for app: CloudApplication) -> UIImage? {
+        guard !isClearingIdentity else { return nil }
+        return sessions[app.id]?.browser.sessionThumbnail
     }
 
     func end(_ app: CloudApplication) {

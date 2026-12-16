@@ -142,6 +142,25 @@ final class ApplicationShareUITests: XCTestCase {
         return "navigation=\(bars.joined(separator: " | "))"
     }
 
+    func testLongPressOnSharedCardRecognizesTheCodeWithoutCamera() throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("Requires URL launching") }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        openPublicApplication("air-conditioner", in: app)
+        let preview = app.images["application.share.preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 30))
+        preview.press(forDuration: 1.2)
+        let recognize = app.buttons["识别图中二维码"].firstMatch
+        XCTAssertTrue(recognize.waitForExistence(timeout: 6))
+        recognize.tap()
+        XCTAssertTrue(app.staticTexts["识别结果"].firstMatch.waitForExistence(timeout: 10))
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "card-recognition"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testPublicLinkOpensDetailAndExportsBothAppearances() throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("URL launch requires iOS 16.4") }
         continueAfterFailure = false

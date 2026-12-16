@@ -61,9 +61,11 @@
 		2C26C8C71D9BCEE982FF5B1F /* SupportCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10251FAEBE1D089500EBFD91 /* SupportCenter.swift */; };
 		2D4B07B01C001F57168BF86F /* FeedbackLoginBenchmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB454023D7CC53D637956547 /* FeedbackLoginBenchmarks.swift */; };
 		2D5480093DBFDC0E7A441875 /* FeedbackScreenshotUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B955F9EB9701C6CD3C40EABC /* FeedbackScreenshotUITests.swift */; };
+		30205846805BC6AE13907BE6 /* FriendDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 24DEC9813965E22FC490B721 /* FriendDirectory.swift */; };
 		30AB275F08FAEDD0C2DE2DCD /* ApplicationCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B440B3BE219185CB50670FD /* ApplicationCacheTests.swift */; };
 		30CC1430216A719D30313058 /* DeveloperProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC9136AE3091627214FA5E20 /* DeveloperProfile.swift */; };
 		311AA0DDABB85B1CB892598A /* AccountManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 231DFB369624390113AD7651 /* AccountManagementView.swift */; };
+		31B42D3F4403BB1CF8AC6922 /* SearchWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A55BB45A90BB05F361CA417C /* SearchWidget.swift */; };
 		3345A9B107B5517C0A66F052 /* ApplicationIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB0BEBE6F399E0E22ADEBDFB /* ApplicationIcon.swift */; };
 		35303976E48B59FFE826A022 /* SharedFeedbackClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7CA4F639A817F695530D3FE /* SharedFeedbackClientTests.swift */; };
 		35CABA964DC27FF7353BFA37 /* HomeEditCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = E82678BFEE73A557287B2AFE /* HomeEditCanvas.swift */; };
@@ -140,6 +142,7 @@
 		80E46D25ECF334C277AD182F /* RoomInviteService.swift in Sources */ = {isa = PBXBuildFile; fileRef = CFB1C33495F6909A2690109A /* RoomInviteService.swift */; };
 		8279C42BD9DBBEFAAD0568AE /* DeveloperProfileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0976CA2D31E288FE255100AD /* DeveloperProfileStore.swift */; };
 		82B0F327BA9E03AF6062C5EC /* ProfileAvatar.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF88F14453ABF0F53635E0CF /* ProfileAvatar.swift */; };
+		840560963C26710BCF4E1AF6 /* SocialProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D0C67CE64AD7342EB8DEC8E /* SocialProfileView.swift */; };
 		84857ACE57D89AE79E3CFC69 /* AssistantStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26A33093D728DFEF8FA2A971 /* AssistantStore.swift */; };
 		8498085BB7DB40AADBC35896 /* Publishing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37598FCD479F6A029E5A9E0B /* Publishing.swift */; };
 		8504883E1E57650A19F9B63A /* FeedbackScreenshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26AF9AEB4F290FE4B87735F0 /* FeedbackScreenshot.swift */; };
@@ -261,6 +264,7 @@
 		D6AF363088F0660D674E8BA3 /* ApplicationEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3DB0F68420E7B54EFAB978D /* ApplicationEditorView.swift */; };
 		D6AF5C7D3EA5D0F38CD00CC4 /* NativeApplicationMenuView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8CC582D7ABAC5D80A5D64FA /* NativeApplicationMenuView.swift */; };
 		D720C20FDE978DE04319F5F9 /* SupportCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61A1BC678292008EC94E7894 /* SupportCenterView.swift */; };
+		D739E1A5005272DF40CF1438 /* YunleFunWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D10D65D9848DAC5DB34362C9 /* YunleFunWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D79A54F92A7FDC019064B067 /* WalletService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A07693DB8B7583029E8239C /* WalletService.swift */; };
 		D81CC3842F60941084E10337 /* SharedScreenshotImporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 649991C384C04C94924C632F /* SharedScreenshotImporterTests.swift */; };
 		D8CB17B8E3CC04DBF7E93536 /* ApplicationCacheAutomaticUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67734F7A82BF89CCF204CDB8 /* ApplicationCacheAutomaticUpdateTests.swift */; };
@@ -349,6 +353,13 @@
 			remoteGlobalIDString = 97E077CCB35E4F8A79113756;
 			remoteInfo = YunleFun;
 		};
+		D8A6681517E08773B1528962 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 462ED8951194031C7EC84299 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7A8B5364D987CC75EE26A1D3;
+			remoteInfo = YunleFunWidget;
+		};
 		FC06C76E0FC9593B32BEA385 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 462ED8951194031C7EC84299 /* Project object */;
@@ -365,6 +376,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
+				D739E1A5005272DF40CF1438 /* YunleFunWidget.appex in Embed Foundation Extensions */,
 				04EC84341B4BAAA21DCEF676 /* YunleFunFeedbackShare.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
@@ -418,6 +430,7 @@
 		222F49174154E525E67FBD58 /* GamesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GamesView.swift; sourceTree = "<group>"; };
 		22C2B40CE431529DA0D71FF2 /* AccountSecurityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSecurityService.swift; sourceTree = "<group>"; };
 		231DFB369624390113AD7651 /* AccountManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountManagementView.swift; sourceTree = "<group>"; };
+		24DEC9813965E22FC490B721 /* FriendDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FriendDirectory.swift; sourceTree = "<group>"; };
 		251D23F319A863999BC3D62E /* LegacyLocalDataReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyLocalDataReader.swift; sourceTree = "<group>"; };
 		262E4E602D6DB2AAEF358FF2 /* CookExternalLinkLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CookExternalLinkLiveTests.swift; sourceTree = "<group>"; };
 		26A33093D728DFEF8FA2A971 /* AssistantStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantStore.swift; sourceTree = "<group>"; };
@@ -474,6 +487,7 @@
 		50F100684792F556F69C508F /* AssistantRollout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantRollout.swift; sourceTree = "<group>"; };
 		515A53FD590DB0D4B7F97C6B /* FeedbackScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackScreenshotTests.swift; sourceTree = "<group>"; };
 		51EE269900107246745FAE36 /* SupportCenterService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportCenterService.swift; sourceTree = "<group>"; };
+		52818968A90D78A59C266922 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		53837FE4B0ED3ADCD5F55420 /* HomeSyncCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeSyncCoordinator.swift; sourceTree = "<group>"; };
 		54E32CE585DFBDE5046962CA /* SupportTicketClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportTicketClient.swift; sourceTree = "<group>"; };
 		554381AF9377893D21B04DDA /* ApplicationDraftVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationDraftVault.swift; sourceTree = "<group>"; };
@@ -555,6 +569,7 @@
 		97D9CFE7293B436B0E5F4311 /* KeyboardLayoutDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardLayoutDiagnostics.swift; sourceTree = "<group>"; };
 		98C3BDD69AEC3073EF2D3B67 /* OidcBrowserSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OidcBrowserSession.swift; sourceTree = "<group>"; };
 		9B36E7FEA7AF38DB760F584C /* NativeGameRuntimeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGameRuntimeTests.swift; sourceTree = "<group>"; };
+		9D0C67CE64AD7342EB8DEC8E /* SocialProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialProfileView.swift; sourceTree = "<group>"; };
 		9D32C1369AF7A50469B97AE4 /* SupportFeedbackProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportFeedbackProtocol.swift; sourceTree = "<group>"; };
 		9D727DDD4B61D5A190ABE739 /* ApplicationCacheLiveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCacheLiveTests.swift; sourceTree = "<group>"; };
 		9DB5DA2365D8E76A88C4B1B2 /* AssistantTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantTests.swift; sourceTree = "<group>"; };
@@ -565,6 +580,7 @@
 		A3C2FA3CD44A87AA76311B25 /* CommunityStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommunityStore.swift; sourceTree = "<group>"; };
 		A3DB0F68420E7B54EFAB978D /* ApplicationEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationEditorView.swift; sourceTree = "<group>"; };
 		A4D3831A10728ECCD41CC262 /* SupportTicket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportTicket.swift; sourceTree = "<group>"; };
+		A55BB45A90BB05F361CA417C /* SearchWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchWidget.swift; sourceTree = "<group>"; };
 		A56D69025168D38F1ACB25FF /* NativeAccessibilityAudits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAccessibilityAudits.swift; sourceTree = "<group>"; };
 		A5CCBB719CCA8FCE720CC9F6 /* PublishingStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublishingStore.swift; sourceTree = "<group>"; };
 		A5E2BF518AC942C251D22264 /* NativeConversationCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeConversationCard.swift; sourceTree = "<group>"; };
@@ -633,6 +649,7 @@
 		CF5D2D001488D9A5E7696A93 /* ShareFeedbackComposerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareFeedbackComposerTests.swift; sourceTree = "<group>"; };
 		CFB1C33495F6909A2690109A /* RoomInviteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoomInviteService.swift; sourceTree = "<group>"; };
 		D0EF59D82409EC05C152CEC2 /* HomeSyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeSyncService.swift; sourceTree = "<group>"; };
+		D10D65D9848DAC5DB34362C9 /* YunleFunWidget.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = YunleFunWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D14FBCE9244CEEC16436E2D0 /* NativeGameCatalogStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGameCatalogStore.swift; sourceTree = "<group>"; };
 		D439181B816C849D437D2842 /* AssistantRoomFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantRoomFeed.swift; sourceTree = "<group>"; };
 		D527A223571533097746AE03 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -953,8 +970,10 @@
 				231DFB369624390113AD7651 /* AccountManagementView.swift */,
 				22C2B40CE431529DA0D71FF2 /* AccountSecurityService.swift */,
 				345D3F27F62B2C69CFD81FDD /* AccountSecurityView.swift */,
+				24DEC9813965E22FC490B721 /* FriendDirectory.swift */,
 				09C1FCD85CC1C05CE2FC1E36 /* LoginView.swift */,
 				BF88F14453ABF0F53635E0CF /* ProfileAvatar.swift */,
+				9D0C67CE64AD7342EB8DEC8E /* SocialProfileView.swift */,
 			);
 			path = Account;
 			sourceTree = "<group>";
@@ -969,6 +988,7 @@
 				2C3BA70EE408045C4BCAEF52 /* YunleFunStoreKitTests.xctest */,
 				62557A05FC5E52B46954B649 /* YunleFunTests.xctest */,
 				C9B030A9E7CFC94AB775172E /* YunleFunUITests.xctest */,
+				D10D65D9848DAC5DB34362C9 /* YunleFunWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -1199,6 +1219,15 @@
 			path = Services;
 			sourceTree = "<group>";
 		};
+		D912DA24E06D9BC0A6FCBA91 /* YunleFunWidget */ = {
+			isa = PBXGroup;
+			children = (
+				52818968A90D78A59C266922 /* Info.plist */,
+				A55BB45A90BB05F361CA417C /* SearchWidget.swift */,
+			);
+			path = YunleFunWidget;
+			sourceTree = "<group>";
+		};
 		E225889CC0F0300455374701 /* Fixtures */ = {
 			isa = PBXGroup;
 			children = (
@@ -1248,6 +1277,7 @@
 				658E55BF31B775C27461206B /* YunleFunFeedbackShare */,
 				30C8F40752DF70EAC4F6EF98 /* YunleFunTests */,
 				46E207217AB1C1A6F1623317 /* YunleFunUITests */,
+				D912DA24E06D9BC0A6FCBA91 /* YunleFunWidget */,
 				6D0FE6E5752490913E476B14 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -1310,6 +1340,23 @@
 			productReference = 2C3BA70EE408045C4BCAEF52 /* YunleFunStoreKitTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		7A8B5364D987CC75EE26A1D3 /* YunleFunWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C27A1D12C059AC3CB1FE88DE /* Build configuration list for PBXNativeTarget "YunleFunWidget" */;
+			buildPhases = (
+				F90A89D9168FB333BF6AF262 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = YunleFunWidget;
+			packageProductDependencies = (
+			);
+			productName = YunleFunWidget;
+			productReference = D10D65D9848DAC5DB34362C9 /* YunleFunWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		97E077CCB35E4F8A79113756 /* YunleFun */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 7DC1069D5E26C31538E4190B /* Build configuration list for PBXNativeTarget "YunleFun" */;
@@ -1323,6 +1370,7 @@
 			buildRules = (
 			);
 			dependencies = (
+				C517E03481AAC483A325993D /* PBXTargetDependency */,
 				E96FB39626DCC3FBFAC739EF /* PBXTargetDependency */,
 			);
 			name = YunleFun;
@@ -1410,6 +1458,10 @@
 						DevelopmentTeam = QT792GAY4C;
 						ProvisioningStyle = Automatic;
 					};
+					7A8B5364D987CC75EE26A1D3 = {
+						DevelopmentTeam = QT792GAY4C;
+						ProvisioningStyle = Automatic;
+					};
 					97E077CCB35E4F8A79113756 = {
 						DevelopmentTeam = QT792GAY4C;
 						ProvisioningStyle = Automatic;
@@ -1448,6 +1500,7 @@
 			projectRoot = "";
 			targets = (
 				97E077CCB35E4F8A79113756 /* YunleFun */,
+				7A8B5364D987CC75EE26A1D3 /* YunleFunWidget */,
 				F290E42FF14F49EFEF077E0D /* YunleFunFeedbackShare */,
 				15E585BFB66C829BD0A08DF9 /* YunleFunTests */,
 				5284613AE8A6891ADF47DB2C /* YunleFunUITests */,
@@ -1593,6 +1646,7 @@
 				AE93FFC7074EFAD618C10B14 /* FeedbackScreenshotSection.swift in Sources */,
 				49A6E5B5EC885C80FA393D23 /* FeedbackView.swift in Sources */,
 				DEDDF2467C0EF61BE8EC9C07 /* FilterChipBar.swift in Sources */,
+				30205846805BC6AE13907BE6 /* FriendDirectory.swift in Sources */,
 				DA98E3D65D562199188D9590 /* GameArtwork.swift in Sources */,
 				65C239969E5B491B1A3EE5E7 /* GamesView.swift in Sources */,
 				983BB7164609A7793EBCE44B /* HelpView.swift in Sources */,
@@ -1667,6 +1721,7 @@
 				0FB56381F1921909B983D623 /* SharedFeedbackHistory.swift in Sources */,
 				E3133EDB3D07D144D0C1F0D8 /* SharedFeedbackReceiptsSection.swift in Sources */,
 				88942DB772A1F4E9BB6F5B7D /* SharedScreenshotImporter.swift in Sources */,
+				840560963C26710BCF4E1AF6 /* SocialProfileView.swift in Sources */,
 				DA492F7F1D211251BF37ACEE /* SupportBrowserView.swift in Sources */,
 				2C26C8C71D9BCEE982FF5B1F /* SupportCenter.swift in Sources */,
 				0F243332071C572AC9E221EC /* SupportCenterService.swift in Sources */,
@@ -1858,6 +1913,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		F90A89D9168FB333BF6AF262 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				31B42D3F4403BB1CF8AC6922 /* SearchWidget.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -1885,6 +1948,11 @@
 			isa = PBXTargetDependency;
 			target = 97E077CCB35E4F8A79113756 /* YunleFun */;
 			targetProxy = C9C986994A995E16B060CA11 /* PBXContainerItemProxy */;
+		};
+		C517E03481AAC483A325993D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7A8B5364D987CC75EE26A1D3 /* YunleFunWidget */;
+			targetProxy = D8A6681517E08773B1528962 /* PBXContainerItemProxy */;
 		};
 		E96FB39626DCC3FBFAC739EF /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
@@ -2027,6 +2095,7 @@
 		2BE99AEF28F7A72B61EA7B9C /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = NightIcon;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(YUNLE_ENTITLEMENTS_$(YUNLE_APPLE_LINK))";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
@@ -2367,6 +2436,7 @@
 		B0D6B473787DE31E71DA0C06 /* Benchmark */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = NightIcon;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(YUNLE_ENTITLEMENTS_$(YUNLE_APPLE_LINK))";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
@@ -2433,6 +2503,22 @@
 			};
 			name = Benchmark;
 		};
+		C72BD452CF06A1A9DD7DD552 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = YunleFunWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "fun.yunle.apps.native-dev.search-widget";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		CC58F47E7859534D1ACD674D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -2473,6 +2559,7 @@
 		D50D77FDB4624B82897204AD /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = NightIcon;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = "$(YUNLE_ENTITLEMENTS_$(YUNLE_APPLE_LINK))";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
@@ -2504,6 +2591,38 @@
 				YUNLE_WECHAT_SDK_ENABLED = NO;
 			};
 			name = Debug;
+		};
+		DA607BADBBF92B510AAF449E /* Benchmark */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = YunleFunWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "fun.yunle.apps.benchmark-dev.search-widget";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Benchmark;
+		};
+		F5D31AF4398F11282CE6361B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = YunleFunWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "fun.yunle.apps.search-widget";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
 		};
 /* End XCBuildConfiguration section */
 
@@ -2554,6 +2673,16 @@
 				2CA45CBC0C802F2223C682E7 /* Benchmark */,
 				B54F93309A55B53F23BD4FCA /* Debug */,
 				1EB8AA0649067FA1BD1B158B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Benchmark;
+		};
+		C27A1D12C059AC3CB1FE88DE /* Build configuration list for PBXNativeTarget "YunleFunWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DA607BADBBF92B510AAF449E /* Benchmark */,
+				C72BD452CF06A1A9DD7DD552 /* Debug */,
+				F5D31AF4398F11282CE6361B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Benchmark;

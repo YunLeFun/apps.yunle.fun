@@ -1,6 +1,8 @@
 import Foundation
 
 struct RoomInviteFriend: Decodable, Identifiable {
+    var playing: Bool?
+    var inviteCode: String?
     let userId: String
     let login: String?
     let nickname: String
@@ -29,6 +31,7 @@ struct RoomInviteMessage: Decodable, Identifiable {
     }
 
     let id: String
+    var read: Bool?
     let actor: Actor
     let type: String?
     let roomInvite: Room?
@@ -190,4 +193,91 @@ struct RoomInviteService {
 private final class RoomInviteRedirectPolicy: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+}
+
+struct FriendRelation: Decodable, Equatable {
+    let isFollowing: Bool
+    let isFollowedBy: Bool
+    var isFriend: Bool { isFollowing && isFollowedBy }
+}
+
+extension RoomInviteService {
+    /// Resolve public handles exactly as yunle.fun/u does. No bearer token is sent to this endpoint.
+    func publicUser(_ identifier: String) async throws -> PublicAccountProfile? {
+        guard UserLink.valid(identifier) else { throw RoomInviteError.unavailable }
+        let canBeLogin = identifier.range(of: #"^[A-Za-z][A-Za-z0-9_-]{2,24}\z"#, options: .regularExpression) != nil
+        for key in canBeLogin ? ["login", "userId"] : ["userId"] {
+            var parts = URLComponents(url: apiOrigin.appendingPathComponent("v1/account/profiles"), resolvingAgainstBaseURL: false)
+            parts?.queryItems = [URLQueryItem(name: key, value: identifier)]
+            guard let url = parts?.url else { throw RoomInviteError.unavailable }
+            let (data, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse else { throw RoomInviteError.unavailable }
+            if http.statusCode == 404 { continue }
+            guard http.statusCode == 200, data.count <= 512 * 1024,
+                  let profile = try? JSONDecoder().decode(PublicAccountProfile.self, from: data),
+                  UserLink.valid(profile.userId),
+                  key == "login" ? profile.login?.lowercased() == identifier.lowercased() : profile.userId == identifier
+            else { throw RoomInviteError.unavailable }
+            return profile
+        }
+        return nil
+    }
+
+    func relation(to id: String, identity: AuthorizedAccount) async throws -> FriendRelation {
+        guard UserLink.valid(id), id != identity.userID else { throw RoomInviteError.unavailable }
+        return try await call("v1/social/relations/" + id, method: "GET", identity: identity)
+    }
+
+    func setFollowing(_ following: Bool, id: String, identity: AuthorizedAccount) async throws {
+        struct Result: Decodable { let following: Bool }
+        guard UserLink.valid(id), id != identity.userID else { throw RoomInviteError.unavailable }
+        let result: Result = try await call("v1/social/following/" + id, method: following ? "PUT" : "DELETE", identity: identity)
+        guard result.following == following else { throw RoomInviteError.unavailable }
+    }
+}
+
+struct SocialNotice: Decodable, Identifiable {
+    struct Reward: Decodable { let rewardName: String? }
+    let id: String
+    let read: Bool
+    let actor: RoomInviteFriend?
+    let reward: Reward?
+}
+
+enum FriendGroup: String, CaseIterable {
+    case mutual, following, followers
+    var title: String {
+        switch self {
+        case .mutual: return "互关好友"
+        case .following: return "关注"
+        case .followers: return "粉丝"
+        }
+    }
+}
+
+extension RoomInviteService {
+    func directory(_ group: FriendGroup, skip: Int, identity: AuthorizedAccount) async throws -> RoomInvitePage<RoomInviteFriend> {
+        if group == .mutual {
+            return try await page("v1/social/room-invites/friends", skip: skip, identity: identity,
+                                  extraQuery: [URLQueryItem(name: "presence", value: "true")])
+        }
+        guard UserLink.valid(identity.userID) else { throw RoomInviteError.unavailable }
+        return try await page("v1/social/users/\(identity.userID)/\(group.rawValue)", skip: skip, identity: identity)
+    }
+
+    func notices(_ skip: Int, _ identity: AuthorizedAccount) async throws -> RoomInvitePage<SocialNotice> {
+        try await page("v1/social/notifications", skip: skip, identity: identity)
+    }
+
+    func markRead(_ ids: [String], _ identity: AuthorizedAccount) async throws {
+        guard !ids.isEmpty else { return }
+        let result: Receipt = try await call("v1/social/notifications/read", method: "POST", fields: ["ids": ids], identity: identity)
+        try requireSuccess(result)
+    }
+
+    func unread(_ identity: AuthorizedAccount) async throws -> Bool {
+        struct Count: Decodable { let unread: Int }
+        let count: Count = try await call("v1/social/notifications/unread-count", method: "GET", identity: identity)
+        return count.unread > 0
+    }
 }

@@ -29,11 +29,29 @@ final class CatalogTests: XCTestCase {
 
         let live = [CloudApplication(id: "live", name: "在线")]
         let online = CatalogStore(service: Service(result: live), cacheURL: cache, deferCacheRead: true)
+        XCTAssertNil(online.application(id: "live"))
+        await online.load()
+        XCTAssertNil(online.application(id: "saved"))
+        XCTAssertEqual(online.application(id: "live"), live.first)
+        let stamp = Date(timeIntervalSince1970: 1700000000)
+        try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: cache.path)
+        await online.load()
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: cache.path)[.modificationDate] as? Date, stamp)
+        try FileManager.default.removeItem(at: cache)
         await online.load()
         XCTAssertEqual(online.applications, live)
         XCTAssertFalse(online.isCached)
         XCTAssertNotNil(online.successfulLoadID)
         XCTAssertEqual(CatalogStore(cacheURL: cache).applications, live)
+    }
+
+    @MainActor
+    func testCatalogIndexPreservesFirstAliasMatch() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let first = CloudApplication(id: "first", name: "第一项", slug: "next")
+        try JSONEncoder().encode([first, CloudApplication(id: "next", name: "第二项")]).write(to: url)
+        XCTAssertEqual(CatalogStore(cacheURL: url).application(id: "next"), first)
     }
 
     func testDecodesPublicCatalogContractAndStableIdentity() throws {

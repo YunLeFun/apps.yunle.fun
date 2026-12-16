@@ -19,20 +19,10 @@ struct SupportContactSection: View {
     let supportCode: String?
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @State private var sheet: Sheet?
+    @State private var mailDraft: SupportMailDraft?
     @State private var notice: String?
     @State private var canSendMail = MFMailComposeViewController.canSendMail()
     @AccessibilityFocusState(for: .voiceOver) private var noticeFocused: Bool
-
-    private enum Sheet: Identifiable {
-        case mail(SupportMailDraft), website(URL)
-        var id: String {
-            switch self {
-            case .mail(let draft): return draft.id.uuidString
-            case .website(let url): return url.absoluteString
-            }
-        }
-    }
 
     init(issueDescription: String, supportCode: String?) {
         self.issueDescription = issueDescription
@@ -71,11 +61,8 @@ struct SupportContactSection: View {
             } header: { Text("问题反馈") } footer: {
                 Text("你可以在系统界面中核对和编辑内容，再决定是否发送。邮件与分享内容不会自动附带诊断日志。")
             }
-            .sheet(item: $sheet) { destination in
-                switch destination {
-                case .mail(let draft): SupportMailComposer(draft: draft) { result in notice = result.message }
-                case .website(let url): SafariView(url: url)
-                }
+            .sheet(item: $mailDraft) { draft in
+                SupportMailComposer(draft: draft) { result in notice = result.message }
             }
             .onChange(of: scenePhase) { if $0 == .active { canSendMail = MFMailComposeViewController.canSendMail() } }
             .onChange(of: notice) { if $0 != nil { noticeFocused = true } }
@@ -130,12 +117,6 @@ struct SupportContactSection: View {
                     .supportMenuRow()
                     .accessibilityIdentifier("support.rating")
             }
-            SupportSocialSection { url in
-                sheet = .website(url)
-            } copyOfficialAccount: { name in
-                UIPasteboard.general.string = name
-                notice = "公众号名称已复制，请在微信中搜索“\(name)”。"
-            }
         }
     }
 
@@ -145,7 +126,7 @@ struct SupportContactSection: View {
             notice = "此设备未配置系统邮件。你仍可复制邮箱或分享反馈内容。"
             return
         }
-        sheet = .mail(draft)
+        mailDraft = draft
     }
 
 }

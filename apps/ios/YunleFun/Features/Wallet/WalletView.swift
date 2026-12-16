@@ -126,6 +126,7 @@ struct WalletRechargeView: View {
 }
 
 struct MembershipView: View {
+    @State private var website: SupportWebsite?
     @EnvironmentObject private var accounts: AccountStore
     @EnvironmentObject private var wallet: WalletStore
     @EnvironmentObject private var purchases: PurchaseCoordinator
@@ -154,12 +155,10 @@ struct MembershipView: View {
                 CommerceProductsSection(membership: true)
                 CommerceStatusSection(confirmation: $legacyConfirmation)
             }
-            Section {
-                Link("隐私政策", destination: URL(string: "https://www.yunle.fun/docs/privacy-policy")!)
-                Link("服务条款", destination: URL(string: "https://www.yunle.fun/docs/terms-of-service")!)
-            }
+            LegalLinksSection(website: $website)
         }
         .navigationTitle("云乐坊会员")
+        .sheet(item: $website) { SafariView(url: $0.url) }
         .sheet(isPresented: $showLogin) { LoginView(continuationMessage: "登录后查看云币、会员与购买记录。") }
         .modifier(PurchaseConfirmationModifier(confirmation: $legacyConfirmation))
         .onChange(of: accounts.identityGeneration) { _ in showLogin = false }

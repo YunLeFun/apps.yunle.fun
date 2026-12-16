@@ -22,6 +22,16 @@ struct LoginView: View {
 
     private let authService = YunleAuthService()
 
+    @State private var website: SupportWebsite?
+
+    private static let agreement: AttributedString = {
+        var terms = AttributedString("服务条款")
+        terms.link = SupportContactLinks.terms
+        var privacy = AttributedString("隐私政策")
+        privacy.link = SupportContactLinks.privacy
+        return AttributedString("继续即表示你已阅读并同意") + terms + "和" + privacy + "。"
+    }()
+
     var body: some View {
         NavigationStack {
             Form {
@@ -67,9 +77,14 @@ struct LoginView: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                 } footer: {
-                    Text("继续即表示你已阅读并同意[服务条款](https://www.yunle.fun/docs/terms-of-service)和[隐私政策](https://www.yunle.fun/docs/privacy-policy)。")
+                    Text(Self.agreement)
+                        .environment(\.openURL, OpenURLAction { url in
+                            website = SupportWebsite(url: url)
+                            return .handled
+                        })
                 }
             }
+            .sheet(item: $website) { SafariView(url: $0.url) }
             .navigationTitle(authorizationApplication == nil && continuationMessage == nil ? "账号" : "登录并继续")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

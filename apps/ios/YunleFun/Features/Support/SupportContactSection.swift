@@ -13,6 +13,39 @@ enum SupportContactLinks {
     static let terms = URL(string: "https://www.yunle.fun/docs/terms-of-service")!
 }
 
+struct SupportWebsite: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+struct LegalLinksSection: View {
+    @Binding var website: SupportWebsite?
+
+    var body: some View {
+        Section {
+            legalLink("隐私政策", icon: "hand.raised", url: SupportContactLinks.privacy)
+            legalLink("服务条款", icon: "doc.text", url: SupportContactLinks.terms)
+        }
+    }
+
+    private func legalLink(_ title: String, icon: String, url: URL) -> some View {
+        Button {
+            website = SupportWebsite(url: url)
+        } label: {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .tint(.primary)
+    }
+}
+
 @MainActor
 struct SupportContactSection: View {
     let issueDescription: String

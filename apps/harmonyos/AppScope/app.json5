@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "fun.yunle.apps",
+    "vendor": "YunLeFun",
+    "versionCode": 1,
+    "versionName": "0.1.0",
+    "icon": "$media:icon",
+    "label": "$string:app_name"
+  }
+}

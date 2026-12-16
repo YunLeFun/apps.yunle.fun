@@ -39,6 +39,107 @@ final class ScanRoutingTests: XCTestCase {
         XCTAssertEqual(fixture.requests.last?.url?.path, "/v1/social/notifications/read")
     }
 
+    func testRoomInviteFriendDecodingMetadataAndTolerance() throws {
+        let richJSON = #"""
+        {
+          "userId": "1978032370372050944",
+          "login": " yunyoujun ",
+          "nickname": " 云游君 ",
+          "avatar": "https://assets.yunle.fun/avatars/avatar.webp",
+          "isMember": true,
+          "isFollowing": false,
+          "playing": true,
+          "inviteCode": "ABC234"
+        }
+        """#
+        let rich = try JSONDecoder().decode(RoomInviteFriend.self, from: Data(richJSON.utf8))
+        XCTAssertTrue(rich.hasAvatarField)
+        XCTAssertEqual(rich.displayName, "云游君")
+        XCTAssertEqual(rich.normalizedLogin, "yunyoujun")
+        XCTAssertEqual(rich.resolvedAvatarURLString, "https://assets.yunle.fun/avatars/avatar.webp")
+        XCTAssertEqual(rich.isMember, true)
+        XCTAssertEqual(rich.isFollowing, false)
+        XCTAssertEqual(rich.accountUser().picture, "https://assets.yunle.fun/avatars/avatar.webp")
+
+        let explicitNull = try JSONDecoder().decode(
+            RoomInviteFriend.self,
+            from: Data(#"{"userId":"u1","nickname":"云友","avatar":null}"#.utf8)
+        )
+        XCTAssertTrue(explicitNull.hasAvatarField)
+        XCTAssertNil(explicitNull.resolvedAvatarURLString)
+
+        let omittedAvatar = try JSONDecoder().decode(
+            RoomInviteFriend.self,
+            from: Data(#"{"userId":"u2","login":"friend_two","nickname":""}"#.utf8)
+        )
+        XCTAssertFalse(omittedAvatar.hasAvatarField)
+        XCTAssertEqual(omittedAvatar.displayName, "friend_two")
+
+        let malformed = try JSONDecoder().decode(
+            RoomInviteFriend.self,
+            from: Data(#"{"userId":"u3","login":123,"nickname":null,"avatar":42,"isMember":"yes","isFollowing":1,"playing":"true"}"#.utf8)
+        )
+        XCTAssertTrue(malformed.hasAvatarField)
+        XCTAssertEqual(malformed.displayName, "云乐坊用户")
+        XCTAssertNil(malformed.normalizedLogin)
+        XCTAssertNil(malformed.resolvedAvatarURLString)
+        XCTAssertNil(malformed.isMember)
+        XCTAssertNil(malformed.isFollowing)
+        XCTAssertNil(malformed.playing)
+    }
+
+    @MainActor
+    func testPublicAvatarResolverCachesHitsAndMissesAndValidatesURLs() async {
+        let host = UUID().uuidString.lowercased() + ".avatar-resolver.test"
+        let fixture = AuthHTTPFixture(replies: [
+            (200, #"{"userId":"1978032370372050944","nickname":"云游君","avatar":"https://assets.yunle.fun/avatars/alice.webp"}"#),
+            (404, #"{}"#),
+            (200, #"{"userId":"1978032370372050946","nickname":"外链用户","avatar":"https://evil.test/avatar.png"}"#)
+        ])
+        AuthHTTPProtocol.register(host, fixture: fixture)
+        defer { AuthHTTPProtocol.unregister(host) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AuthHTTPProtocol.self]
+        let service = RoomInviteService(session: URLSession(configuration: config), apiOrigin: URL(string: "https://" + host)!)
+        let resolver = PublicAvatarResolver()
+
+        let first = await resolver.resolve(userID: "1978032370372050944", service: service)
+        let second = await resolver.resolve(userID: "1978032370372050944", service: service)
+        XCTAssertEqual(first, "https://assets.yunle.fun/avatars/alice.webp")
+        XCTAssertEqual(second, first)
+        XCTAssertTrue(resolver.hasResolved("1978032370372050944"))
+
+        let missingFirst = await resolver.resolve(userID: "1978032370372050945", service: service)
+        let missingSecond = await resolver.resolve(userID: "1978032370372050945", service: service)
+        XCTAssertNil(missingFirst)
+        XCTAssertNil(missingSecond)
+        XCTAssertTrue(resolver.hasResolved("1978032370372050945"))
+
+        let untrusted = await resolver.resolve(userID: "1978032370372050946", service: service)
+        XCTAssertNil(untrusted)
+        XCTAssertTrue(resolver.hasResolved("1978032370372050946"))
+
+        XCTAssertEqual(fixture.requests.count, 3)
+        XCTAssertTrue(fixture.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
+    }
+
+    func testPlaymateDecodingBackwardCompatibility() throws {
+        let legacy = try JSONDecoder().decode(
+            Playmate.self,
+            from: Data(#"{"userId":"guest","nickname":"客人","gameId":"gomoku"}"#.utf8)
+        )
+        XCTAssertNil(legacy.avatar)
+        XCTAssertEqual(legacy.displayName, "客人")
+
+        let modern = try JSONDecoder().decode(
+            Playmate.self,
+            from: Data(#"{"userId":"guest2","nickname":"","gameId":"gomoku","avatar":"https://assets.yunle.fun/avatars/guest.webp"}"#.utf8)
+        )
+        XCTAssertEqual(modern.avatar, "https://assets.yunle.fun/avatars/guest.webp")
+        XCTAssertEqual(modern.displayName, "云乐坊用户")
+    }
+
     func testHistoryIsScopedBoundedAndExcludesInvites() throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -96,6 +197,81 @@ final class ScanRoutingTests: XCTestCase {
         do { try await service.setFollowing(true, id: "viewer", identity: account); XCTFail("Self follow") }
         catch RoomInviteError.unavailable {}
         XCTAssertEqual(fixture.requests.count, 6)
+    }
+
+    func testPublicProfileDecodingStatsPrivacyAndAchievements() throws {
+        let minimal = try JSONDecoder().decode(
+            PublicAccountProfile.self,
+            from: Data(#"{"userId":"cloud-user","nickname":"云"}"#.utf8)
+        )
+        XCTAssertEqual(minimal.displayName, "云")
+        XCTAssertNil(minimal.visibleFollowersCount)
+        XCTAssertNil(minimal.visibleFollowingCount)
+        XCTAssertNil(minimal.cloudAchievements)
+        XCTAssertNil(minimal.isMember)
+
+        let richJSON = #"""
+        {
+          "userId": "1978032370372050944",
+          "login": "yunyoujun",
+          "nickname": "云游君",
+          "avatar": "https://assets.yunle.fun/avatars/avatar.webp",
+          "description": "  欢迎来到云乐坊  ",
+          "followersCount": 12,
+          "followingCount": 3,
+          "hideFollowers": false,
+          "hideFollowing": false,
+          "isMember": true,
+          "cloudAchievements": {
+            "items": [
+              {"id": "first-cloud", "name": "初见云", "description": "首次相遇", "effect": "first", "goal": 1, "progress": 1, "unlockedAt": 1793816897953},
+              {"id": "locked-cloud", "name": "未解锁云", "effect": "cotton", "goal": 10, "progress": 2, "unlockedAt": null},
+              {"id": "dawn-cloud", "name": "朝霞云", "description": "累计签到 7 天", "effect": "dawn", "goal": 7, "progress": 7, "unlockedAt": 1793817000000}
+            ],
+            "equippedId": "dawn-cloud"
+          }
+        }
+        """#
+        let rich = try JSONDecoder().decode(PublicAccountProfile.self, from: Data(richJSON.utf8))
+        XCTAssertEqual(rich.displayName, "云游君")
+        XCTAssertEqual(rich.trimmedBio, "欢迎来到云乐坊")
+        XCTAssertEqual(rich.visibleFollowersCount, 12)
+        XCTAssertEqual(rich.visibleFollowingCount, 3)
+        XCTAssertEqual(rich.isMember, true)
+        XCTAssertEqual(rich.cloudAchievements?.equipped?.id, "dawn-cloud")
+        XCTAssertEqual(rich.cloudAchievements?.unlockedItems.map(\.id), ["dawn-cloud", "first-cloud"])
+
+        let hiddenJSON = #"""
+        {
+          "userId": "u2",
+          "followersCount": 8,
+          "followingCount": 5,
+          "hideFollowers": true,
+          "hideFollowing": true
+        }
+        """#
+        let hidden = try JSONDecoder().decode(PublicAccountProfile.self, from: Data(hiddenJSON.utf8))
+        XCTAssertEqual(hidden.displayName, "云乐坊用户")
+        XCTAssertNil(hidden.visibleFollowersCount)
+        XCTAssertNil(hidden.visibleFollowingCount)
+
+        let malformedJSON = #"""
+        {
+          "userId": "u3",
+          "login": "tolerant",
+          "followersCount": "bad",
+          "followingCount": true,
+          "isMember": "yes",
+          "cloudAchievements": "unexpected"
+        }
+        """#
+        let malformed = try JSONDecoder().decode(PublicAccountProfile.self, from: Data(malformedJSON.utf8))
+        XCTAssertEqual(malformed.userId, "u3")
+        XCTAssertEqual(malformed.displayName, "tolerant")
+        XCTAssertNil(malformed.visibleFollowersCount)
+        XCTAssertNil(malformed.visibleFollowingCount)
+        XCTAssertNil(malformed.isMember)
+        XCTAssertNil(malformed.cloudAchievements)
     }
 
     func testOnlyRegisteredFeaturesAndCanonicalGamesCanRoute() {

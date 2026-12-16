@@ -47,7 +47,8 @@ private struct MyApplicationsContent: View {
         }
         .navigationTitle("我的应用").navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "搜索自己的作品")
-        .task { await store.refresh() }.refreshable { await store.refresh() }
+        .task { await store.refresh() }
+        .loadingOverlay(store.isLoading, hasContent: store.hasLoaded, label: "正在载入作品") { await store.refresh() }
         .sheet(isPresented: $showLogin) {
             LoginView(continuationMessage: "登录后可管理作品。发布需要已验证手机号的正式账号。").environmentObject(accounts)
         }
@@ -57,7 +58,6 @@ private struct MyApplicationsContent: View {
 struct PublishingLoadStatus: View {
     @ObservedObject var store: PublishingStore
     var body: some View {
-        if store.isLoading { ProgressView("正在载入作品") }
         if let error = store.error {
             Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             Button("重试") { Task { await store.refresh() } }
@@ -142,7 +142,9 @@ private struct ManagedApplicationView: View {
             if store.isWriting { ProgressView("正在处理") }
         }
         .navigationTitle(store.application(id: id)?.application.name ?? "管理作品").navigationBarTitleDisplayMode(.inline)
-        .refreshable { await store.refresh() }
+        .loadingOverlay(store.isLoading, hasContent: store.application(id: id) != nil, label: "正在载入作品") {
+            await store.refresh()
+        }
         .onChange(of: accounts.identityGeneration) { _ in editing = nil; market = nil; delisting = nil; actionError = nil }
         .sheet(item: $editing) { app in ApplicationEditorView(application: app, store: store, accounts: accounts) }
         .sheet(item: $market) { MarketSubmissionView(selection: $0, store: store, accounts: accounts) }

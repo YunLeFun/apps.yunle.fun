@@ -43,11 +43,12 @@ struct MeView: View {
                     .accessibilityFocused($focusedEntry, equals: .profile)
                     .listRowSeparator(.hidden, edges: .bottom)
                     membershipRow
+                } else if accounts.isRestoring {
+                    LoadingPlaceholder(label: "正在检查登录状态")
                 } else {
                     loginButton
                 }
             }
-            if accounts.isRestoring && accounts.user == nil { ProgressView("正在检查登录状态") }
             if let notice = accounts.notice {
                 Section {
                     Text(notice).foregroundStyle(.secondary)

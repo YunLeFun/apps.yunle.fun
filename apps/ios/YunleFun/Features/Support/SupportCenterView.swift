@@ -51,7 +51,6 @@ struct SupportCenterView: View {
                     .disabled(model.isSubmitting)
                     .accessibilityIdentifier("support.center.destination")
                 }
-                if model.isLoading { ProgressView("正在连接支持中心") }
                 if let error = model.error {
                     Section {
                         Text(error).accessibilityIdentifier("support.center.error")
@@ -82,7 +81,9 @@ struct SupportCenterView: View {
                 }
             }
             .task(id: loadID) { await model.load(destination, product: managedProduct) }
-            .refreshable { await model.load(destination, product: managedProduct) }
+            .loadingOverlay(model.isLoading, hasContent: model.hasLoaded || destination == .compose, label: "正在连接支持中心") {
+                await model.load(destination, product: managedProduct)
+            }
             .onChange(of: accounts.identityGeneration) { _ in
                 browser = nil; nativeTicket = nil; confirmSubmit = false; description = ""; managedProduct = nil
                 screenshotPreview = nil

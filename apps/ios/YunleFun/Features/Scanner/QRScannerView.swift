@@ -390,7 +390,7 @@ private struct LinkedApplicationView: View {
     var body: some View {
         Group {
             if let app = NativeLink.publicApplication(key: key, in: catalog.applications) { ApplicationDetailView(application: app) }
-            else if catalog.isLoading { ProgressView("正在载入应用") }
+            else if catalog.isLoading { LoadingPlaceholder(label: "正在载入应用") }
             else if let error = catalog.error {
                 ContentStateView(title: "暂时无法载入应用", systemImage: "wifi.exclamationmark", message: error,
                                  actionTitle: "重试", action: { Task { await catalog.load() } })

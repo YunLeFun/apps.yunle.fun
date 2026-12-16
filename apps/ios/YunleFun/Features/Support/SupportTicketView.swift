@@ -54,8 +54,9 @@ struct SupportTicketView: View {
                         Text(error).accessibilityIdentifier("support.ticket.error")
                         Button("重新读取工单") { retry = UUID() }
                     }
-                } else { ProgressView("正在读取工单") }
+                }
             }
+            .loadingOverlay(snapshot == nil && error == nil, label: "正在读取工单")
             .navigationTitle("反馈工单").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -67,12 +68,13 @@ struct SupportTicketView: View {
                 }
             }
             .task(id: retry) {
-                snapshot = nil; error = nil
+                error = nil
                 do {
                     let loaded = try await client.open(page.receipt, cookies: page.access?.cookies ?? [])
                     try Task.checkCancellation(); snapshot = loaded
                 } catch {
                     guard !Task.isCancelled else { return }
+                    snapshot = nil
                     self.error = (error as? SupportTicketError)?.message ?? SupportTicketError.unavailable.message
                 }
             }
@@ -107,7 +109,7 @@ private struct SupportTicketScreenshotRow: View {
                     Text(error).font(.footnote)
                     Button("重新读取截图 \(index + 1)") { retry = UUID() }
                 }
-            } else { ProgressView("正在读取截图 \(index + 1)") }
+            } else { LoadingPlaceholder(label: "正在读取截图 \(index + 1)") }
         }
         .task(id: retry) {
             error = nil

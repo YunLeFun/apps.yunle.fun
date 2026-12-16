@@ -16,7 +16,7 @@ struct NativePublicRoomsView: View {
         NavigationStack {
             List {
                 if store.isLoading {
-                    ProgressView("正在查找公开房间").frame(maxWidth: .infinity, minHeight: 120)
+                    EmptyView()
                 } else if let error = store.error {
                     ContentStateView(title: "公开房间暂不可用", systemImage: "wifi.exclamationmark", message: error,
                                      actionTitle: "重试", action: refresh)
@@ -69,7 +69,7 @@ struct NativePublicRoomsView: View {
                 }
             }
             .task { await store.load() }
-            .refreshable { await store.load() }
+            .loadingOverlay(store.isLoading, label: "正在查找公开房间") { await store.load() }
             .onChange(of: scenePhase) { phase in if phase == .active { refresh() } }
         }
     }

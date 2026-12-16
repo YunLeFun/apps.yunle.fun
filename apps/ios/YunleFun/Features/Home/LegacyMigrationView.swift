@@ -11,7 +11,6 @@ struct LegacyMigrationView: View {
 
     var body: some View {
         Form {
-            if store.isLoading { Section { ProgressView("正在读取旧版记录") } }
             if let error = store.error {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
@@ -37,6 +36,7 @@ struct LegacyMigrationView: View {
                 NavigationLink("登录或管理账号") { AccountManagementView() }
             }
         }
+        .loadingOverlay(store.isLoading, hasContent: store.archive != nil, label: "正在读取旧版记录")
         .navigationTitle("旧版数据导入")
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.load() }

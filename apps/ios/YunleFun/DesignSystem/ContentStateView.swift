@@ -25,14 +25,50 @@ struct LoadingIndicator: View {
     }
 }
 
-extension View {
-    /// Attach to the page container so loading never inserts a row or shifts content.
-    /// Pull-to-refresh supplies its own indicator; callers suppress this one while refreshing.
-    func loadingOverlay(_ isLoading: Bool, label: String = "正在载入", alignment: Alignment = .top) -> some View {
-        overlay(alignment: alignment) {
-            LoadingIndicator(isLoading: isLoading, label: label)
-                .padding(16)
+/// Use in a section or a standalone loading branch. Lists use loadingOverlay instead.
+struct LoadingPlaceholder: View {
+    let label: String
+
+    var body: some View {
+        LoadingIndicator(label: label)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .allowsHitTesting(false)
+    }
+}
+
+private struct PageLoadingModifier: ViewModifier {
+    let isLoading: Bool
+    let label: String
+    let identifier: String?
+    let refresh: (@MainActor () async -> Void)?
+    @State private var isRefreshing = false
+
+    func body(content: Content) -> some View {
+        let page = content.overlay(alignment: .center) {
+            if isLoading && !isRefreshing {
+                LoadingIndicator(label: label)
+                    .accessibilityIdentifier(identifier ?? "page.loading")
+            }
         }
+        if let refresh {
+            page.refreshable {
+                isRefreshing = true
+                defer { isRefreshing = false }
+                await refresh()
+            }
+        } else {
+            page
+        }
+    }
+}
+
+extension View {
+    /// Keep existing content (including a loaded empty state) visible during refresh.
+    /// Pass pull-to-refresh here so only the system refresh control is shown.
+    func loadingOverlay(_ isLoading: Bool, hasContent: Bool = false, label: String = "正在载入",
+                        identifier: String? = nil, refresh: (@MainActor () async -> Void)? = nil) -> some View {
+        modifier(PageLoadingModifier(isLoading: isLoading && !hasContent, label: label,
+                                     identifier: identifier, refresh: refresh))
     }
 }
 
@@ -100,3 +136,21 @@ struct CatalogStatusView: View {
         }
     }
 }
+
+#if DEBUG
+#Preview("首次载入") {
+    NavigationStack {
+        List { EmptyView() }
+            .loadingOverlay(true, label: "正在载入好友")
+            .navigationTitle("我的好友")
+    }
+}
+
+#Preview("保留内容并静默刷新") {
+    List {
+        Label("云友", systemImage: "person.crop.circle")
+        Section("局部加载") { LoadingPlaceholder(label: "正在读取资料") }
+    }
+    .loadingOverlay(true, hasContent: true)
+}
+#endif

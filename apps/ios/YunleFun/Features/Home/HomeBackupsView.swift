@@ -13,7 +13,6 @@ struct HomeBackupsView: View {
             if store.needsRecovery {
                 Section { Label("当前云居暂时无法读取。恢复前会保留原文件。", systemImage: "exclamationmark.triangle") }
             }
-            if store.isLoading { ProgressView("正在读取备份") }
             if let error = store.error {
                 Section {
                     Text(error).foregroundStyle(.secondary)
@@ -44,7 +43,7 @@ struct HomeBackupsView: View {
         .navigationTitle("云居备份")
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.load() }
-        .refreshable { await store.load() }
+        .loadingOverlay(store.isLoading, hasContent: !store.visibleItems.isEmpty, label: "正在读取备份") { await store.load() }
     }
 }
 
@@ -92,7 +91,6 @@ struct HomeBackupDetailView: View {
 
     var body: some View {
         Form {
-            if store.isLoadingPreview { ProgressView("正在打开备份") }
             if let error = store.error {
                 Section {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
@@ -128,15 +126,14 @@ struct HomeBackupDetailView: View {
                     Text(store.needsRecovery ? "无法读取的原文件会单独保留在此设备，以便后续检查。登录账号和购买权益以当前账号记录为准。"
                          : "替换前会保留当前版本，之后也能从备份页找回。登录账号和购买权益以当前账号记录为准。")
                 }
-            } else if !store.isLoadingPreview && store.error == nil {
+            } else if store.hasOpenedPreview && !store.isLoadingPreview && store.error == nil {
                 Section {
-                    if store.hasOpenedPreview {
-                        Label("请重新打开这份备份", systemImage: "arrow.clockwise")
-                        Button("重新打开") { Task { await store.select(backupID, force: true) } }
-                    } else { ProgressView("正在打开备份") }
+                    Label("请重新打开这份备份", systemImage: "arrow.clockwise")
+                    Button("重新打开") { Task { await store.select(backupID, force: true) } }
                 }
             }
         }
+        .loadingOverlay(store.isLoadingPreview, label: "正在打开备份")
         .navigationTitle("备份详情")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: backupID) { await store.select(backupID) }

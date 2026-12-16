@@ -17,7 +17,7 @@ private struct PublicWorkshopContent: View {
     }
     var body: some View {
         List {
-            WorkshopLoadStatus(isLoading: model.isLoading, error: model.error) { await model.refresh() }
+            WorkshopLoadStatus(error: model.error) { await model.refresh() }
             if let page = model.page {
                 Section {
                     WorkshopRow(workshop: page.workshop)
@@ -43,8 +43,8 @@ private struct PublicWorkshopContent: View {
             }
         }
         .navigationTitle(model.page?.workshop.name ?? "个人工坊").navigationBarTitleDisplayMode(.inline)
-        .task { await model.refresh() }
-        .refreshable { await model.refresh() }
+        .task { await model.loadIfNeeded() }
+        .loadingOverlay(model.isLoading, hasContent: model.page != nil, label: "正在载入工坊") { await model.refresh() }
         .sheet(isPresented: $showLogin) {
             LoginView(continuationMessage: "登录后可申请加入这个工坊。登录不会自动提交申请。").environmentObject(accounts)
         }

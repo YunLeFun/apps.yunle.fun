@@ -631,7 +631,7 @@ struct ApplicationUnavailableView: View {
                 Section {
                     switch phase {
                     case .checking:
-                        ProgressView("正在确认应用状态")
+                        LoadingPlaceholder(label: "正在确认应用状态")
                     case .unavailable(let reason):
                         Label(reason.title, systemImage: "info.circle").font(.headline)
                         Text(reason.message).fixedSize(horizontal: false, vertical: true)

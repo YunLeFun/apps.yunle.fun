@@ -70,7 +70,7 @@ struct AccountSecurityView: View {
                 if failed {
                     Button("重新检查登录方式") { Task { await loadAvailability() } }
                 } else if contactsReady == nil || securityReady == nil {
-                    ProgressView("正在检查登录方式…")
+                    LoadingPlaceholder(label: "正在检查登录方式")
                 }
             } header: { Text("登录方式") } footer: {
                 if contactsReady == false || securityReady == false {

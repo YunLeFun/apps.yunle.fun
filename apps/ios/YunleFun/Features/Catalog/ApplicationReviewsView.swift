@@ -37,8 +37,6 @@ private struct ReviewsContent: View {
                         }
                     }
                 }
-            } else if model.error == nil {
-                ProgressView("正在载入评价")
             }
             if let error = model.error {
                 Section {
@@ -96,7 +94,7 @@ private struct ReviewsContent: View {
         .disabled(model.isSubmitting)
         .navigationTitle("评分与评价")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.refresh() }
+        .loadingOverlay(model.isLoading, hasContent: model.summary != nil, label: "正在载入评价") { await model.refresh() }
         .task(id: accounts.identityGeneration) { await model.refresh() }
         .onChange(of: accounts.identityGeneration) { _ in
             model.identityChanged(); presentation = nil; confirmDelete = false; actionError = nil

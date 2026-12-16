@@ -20,7 +20,6 @@ struct SupportWebsiteView: View {
             } else {
                 NavigationStack {
                     List {
-                        if model.isLoading { ProgressView("正在登录支持中心") }
                         if let error = model.error {
                             Text(error)
                             Button(model.needsConsent ? "允许使用当前账号并打开" : "重试") {
@@ -28,6 +27,7 @@ struct SupportWebsiteView: View {
                             }
                         }
                     }
+                    .loadingOverlay(model.isLoading, label: "正在登录支持中心")
                     .navigationTitle("云乐坊支持中心").navigationBarTitleDisplayMode(.inline)
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
                 }

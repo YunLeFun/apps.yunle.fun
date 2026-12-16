@@ -85,7 +85,7 @@ private struct AuthorHistoryDetail: View {
                 ContentStateView(title: "暂时无法打开", systemImage: "person.crop.circle",
                                  message: "请稍后重试，作者也可能已取消公开此应用。")
             } else {
-                ProgressView("正在加载作者版本")
+                LoadingPlaceholder(label: "正在加载作者版本")
             }
         }
         .task {

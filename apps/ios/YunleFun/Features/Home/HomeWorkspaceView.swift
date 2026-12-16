@@ -59,13 +59,9 @@ struct HomeWorkspaceView: View {
                 .navigationTitle("云居")
             }
         }
+        .loadingOverlay(pendingWorkspaceLabel != nil, label: pendingWorkspaceLabel ?? "正在载入云居")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let pendingWorkspaceLabel {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    LoadingIndicator(label: pendingWorkspaceLabel).controlSize(.small)
-                }
-            }
             ToolbarItem(placement: .principal) {
                 Button { showPicker = true } label: {
                     HStack(spacing: 5) {
@@ -158,7 +154,7 @@ struct HomeWorkspacePicker: View {
                     }
                 } else if workshops.error != nil || (workshops.hasLoaded && availableWorkshops.isEmpty) {
                     Section("我的工坊") {
-                        WorkshopLoadStatus(isLoading: false, error: workshops.error) { await workshops.refresh() }
+                        WorkshopLoadStatus(error: workshops.error) { await workshops.refresh() }
                         if workshops.hasLoaded && workshops.error == nil && workshops.switchableWorkshops.isEmpty {
                             Text("还没有可切换的工坊").foregroundStyle(.secondary)
                         }
@@ -172,7 +168,7 @@ struct HomeWorkspacePicker: View {
             .navigationTitle("切换云居").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 WorkshopLoadingToolbarItem(placement: .navigationBarLeading,
-                    isLoading: workshops.isLoading && !isRefreshing)
+                    isLoading: isInitialLoad && !isRefreshing)
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
             .task { await workshops.loadIfNeeded() }

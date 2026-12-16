@@ -20,7 +20,7 @@ private struct MyWorkshopsContent: View {
                                  message: "登录后创建个人工坊，或查看你加入的工坊。")
                 Button("登录云乐坊") { showLogin = true }
             } else {
-                WorkshopLoadStatus(isLoading: false, error: model.error) { await model.refresh() }
+                WorkshopLoadStatus(error: model.error) { await model.refresh() }
                 if let notice = model.notice { Label(notice, systemImage: "checkmark.circle") }
                 if model.hasLoaded {
                     Section("我的工坊") {
@@ -53,7 +53,7 @@ private struct MyWorkshopsContent: View {
         .navigationTitle("个人工坊").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             WorkshopLoadingToolbarItem(placement: .navigationBarTrailing,
-                isLoading: model.isLoading && !isRefreshing)
+                isLoading: model.isLoading && !model.hasLoaded && !isRefreshing)
         }
         .task { await model.loadIfNeeded() }
         .refreshable {
@@ -110,11 +110,9 @@ struct WorkshopRow: View {
     }
 }
 struct WorkshopLoadStatus: View {
-    let isLoading: Bool
     let error: String?
     let retry: () async -> Void
     var body: some View {
-        if isLoading { ProgressView("正在载入工坊") }
         if let error {
             Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             Button("重试") { Task { await retry() } }
@@ -131,7 +129,7 @@ private struct OwnedWorkshopView: View {
     @State private var actionError: String?
     var body: some View {
         List {
-            WorkshopLoadStatus(isLoading: model.isLoading, error: model.error) { await model.refresh() }
+            WorkshopLoadStatus(error: model.error) { await model.refresh() }
             if let actionError { Label(actionError, systemImage: "exclamationmark.triangle") }
             if let notice = model.notice { Label(notice, systemImage: "checkmark.circle") }
             if let management = model.management {
@@ -150,7 +148,7 @@ private struct OwnedWorkshopView: View {
             if model.isWriting { ProgressView("正在处理") }
         }
         .navigationTitle("管理工坊").navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.refresh() }
+        .loadingOverlay(model.isLoading, hasContent: model.management != nil, label: "正在载入工坊") { await model.refresh() }
         .onChange(of: accounts.identityGeneration) { _ in showEdit = false; showShare = false; decision = nil; actionError = nil }
         .sheet(isPresented: $showEdit) {
             if let workshop = model.management?.workshop {

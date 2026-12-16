@@ -54,11 +54,10 @@ private struct WebBuildList: View {
                     }
                 }
                 Section("我的网页") {
-                    if store.isWorking { ProgressView("载入网页") }
                     if let error = store.error {
                         Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
                         Button("重试") { Task { await store.loadList() } }
-                    } else if store.canCreate && !store.isWorking && store.projects.isEmpty {
+                    } else if store.canCreate && store.projects.isEmpty {
                         Text("用一句话描述你的第一个网页。").foregroundStyle(.secondary)
                     }
                     ForEach(store.projects) { project in
@@ -76,7 +75,7 @@ private struct WebBuildList: View {
             }
         }
         .task { if accounts.user != nil { await store.loadList() } }
-        .refreshable { await store.loadList() }
+        .loadingOverlay(store.isWorking, hasContent: store.canCreate, label: "正在载入网页") { await store.loadList() }
         .sheet(isPresented: $showLogin) {
             LoginView(continuationMessage: "创作需要有效会员和已验证手机号的正式账号。")
                 .environmentObject(accounts)

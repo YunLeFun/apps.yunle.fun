@@ -19,7 +19,7 @@ struct ApplicationDetailView: View {
     var body: some View {
         Group {
             if (application.accessWorkshopID == nil && application.accessOwnerID == nil) || workshopIdentity == accounts.identityGeneration { content }
-            else if workshopIdentity == nil { ProgressView("正在确认账号") }
+            else if workshopIdentity == nil { LoadingPlaceholder(label: "正在确认账号") }
             else { ContentStateView(title: "账号已变化", systemImage: "person.crop.circle", message: "请返回工坊重新打开应用详情。").navigationTitle("工坊应用") }
         }
         .onAppear { if workshopIdentity == nil { workshopIdentity = accounts.identityGeneration } }

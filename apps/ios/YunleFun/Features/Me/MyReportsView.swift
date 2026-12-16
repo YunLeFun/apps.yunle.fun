@@ -19,11 +19,10 @@ private struct MyReportsContent: View {
                                  message: "你提交的举报及处理状态会显示在这里。")
                 Button("登录云乐坊") { showLogin = true }
             } else {
-                if model.isLoading || (!model.hasLoaded && model.error == nil) { ProgressView("正在载入举报记录") }
                 if let error = model.error {
                     Label(error, systemImage: "wifi.exclamationmark")
                     Button("重试") { Task { await model.refresh() } }
-                } else if model.hasLoaded && !model.isLoading && model.reports.isEmpty {
+                } else if model.hasLoaded && model.reports.isEmpty {
                     ContentStateView(title: "还没有举报记录", systemImage: "flag",
                                      message: "在应用或评价中提交举报后，可在这里查看状态。")
                 }
@@ -43,7 +42,9 @@ private struct MyReportsContent: View {
         }
         .navigationTitle("我的举报").navigationBarTitleDisplayMode(.inline)
         .task(id: accounts.identityGeneration) { await model.refresh() }
-        .refreshable { await model.refresh() }
+        .loadingOverlay(accounts.user != nil && model.isLoading, hasContent: model.hasLoaded, label: "正在载入举报记录") {
+            await model.refresh()
+        }
         .sheet(isPresented: $showLogin) {
             LoginView(continuationMessage: "登录后可查看你的举报及处理状态。").environmentObject(accounts)
         }

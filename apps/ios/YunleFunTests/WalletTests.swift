@@ -170,6 +170,8 @@ final class PurchaseCoordinatorTests: XCTestCase {
         await rig.coordinator.loadProducts(); await rig.coordinator.purchase(coinProduct)
         let log = await rig.log.values
         XCTAssertEqual(log.filter { $0.hasPrefix("verify") || $0 == "finish" }, ["verify.begin", "verify.confirmed", "finish"])
+        XCTAssertFalse(log.contains("transactions"))
+        XCTAssertEqual(rig.wallet.snapshot?.coin, 125)
         XCTAssertNotNil(rig.coordinator.notice)
     }
     func testFailedVerificationLeavesTransactionUnfinished() async throws {
@@ -279,13 +281,15 @@ final class PurchaseCoordinatorTests: XCTestCase {
             let task = Task { await rig.wallet.reconcileAndRefresh() }
             await fulfillment(of: [gate.entered], timeout: 2)
             XCTAssertTrue(rig.wallet.isLoading, "Balance must not appear idle before its first read")
-            XCTAssertTrue(rig.wallet.isLoadingTransactions, "An unread ledger must not appear empty")
+            XCTAssertFalse(rig.wallet.isLoadingTransactions)
             XCTAssertNil(rig.wallet.snapshot)
             XCTAssertTrue(rig.wallet.entries.isEmpty)
             await gate.open(); await task.value
             XCTAssertFalse(rig.wallet.isLoading)
             XCTAssertFalse(rig.wallet.isLoadingTransactions)
             XCTAssertEqual(rig.wallet.snapshot?.coin, 125)
+            XCTAssertEqual(rig.wallet.nextSkip, 0)
+            await rig.wallet.loadTransactions(reset: true)
             XCTAssertNil(rig.wallet.nextSkip, "An empty ledger is conclusive only after reading it")
             XCTAssertEqual(rig.wallet.reconciliationError != nil, fails)
         }
@@ -295,7 +299,7 @@ final class PurchaseCoordinatorTests: XCTestCase {
         let task = Task { await rig.wallet.reconcileAndRefresh() }
         await fulfillment(of: [gate.entered], timeout: 2)
         XCTAssertTrue(rig.wallet.isLoading)
-        XCTAssertTrue(rig.wallet.isLoadingTransactions)
+        XCTAssertFalse(rig.wallet.isLoadingTransactions)
         rig.accounts.select("bob"); rig.accounts.select("alice")
         XCTAssertFalse(rig.wallet.isLoading)
         XCTAssertFalse(rig.wallet.isLoadingTransactions)
@@ -343,6 +347,16 @@ final class PurchaseCoordinatorTests: XCTestCase {
         await second.coordinator.processUnfinished()
         let secondLog = await second.log.values; XCTAssertFalse(secondLog.contains("verify.begin")); XCTAssertFalse(secondLog.contains("finish"))
     }
+    func testRestoreReadsAccountOnceBeforeSyncAndOnceAfterSettlement() async {
+        for transactions in [[], [billingTransaction()]] {
+            let rig = billingRig(unfinished: transactions)
+            await rig.coordinator.restore()
+            let reads = await rig.service.accountReads
+            XCTAssertEqual(reads, 2)
+            XCTAssertEqual(rig.wallet.snapshot?.coin, 125)
+        }
+    }
+
     func testAppStoreSyncIsReservedForExplicitRestore() async throws {
         let rig = billingRig()
         await rig.coordinator.processUnfinished()

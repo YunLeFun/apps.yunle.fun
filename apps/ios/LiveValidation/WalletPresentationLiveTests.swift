@@ -12,7 +12,7 @@ final class WalletPresentationLiveTests: XCTestCase {
         try await checkReconciliation(fails: false)
     }
 
-    func testFailedReconciliationStillReadsCurrentBalanceAndLedger() async throws {
+    func testFailedReconciliationStillReadsBalanceWithoutLoadingLedger() async throws {
         try await checkReconciliation(fails: true)
     }
 
@@ -42,17 +42,16 @@ final class WalletPresentationLiveTests: XCTestCase {
         defer { fixture.close() }
         do {
             try await wait { await fixture.service.reconciliationEntered }
-            let balance = try await fixture.readScreen(containing: ["正在读取余额"], bottom: false, name: "reconciliation-balance-loading", test: self)
-            let pending = try await fixture.readScreen(containing: ["正在读取流水"], bottom: true, name: "reconciliation-ledger-loading", test: self)
+            let pending = try await fixture.readScreen(containing: ["云币余额", "充值云币", "云币流水"], bottom: false,
+                                                       name: "reconciliation-overview-loading", test: self)
             XCTAssertFalse(pending.contains("暂无流水"))
-            XCTAssertFalse(balance.contains("尚未获取余额"))
-            XCTAssertTrue(fixture.wallet.isLoading && fixture.wallet.isLoadingTransactions)
+            XCTAssertFalse(pending.contains("尚未获取余额"))
+            XCTAssertTrue(fixture.wallet.isLoading)
+            XCTAssertFalse(fixture.wallet.isLoadingTransactions)
             let readsWhilePending = await fixture.service.readCount()
             XCTAssertEqual(readsWhilePending, 0)
             await fixture.service.releaseReconciliation()
             try await wait { !fixture.wallet.isLoading && !fixture.wallet.isLoadingTransactions && fixture.wallet.snapshot != nil }
-            let empty = try await fixture.readScreen(containing: ["暂无流水"], bottom: true, name: "reconciliation-ledger-read", test: self)
-            XCTAssertFalse(empty.contains("正在读取流水"))
             _ = try await fixture.readScreen(containing: ["云币余额", "125"], bottom: false, name: "reconciliation-balance-read", test: self)
             if fails {
                 _ = try await fixture.readScreen(containing: ["历史订单暂未完成核对", "已继续读取当前账户"], bottom: false,
@@ -60,9 +59,9 @@ final class WalletPresentationLiveTests: XCTestCase {
             }
             XCTAssertEqual(fixture.wallet.reconciliationError != nil, fails)
             let readsAfterReconciliation = await fixture.service.readCount()
-            XCTAssertEqual(readsAfterReconciliation, 2)
-            await record(fixture, extra: ["reconciliationFails": fails, "pendingLedgerVisible": true,
-                "emptyLedgerOnlyAfterRead": true, "balanceVisibleAfterRead": true])
+            XCTAssertEqual(readsAfterReconciliation, 1)
+            await record(fixture, extra: ["reconciliationFails": fails, "ledgerDeferred": true,
+                "balanceVisibleAfterRead": true])
         } catch {
             await fixture.service.releaseReconciliation()
             throw error
@@ -93,6 +92,7 @@ final class WalletPresentationLiveTests: XCTestCase {
 
     private func record(_ fixture: WalletPresentationFixture, extra: [String: Any]) async {
         let commerce = await fixture.commerce.calls
+        XCTAssertFalse(commerce.contains("products"))
         XCTAssertFalse(commerce.contains("purchase"))
         XCTAssertFalse(commerce.contains("restore"))
         let financial = await fixture.service.financialCalls

@@ -39,11 +39,16 @@ actor BillingServiceFixture: WalletServing {
         self.readinessFailure = readinessFailure
         self.reconciliationGate = reconciliationGate
     }
+    private(set) var accountReads = 0
     func account(identity: AuthorizedAccount) async throws -> WalletSnapshot {
+        accountReads += 1
         if let accountGate { await accountGate.wait() }
         return WalletSnapshot(coin: 125, membership: .init(isActive: false, level: nil, expireAt: nil))
     }
-    func transactions(skip: Int, limit: Int, identity: AuthorizedAccount) async throws -> CoinLedgerPage { CoinLedgerPage(items: [], nextSkip: nil) }
+    func transactions(skip: Int, limit: Int, identity: AuthorizedAccount) async throws -> CoinLedgerPage {
+        await log.append("transactions")
+        return CoinLedgerPage(items: [], nextSkip: nil)
+    }
     func verify(transactionID: String, identity: AuthorizedAccount) async throws -> IapVerificationReceipt {
         await log.append("verify.begin"); if let verifyGate { await verifyGate.wait() }
         if verifyFailure { throw WalletError.unavailable }
@@ -69,7 +74,10 @@ actor BillingCommerceFixture: CommerceServing {
         self.log = log; purchaseGate = gate; self.outcome = outcome; pending = unfinished
         self.restoreCancelled = restoreCancelled
     }
-    func products() async throws -> [CommerceProduct] { NativeIapCatalog.allIDs.map { CommerceProduct(id: $0, displayPrice: "测试价格") } }
+    func products() async throws -> [CommerceProduct] {
+        await log.append("products")
+        return NativeIapCatalog.allIDs.map { CommerceProduct(id: $0, displayPrice: "测试价格") }
+    }
     func purchase(id: String, accountToken: UUID) async throws -> CommercePurchaseResult {
         await log.append("purchase"); if let purchaseGate { await purchaseGate.wait() }; return outcome
     }

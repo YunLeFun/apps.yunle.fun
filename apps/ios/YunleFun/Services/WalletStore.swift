@@ -15,6 +15,7 @@ final class WalletStore: ObservableObject {
     @Published private var fetchedAt: Date?
     @Published private var storedReconciliationError: String?
     @Published private var reconciliation: UUID?
+    private(set) var retryFromFirstPage = true
     private var accountRequest = UUID(), ledgerRequest = UUID()
     init(accounts: IdentityScopedAccountAuthorizing, service: WalletServing = WalletService()) {
         access = AccountRequestAccess(accounts: accounts); self.service = service
@@ -26,7 +27,7 @@ final class WalletStore: ObservableObject {
     var snapshotError: String? { isCurrent ? accountError : nil }
     var transactionsError: String? { isCurrent ? ledgerError : nil }
     var isLoading: Bool { isCurrent && (accountLoading || reconciliation != nil) }
-    var isLoadingTransactions: Bool { isCurrent && (ledgerLoading || reconciliation != nil) }
+    var isLoadingTransactions: Bool { isCurrent && ledgerLoading }
     var checkedAt: Date? { isCurrent ? fetchedAt : nil }
     var reconciliationError: String? { isCurrent ? storedReconciliationError : nil }
     var isSandbox: Bool { service.environment == .sandbox }
@@ -48,7 +49,7 @@ final class WalletStore: ObservableObject {
             if access.isCurrent(boundary) { storedReconciliationError = "历史订单暂未完成核对，已继续读取当前账户。" }
         }
         guard access.isCurrent(boundary) else { return }
-        await refresh()
+        await refreshAccount()
     }
     func refresh() async {
         async let account: Void = refreshAccount()
@@ -84,6 +85,7 @@ final class WalletStore: ObservableObject {
             storedNextSkip = page.nextSkip
         } catch {
             guard access.isCurrent(boundary), ledgerRequest == request else { return }
+            retryFromFirstPage = skip == 0
             ledgerError = WalletError.message(for: error)
         }
     }

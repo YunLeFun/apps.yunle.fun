@@ -13,35 +13,24 @@ struct WalletView: View {
             else {
                 WalletBalanceSection()
                 Section {
-                    NavigationLink { MembershipView() } label: { Label("云乐坊会员", systemImage: "crown") }
-                }
-                CommerceProductsSection(membership: false)
-                CommerceStatusSection(confirmation: $legacyConfirmation)
-                Section("云币流水") {
-                    if wallet.isLoadingTransactions && wallet.entries.isEmpty { ProgressView("正在读取流水") }
-                    else if wallet.transactionsError == nil && wallet.entries.isEmpty { Text("暂无流水").foregroundStyle(.secondary) }
-                    ForEach(wallet.entries) { item in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(item.title)
-                                Spacer()
-                                Text(item.amount.formatted(.number.sign(strategy: .always())) + " 云币")
-                                    .foregroundStyle(item.amount >= 0 ? Color.green : Color.primary)
+                    NavigationLink { WalletRechargeView() } label: {
+                        SettingsLabel("充值云币", systemImage: "plus", color: .teal)
+                    }
+                    NavigationLink { WalletLedgerView() } label: {
+                        SettingsLabel("云币流水", systemImage: "list.bullet.rectangle", color: .blue)
+                    }
+                    NavigationLink { MembershipView() } label: {
+                        LabeledContent {
+                            if let membership = wallet.snapshot?.membership {
+                                Text(membership.isActive ? "已开通" : "未开通")
                             }
-                            HStack {
-                                Text(item.date, format: .dateTime.year().month().day().hour().minute())
-                                Spacer()
-                                Text("余额 \(item.balanceAfter.formatted())")
-                            }.font(.caption).foregroundStyle(.secondary)
+                        } label: {
+                            SettingsLabel("云乐坊会员", systemImage: "crown.fill", color: .orange)
                         }
-                        .accessibilityElement(children: .combine).padding(.vertical, 3)
                     }
-                    if let error = wallet.transactionsError {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                        Button("重试读取流水") { Task { await wallet.loadTransactions(reset: wallet.entries.isEmpty) } }
-                    } else if wallet.nextSkip != nil && !wallet.entries.isEmpty {
-                        Button("加载更多") { Task { await wallet.loadTransactions() } }.disabled(wallet.isLoadingTransactions)
-                    }
+                }
+                if purchases.isBusy || purchases.error != nil || purchases.legacyConfirmation != nil {
+                    CommerceStatusSection(confirmation: $legacyConfirmation)
                 }
             }
         }
@@ -52,8 +41,86 @@ struct WalletView: View {
         .refreshable { await wallet.reconcileAndRefresh() }
         .task(id: accounts.identityGeneration) {
             guard accounts.user != nil else { return }
-            await wallet.reconcileAndRefresh(); await purchases.loadProducts(); await purchases.processUnfinished()
+            await wallet.reconcileAndRefresh()
+            guard !Task.isCancelled else { return }
+            await purchases.processUnfinished()
         }
+    }
+}
+
+struct WalletLedgerView: View {
+    @EnvironmentObject private var accounts: AccountStore
+    @EnvironmentObject private var wallet: WalletStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let awaitingFirstPage = wallet.nextSkip == 0 && wallet.transactionsError == nil
+        List {
+            WalletSandboxSection()
+            Section {
+                if !awaitingFirstPage && wallet.transactionsError == nil && wallet.entries.isEmpty {
+                    ContentStateView(title: "暂无流水", systemImage: "list.bullet.rectangle",
+                                     message: "充值、消费和退款等记录会显示在这里。")
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(wallet.entries) { item in
+                    VStack(alignment: .leading, spacing: 6) {
+                        LabeledContent(item.title) {
+                            Text(item.amount.formatted(.number.sign(strategy: .always())) + " 云币")
+                                .monospacedDigit().fontWeight(.semibold)
+                                .foregroundStyle(item.amount >= 0 ? Color.green : Color.primary)
+                        }
+                        LabeledContent {
+                            Text("余额 \(item.balanceAfter.formatted())")
+                        } label: {
+                            Text(item.date, format: .dateTime.year().month().day().hour().minute())
+                        }
+                        .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine).padding(.vertical, 3)
+                }
+                if let error = wallet.transactionsError {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                    Button("重试读取流水") { Task { await wallet.loadTransactions(reset: wallet.retryFromFirstPage) } }
+                } else if wallet.nextSkip != nil && !wallet.entries.isEmpty {
+                    Button("加载更多") { Task { await wallet.loadTransactions() } }.disabled(wallet.isLoadingTransactions)
+                }
+            }
+        }
+        .navigationTitle("云币流水")
+        .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: accounts.identityGeneration) { _ in dismiss() }
+        .loadingOverlay(awaitingFirstPage, hasContent: !wallet.entries.isEmpty, label: "正在读取流水") {
+            await wallet.loadTransactions(reset: true)
+        }
+        .task { await wallet.loadTransactions(reset: true) }
+    }
+}
+
+struct WalletRechargeView: View {
+    @EnvironmentObject private var accounts: AccountStore
+    @EnvironmentObject private var wallet: WalletStore
+    @EnvironmentObject private var purchases: PurchaseCoordinator
+    @Environment(\.dismiss) private var dismiss
+    @State private var legacyConfirmation: LegacyPurchaseConfirmation?
+
+    var body: some View {
+        List {
+            WalletSandboxSection()
+            Section {
+                LabeledContent("充值账号", value: accounts.user?.displayName ?? "")
+                if let coin = wallet.snapshot?.coin {
+                    LabeledContent("云币余额", value: coin.formatted())
+                }
+            }
+            CommerceProductsSection(membership: false)
+            CommerceStatusSection(confirmation: $legacyConfirmation)
+        }
+        .navigationTitle("充值云币")
+        .navigationBarTitleDisplayMode(.inline)
+        .modifier(PurchaseConfirmationModifier(confirmation: $legacyConfirmation))
+        .onChange(of: accounts.identityGeneration) { _ in dismiss() }
+        .task { await purchases.loadProducts() }
     }
 }
 
@@ -72,7 +139,7 @@ struct MembershipView: View {
                     if let membership = wallet.snapshot?.membership {
                         LabeledContent(membership.title, value: membership.isActive ? "已开通" : "当前未生效")
                         if let date = membership.expiration { LabeledContent("到期日期") { Text(date, format: .dateTime.year().month().day()) } }
-                    } else if wallet.isLoading { ProgressView("正在读取会员状态") }
+                    } else if wallet.isLoading { LoadingPlaceholder(label: "正在读取会员状态") }
                     else { Text("尚未获取会员状态").foregroundStyle(.secondary) }
                     if let error = wallet.snapshotError {
                         Label(error, systemImage: "exclamationmark.triangle")
@@ -132,14 +199,26 @@ private struct WalletBalanceSection: View {
     @EnvironmentObject private var wallet: WalletStore
     var body: some View {
         Section {
-            if let snapshot = wallet.snapshot {
-                LabeledContent("云币余额") {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("云币余额", systemImage: "cloud.fill")
+                    .font(.headline).foregroundStyle(.primary, .teal)
+                if let snapshot = wallet.snapshot {
                     WalletCoinBalance(coin: snapshot.coin)
+                } else if wallet.isLoading {
+                    LoadingPlaceholder(label: "正在读取余额")
+                } else {
+                    Text("尚未获取余额").foregroundStyle(.secondary)
                 }
-            } else if wallet.isLoading { ProgressView("正在读取余额") }
-            else { Text("尚未获取余额").foregroundStyle(.secondary) }
-            LabeledContent("当前账号", value: accounts.user?.displayName ?? "")
-            if let date = wallet.checkedAt { Text("获取于 \(date.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary) }
+                Text(accounts.user?.displayName ?? "")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityLabel("当前账号，\(accounts.user?.displayName ?? "")")
+            }
+            .padding(.vertical, 10)
+            .listRowBackground(
+                LinearGradient(colors: [.teal.opacity(0.17), .cyan.opacity(0.04)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground))
+            )
             if let error = wallet.snapshotError {
                 Label(error, systemImage: "exclamationmark.triangle")
                 Button("重试读取余额") { Task { await wallet.refreshAccount() } }
@@ -148,14 +227,19 @@ private struct WalletBalanceSection: View {
                 Label(error, systemImage: "info.circle").foregroundStyle(.secondary)
                 Button("重试核对历史订单") { Task { await wallet.reconcileAndRefresh() } }
             }
-        } header: { Text("账户") }
+        } footer: {
+            if let date = wallet.checkedAt {
+                Text("更新于 \(date.formatted(date: .abbreviated, time: .shortened))")
+            }
+        }
     }
 }
 struct WalletCoinBalance: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let coin: Int64
     var body: some View {
-        Text(coin.formatted()).font(.title2.bold()).monospacedDigit()
+        Text(coin.formatted()).font(.system(.largeTitle, design: .rounded, weight: .bold))
+            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
             .numericTransition(Double(coin))
             .animation(Motion.standard(reduceMotion: reduceMotion), value: coin)
     }
@@ -173,14 +257,19 @@ private struct CommerceProductsSection: View {
     }
     var body: some View {
         Section {
-            if purchases.productsLoading { ProgressView("正在读取 App Store 商品") }
+            if purchases.productsLoading && products.isEmpty { LoadingPlaceholder(label: "正在读取 App Store 商品") }
             ForEach(products) { product in
                 Button { Task { await purchases.purchase(product.id) } } label: {
-                    HStack {
-                        Text(product.title)
-                        Spacer()
-                        Text(product.displayPrice).fontWeight(.semibold)
-                    }.frame(minHeight: 32)
+                    LabeledContent {
+                        Text(product.displayPrice)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 14).padding(.vertical, 6)
+                            .background(Color.accentColor.opacity(0.1), in: Capsule())
+                    } label: {
+                        Text(product.title).fontWeight(.medium).foregroundStyle(Color.primary)
+                    }
+                    .frame(minHeight: 38)
                 }.disabled(purchases.isBusy)
             }
             if let error = purchases.productsError {
@@ -190,7 +279,7 @@ private struct CommerceProductsSection: View {
                 Text("此类 App Store 商品暂不可用。").foregroundStyle(.secondary)
                 Button("重试读取商品") { Task { await purchases.loadProducts() } }
             }
-        } header: { Text(membership ? "开通或延长会员" : "充值云币") }
+        } header: { Text(membership ? "开通或延长会员" : "选择充值金额") }
         footer: {
             Text(membership ? "会员为非自动续期套餐。购买与恢复将核对到当前云乐坊账号：\(accounts.user?.displayName ?? "")。" :
                     "价格以 App Store 显示为准，购买核对到当前云乐坊账号。")

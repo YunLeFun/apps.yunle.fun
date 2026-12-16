@@ -96,7 +96,7 @@ final class PurchaseCoordinator: ObservableObject {
                     case .localTest: storedNotice = "本地 StoreKit 模拟已完成，未向线上发放权益。"
                     case .confirmed:
                         storedNotice = "购买记录已核对，请查看账户更新结果。"
-                        await wallet.refresh()
+                        await wallet.refreshAccount()
                     case .needsConfirmation: storedNotice = "请先核对旧购买所属的云乐坊账号。"
                     }
                 }
@@ -121,9 +121,8 @@ final class PurchaseCoordinator: ObservableObject {
             _ = try await access.perform(boundary: boundary) { try await service.account(identity: $0) }
             guard access.isCurrent(boundary) else { throw WalletError.identityChanged }
             let transactions = try await commerce.restore()
-            await process(transactions, boundary: boundary)
+            await process(transactions, boundary: boundary, refreshAfterRestore: true)
             guard access.isCurrent(boundary) else { return }
-            await wallet.refresh()
             if storedError == nil && legacy.isEmpty { storedNotice = "已同步 App Store，请查看账户更新结果。已完成的云币与会员记录以云乐坊账号为准。" }
         } catch CommerceError.cancelled {
             if access.isCurrent(boundary) { storedNotice = "已取消恢复购买。" }
@@ -138,7 +137,8 @@ final class PurchaseCoordinator: ObservableObject {
         defer { if operation == operationID { operation = nil } }
         await process(values, boundary: confirmation.boundary, allowLegacy: true)
     }
-    private func process(_ values: [CommerceTransaction], boundary: AccountRequestBoundary, allowLegacy: Bool = false) async {
+    private func process(_ values: [CommerceTransaction], boundary: AccountRequestBoundary,
+                         allowLegacy: Bool = false, refreshAfterRestore: Bool = false) async {
         guard access.isCurrent(boundary), let uid = boundary.uid else { return }
         prepareState(boundary)
         var confirmed = false
@@ -155,9 +155,9 @@ final class PurchaseCoordinator: ObservableObject {
                 if access.isCurrent(boundary) { storedError = purchaseMessage(error) }
             }
         }
-        if confirmed && access.isCurrent(boundary) {
-            if !failed { storedError = nil; storedNotice = "购买记录已核对，请查看账户更新结果。" }
-            await wallet.refresh()
+        if (confirmed || refreshAfterRestore) && access.isCurrent(boundary) {
+            if confirmed && !failed { storedError = nil; storedNotice = "购买记录已核对，请查看账户更新结果。" }
+            await wallet.refreshAccount()
         }
     }
     private func settle(_ tx: CommerceTransaction, boundary: AccountRequestBoundary, allowLegacy: Bool) async throws -> Settlement {

@@ -30,6 +30,42 @@ final class NativeRoomCreationLiveTests: XCTestCase {
 }
 
 final class NativeRoomCreationServiceTests: XCTestCase {
+    @MainActor func testPlaymatesAreBoundedAndAccountScoped() throws {
+        let name = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let recent = RecentPlaymates(defaults: defaults)
+        recent.select("a")
+        let list = (0...35).map { Playmate(userId: "player-\($0)", nickname: "友\($0)", gameId: "gomoku") }
+        recent.add(list, for: "a")
+        recent.add([list[5], Playmate(userId: "a", nickname: "我", gameId: "gomoku")], for: "a")
+        XCTAssertEqual(recent.items.count, 30)
+        XCTAssertEqual(recent.items.first?.id, list[5].id)
+        XCTAssertFalse(recent.items.contains { $0.id == "a" })
+        recent.select("b")
+        recent.add(list, for: "a")
+        XCTAssertTrue(recent.items.isEmpty)
+        recent.select("a")
+        XCTAssertEqual(recent.items.count, 30)
+        recent.removeAccount("a")
+        recent.select("a")
+        XCTAssertTrue(recent.items.isEmpty)
+    }
+
+    func testPlaymatesAndAlertStatusUseAuthenticatedSession() async throws {
+        let fixture = CreationHTTPFixture()
+        let service = makeService(fixture)
+        let user = AuthorizedAccount(userID: "create-user", accessToken: "synthetic-access")
+        let peers = try await service.playmates("ABC234", identity: user)
+        XCTAssertEqual(peers.map(\.id), ["guest"])
+        struct Status: Decodable { let enabled: Bool }
+        let status: Status = try await service.sessionPost("v1/rooms/invite-push", fields: ["action": "status"], identity: user)
+        XCTAssertFalse(status.enabled)
+        let registration = try XCTUnwrap(fixture.requests.first { $0.url?.path == "/v1/rooms/invite-push" })
+        XCTAssertEqual(registration.value(forHTTPHeaderField: "Cookie"), "__Host-ylf_play_session=synthetic-session")
+        XCTAssertNil(registration.value(forHTTPHeaderField: "Authorization"))
+    }
+
     func testAvailabilityRequiresAnExplicitAnswer() async throws {
         let user = AuthorizedAccount(userID: "create-user", accessToken: "synthetic-access")
         let room = try NativeGameRoomIntent(input: "ABC234")
@@ -223,7 +259,9 @@ private final class CreationHTTPFixture: @unchecked Sendable {
         case "/v1/session/exchange":
             headers["Set-Cookie"] = "__Host-ylf_play_session=synthetic-session; Path=/; Secure; HttpOnly; SameSite=Lax"
             return (["ok": true, "user": ["userId": mode == "wrong-user" ? "other" : "create-user"]], headers)
-        case "/v1/rooms/availability": return (["ok": mode != "unknown", "available": mode == "valid"], headers)
+        case "/v1/rooms/invite-push": return (["ok": true, "enabled": false], headers)
+        case "/v1/rooms/availability": return (["ok": mode != "unknown", "available": mode == "valid",
+            "playmates": [["userId": "guest", "nickname": "客人", "gameId": "gomoku"]]], headers)
         case "/v1/rooms": return (["ok": true, "room": ["inviteCode": mode == "bad-code" ? "bad" : "ABC234", "roomCapacity": mode == "large" ? 8 : 4]], headers)
         default: return (["ok": true], headers)
         }

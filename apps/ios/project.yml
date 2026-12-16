@@ -15,7 +15,7 @@ settings:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1,2'
     MARKETING_VERSION: '0.2.0'
-    CURRENT_PROJECT_VERSION: '25'
+    CURRENT_PROJECT_VERSION: '26'
     FEEDBACK_APP_GROUP: group.fun.yunle.apps
     DEVELOPMENT_TEAM: QT792GAY4C
     CODE_SIGN_STYLE: Automatic
@@ -95,6 +95,7 @@ targets:
       configs:
         Release:
           YUNLE_WECHAT_SDK_ENABLED: YES
+          CODE_SIGN_ENTITLEMENTS: YunleFun/YunleFunRelease.entitlements
         Debug:
           FEEDBACK_APP_GROUP: group.fun.yunle.apps.native-dev
           PRODUCT_BUNDLE_IDENTIFIER: fun.yunle.apps.native-dev

@@ -65,28 +65,32 @@ struct FriendDirectory: View {
                     Label("查找用户「\(identifier)」", systemImage: "magnifyingglass")
                 }.padding(.horizontal).frame(minHeight: 44)
             }
-            RoomInviteList(emptyTitle: "暂无\(group.title)", emptyIcon: "person.2", fetch: fetch,
-                           filter: { (friend: RoomInviteFriend) in
-                search.isEmpty || [friend.nickname, friend.login ?? "", friend.id].contains { $0.localizedStandardContains(search) }
-            }) { (friend: RoomInviteFriend, _) in
-                HStack {
-                    NavigationLink { SocialProfileView(identifier: friend.id) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(friend.nickname).font(.headline)
-                            if let login = friend.login { Text("@\(login)").font(.subheadline).foregroundStyle(.secondary) }
-                            if let playing = friend.playing {
-                                Label(playing ? "游戏中" : "在线", systemImage: playing ? "gamecontroller" : "circle.fill")
-                                    .font(.caption).foregroundStyle(.green)
+            if group == .recent {
+                PlaymateList(search: search)
+            } else {
+                RoomInviteList(emptyTitle: "暂无\(group.title)", emptyIcon: "person.2", fetch: fetch,
+                               filter: { (friend: RoomInviteFriend) in
+                    search.isEmpty || [friend.nickname, friend.login ?? "", friend.id].contains { $0.localizedStandardContains(search) }
+                }) { (friend: RoomInviteFriend, _) in
+                    HStack {
+                        NavigationLink { SocialProfileView(identifier: friend.id) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(friend.nickname).font(.headline)
+                                if let login = friend.login { Text("@\(login)").font(.subheadline).foregroundStyle(.secondary) }
+                                if let playing = friend.playing {
+                                    Label(playing ? "游戏中" : "在线", systemImage: playing ? "gamecontroller" : "circle.fill")
+                                        .font(.caption).foregroundStyle(.green)
+                                }
                             }
                         }
+                        if let code = friend.inviteCode, NativeGameRoomIntent.validCode(code),
+                           let room = try? NativeGameRoomIntent(input: code), let joinRoom {
+                            Button("加入") { joinRoom(room) }.buttonStyle(.bordered)
+                                .accessibilityLabel("加入\(friend.nickname)的公开房间")
+                        }
                     }
-                    if let code = friend.inviteCode, NativeGameRoomIntent.validCode(code),
-                       let room = try? NativeGameRoomIntent(input: code), let joinRoom {
-                        Button("加入") { joinRoom(room) }.buttonStyle(.bordered)
-                            .accessibilityLabel("加入\(friend.nickname)的公开房间")
-                    }
-                }
-            }.id(group)
+                }.id(group)
+            }
         }
         .navigationTitle("我的好友")
         .searchable(text: $search, prompt: "昵称、用户名或用户 ID")

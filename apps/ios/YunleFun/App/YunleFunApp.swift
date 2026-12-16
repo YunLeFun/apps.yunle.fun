@@ -16,6 +16,8 @@ struct YunleFunApp: App {
     @StateObject private var games: NativeGameCatalogStore
     @StateObject private var gameResources = NativeGameResourceCache()
     @StateObject private var gameHistory: NativeGameHistoryStore
+    @UIApplicationDelegateAdaptor(InviteAppDelegate.self) private var appDelegate
+    @StateObject private var playmates: RecentPlaymates
     @StateObject private var gameRooms: NativeGameRoomStore
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("appearance") private var appearance = AppAppearance.system
@@ -44,9 +46,9 @@ struct YunleFunApp: App {
         runtime.onGameReady = { gameID, modeID, accountID in
             gameHistory.recordReady(gameID: gameID, modeID: modeID, accountID: accountID)
         }
-        runtime.onGameRoomConfirmed = { gameID, room, accountID in
-            gameRooms.confirmed(gameID: gameID, room: room, accountID: accountID)
-        }
+        let playmates = RecentPlaymates()
+        playmates.select(initialAccountID)
+        _playmates = StateObject(wrappedValue: playmates)
         let diagnostics = DiagnosticLogStore()
         diagnostics.record(.info, message: "app.launched")
         _diagnostics = StateObject(wrappedValue: diagnostics)
@@ -56,6 +58,7 @@ struct YunleFunApp: App {
         let accounts = AccountStore(session: accountSession,
                                     accountWillRemove: { id in try runtime.retireAccount(id) },
                                     accountDidRemove: { id in
+                                        playmates.removeAccount(id)
                                         assistantHistory.deleteAll(accountID: id)
                                         WorkshopHomeCache.shared.delete(accountID: id)
                                         HomeSyncCoordinator.clearLastSyncedAt(accountID: id)
@@ -65,6 +68,7 @@ struct YunleFunApp: App {
             diagnostics.record(.info, message: "account.scope.activated")
             gameHistory.activate(accountID: id)
             gameRooms.activate(accountID: id)
+            playmates.select(id)
             runtime.resetIdentity(to: id)
             library.activateAccount(id)
             library.updateCatalog(catalog.applications, markingMissingPublicAppsUnavailable: catalog.successfulLoadID != nil)
@@ -75,6 +79,10 @@ struct YunleFunApp: App {
         _catalog = StateObject(wrappedValue: catalog)
         _accounts = StateObject(wrappedValue: accounts)
         runtime.configureAccounts(accounts)
+        runtime.onGameRoomConfirmed = { [weak accounts] gameID, room, accountID in
+            gameRooms.confirmed(gameID: gameID, room: room, accountID: accountID)
+            if let accounts { playmates.entered(room, uid: accountID, accounts: accounts) }
+        }
         _homeSync = StateObject(wrappedValue: HomeSyncCoordinator(accounts: accounts, library: library, iCloud: HomeICloudSync(), lastSyncedDefaults: .standard))
         let billingEnvironment = WalletEnvironment.forLaunch()
         let billingService = WalletService(environment: billingEnvironment)
@@ -105,6 +113,7 @@ struct YunleFunApp: App {
                 .environmentObject(games)
                 .environmentObject(gameHistory)
                 .environmentObject(gameRooms)
+                .environmentObject(playmates)
                 .environmentObject(gameResources)
                 .preferredColorScheme(appearance.colorScheme)
                 .task { await catalog.load() }

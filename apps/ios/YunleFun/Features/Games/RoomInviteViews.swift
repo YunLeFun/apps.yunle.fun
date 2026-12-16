@@ -97,6 +97,9 @@ struct RoomInviteInbox: View {
             }
         }
         .navigationTitle("消息")
+        .toolbar {
+            NavigationLink { InviteAlertSettings() } label: { Label("邀请提醒", systemImage: "bell") }
+        }
         .navigationDestination(isPresented: $openWebBuild) {
             if let joinedProjectID { WebBuildEditorView(projectID: joinedProjectID) }
         }

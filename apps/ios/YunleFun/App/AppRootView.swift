@@ -181,6 +181,7 @@ struct AppRootView: View {
     @EnvironmentObject private var diagnostics: DiagnosticLogStore
     @EnvironmentObject private var games: NativeGameCatalogStore
     @EnvironmentObject private var gameHistory: NativeGameHistoryStore
+    @ObservedObject private var inviteAlerts = InviteAlerts.shared
     @StateObject private var badges = SocialBadges()
     @Environment(\.scenePhase) private var socialPhase
     @EnvironmentObject private var gameRooms: NativeGameRoomStore
@@ -189,6 +190,27 @@ struct AppRootView: View {
     var body: some View {
         tabs
             .environmentObject(badges)
+            .task(id: "\(socialPhase)-\(accounts.identityGeneration)-\(accounts.isRestoring)-\(accounts.user?.isUsable == true)") {
+                if socialPhase == .active { await inviteAlerts.activate(accounts) }
+            }
+            .onChange(of: inviteAlerts.refreshID) { _ in Task { await badges.refresh(accounts, service: runtime.roomInviteService) } }
+            .sheet(isPresented: $inviteAlerts.openInbox) {
+                NavigationStack {
+                    Group {
+                        if accounts.user?.isUsable == true {
+                            RoomInviteInbox(accounts: accounts, service: runtime.roomInviteService)
+                                .environmentObject(badges).id(accounts.identityGeneration)
+                                .environment(\.requestGameRoom, { room in
+                                    inviteAlerts.openInbox = false
+                                    requestGameLaunch(.room(room))
+                                })
+                        } else {
+                            Text("请先在「我」中登录以查看邀请。")
+                        }
+                    }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("完成") { inviteAlerts.openInbox = false } } }
+                }
+            }
             .task(id: "\(accounts.identityGeneration)-\(socialPhase)-\(accounts.user?.isUsable == true)") {
                 badges.select(accounts.user?.id)
                 guard socialPhase == .active, accounts.user?.isUsable == true else { return }

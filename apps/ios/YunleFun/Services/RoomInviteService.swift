@@ -245,18 +245,20 @@ struct SocialNotice: Decodable, Identifiable {
 }
 
 enum FriendGroup: String, CaseIterable {
-    case mutual, following, followers
+    case mutual, following, followers, recent
     var title: String {
         switch self {
         case .mutual: return "互关好友"
         case .following: return "关注"
         case .followers: return "粉丝"
+        case .recent: return "最近玩伴"
         }
     }
 }
 
 extension RoomInviteService {
     func directory(_ group: FriendGroup, skip: Int, identity: AuthorizedAccount) async throws -> RoomInvitePage<RoomInviteFriend> {
+        guard group != .recent else { throw RoomInviteError.unavailable }
         if group == .mutual {
             return try await page("v1/social/room-invites/friends", skip: skip, identity: identity,
                                   extraQuery: [URLQueryItem(name: "presence", value: "true")])

@@ -71,6 +71,27 @@ struct NativeRoomCreationService: NativeRoomCreating {
         return status.available
     }
 
+    func playmates(_ inviteCode: String, identity: AuthorizedAccount) async throws -> [Playmate] {
+        struct Page: Decodable { let ok: Bool; let available: Bool; let playmates: [Playmate] }
+        let page: Page = try await sessionPost("v1/rooms/availability",
+            fields: ["inviteCode": inviteCode, "includePlaymates": "true"], identity: identity)
+        guard page.ok, page.available, page.playmates.count <= 7 else { return [] }
+        return page.playmates
+    }
+
+    func sessionPost<T: Decodable>(_ path: String, fields: [String: String], identity: AuthorizedAccount) async throws -> T {
+        let sessionCookie = try await exchangeSession(identity)
+        let cookie = HTTPCookie.requestHeaderFields(with: [sessionCookie])["Cookie"]
+        defer { Task { let _: (Acknowledgement, HTTPURLResponse)? = try? await send(Self.api.appendingPathComponent("v1/session"), method: "DELETE", cookie: cookie) } }
+        return try await send(Self.api.appendingPathComponent(path), fields: fields, cookie: cookie).0
+    }
+
+    func unlinkPush(_ installation: String) async throws {
+        let reply: Acknowledgement = try await send(Self.api.appendingPathComponent("v1/rooms/invite-push"),
+            fields: ["action": "remove", "installation": installation]).0
+        guard reply.ok else { throw NativeRoomCreationError.invalidResponse }
+    }
+
     private struct Acknowledgement: Decodable { let ok: Bool }
     private func send<T: Decodable>(_ url: URL, method: String = "POST", fields: [String: String]? = nil,
                                     body: Data? = nil, cookie: String? = nil, key: UUID? = nil) async throws -> (T, HTTPURLResponse) {

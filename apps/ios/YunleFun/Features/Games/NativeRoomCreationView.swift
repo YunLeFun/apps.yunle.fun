@@ -15,8 +15,7 @@ struct NativeRoomCreationView: View {
         self.accounts = accounts; self.games = games; self.onCreated = onCreated
         let model = NativeRoomCreationStore(accounts: accounts, service: service)
         _model = StateObject(wrappedValue: model)
-        let available = games.contains { $0.gameId == gameID && $0.mode(id: "online")?.available == true }
-        initialGameID = available && NativeRoomCreationDraft.rulesets[gameID ?? ""] != nil ? gameID : nil
+        initialGameID = games.first { $0.gameId == gameID && $0.supportsRoomCreation }?.gameId
         _draft = State(initialValue: model.operation?.draft ?? .init(gameID: initialGameID))
     }
 
@@ -24,22 +23,10 @@ struct NativeRoomCreationView: View {
         NavigationStack {
             Form {
                 if let code = model.operation?.inviteCode {
-                    Section {
-                        Label("上次创建的房间", systemImage: "checkmark.circle.fill")
-                        Text(code).font(.title2.monospaced()).textSelection(.enabled)
-                        LabeledContent("游戏", value: draft.gameID.flatMap { id in games.first { $0.gameId == id }?.name } ?? "先开房，再选游戏")
-                        Text(draft.isPublic ? "公开房间" : "私密房间").foregroundStyle(.secondary)
-                        Button("进入已创建的房间") { submit() }.accessibilityIdentifier("games.create.enter")
-                        Button("创建另一个房间") { model.startAnother(); draft = .init(gameID: initialGameID) }
-                    } footer: { Text("保留上次创建结果，方便返回，也避免重试时重复创建。") }
+                    previousRoom(code)
                 } else {
                     Section {
-                        Picker("游戏", selection: $draft.gameID) {
-                            Text("先开房，再选游戏").tag(String?.none)
-                            ForEach(games.filter { $0.isPlayable && $0.mode(id: "online")?.available == true && NativeRoomCreationDraft.rulesets[$0.gameId] != nil }) { game in
-                                Text(game.name).tag(Optional(game.gameId))
-                            }
-                        }.accessibilityIdentifier("games.create.game")
+                        gameSelection
                         if draft.gameID == "chaos-athletics" {
                             Picker("参赛人数", selection: Binding(
                                 get: { draft.raceLimit ?? .four },
@@ -57,26 +44,109 @@ struct NativeRoomCreationView: View {
                         }
                     }.disabled(model.operation != nil || model.isCreating)
                     Section {
-                        Toggle("公开房间", isOn: $draft.isPublic).accessibilityIdentifier("games.create.public")
+                        Toggle(isOn: $draft.isPublic) {
+                            Label("公开房间", systemImage: draft.isPublic ? "globe" : "lock.fill")
+                                .foregroundStyle(.primary)
+                        }
+                        .accessibilityIdentifier("games.create.public")
                     } footer: {
                         Text(draft.isPublic ? "房间会显示在公开房间列表，其他玩家可以直接加入。" : "仅凭房间号或邀请链接加入，不显示在公开房间列表。")
                     }.disabled(model.operation != nil || model.isCreating)
-                    Section {
-                        Text("使用当前云乐坊账号创建房间。")
-                        Button { submit(consent: model.needsConsent) } label: {
-                            if model.isCreating { HStack { ProgressView(); Text("正在创建房间…") } }
-                            else { Text(model.needsConsent ? "允许使用当前账号并创建" : model.operation == nil ? "创建并进入房间" : "重试创建") }
-                        }.disabled(model.isCreating).accessibilityIdentifier("games.create.submit")
-                    }
-                    if model.operation != nil { Section { Text("为避免重复创房，重试将使用原来的游戏和公开设置。").font(.footnote).foregroundStyle(.secondary) } }
+                    creationActions
                 }
-                if let error = model.error { Section { Text(error).foregroundStyle(.red).accessibilityIdentifier("games.create.error") } }
             }
             .navigationTitle("创建房间").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { request?.cancel(); dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { request?.cancel(); dismiss() }
+                        .foregroundStyle(.primary)
+                }
+            }
             .interactiveDismissDisabled(model.isCreating)
             .onDisappear { request?.cancel() }
         }
+    }
+
+    private var selectedGame: NativeGame? {
+        games.first { $0.gameId == draft.gameID }
+    }
+
+    @ViewBuilder private var gameSelection: some View {
+        let choices = games.filter(\.supportsRoomCreation)
+        let summary = RoomGameLabel(game: selectedGame, gameID: draft.gameID)
+        if choices.isEmpty || model.operation != nil {
+            summary
+        } else {
+            NavigationLink {
+                RoomGamePicker(games: choices, selection: $draft.gameID)
+            } label: {
+                summary
+                Text(draft.gameID == nil ? "选择" : "切换")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+            }
+            .accessibilityIdentifier("games.create.game")
+        }
+    }
+
+    private func previousRoom(_ code: String) -> some View {
+        Group {
+            Section("上次创建的房间") {
+                RoomGameLabel(game: selectedGame, gameID: draft.gameID)
+                LabeledContent(draft.isPublic ? "公开房间" : "私密房间") {
+                    Text(code).font(.title2.monospaced().bold()).foregroundStyle(.primary).textSelection(.enabled)
+                }
+            }
+            VStack(spacing: 12) {
+                Button { submit() } label: {
+                    Text("进入已创建的房间").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("games.create.enter")
+                Button {
+                    model.startAnother()
+                    draft = .init(gameID: initialGameID)
+                } label: {
+                    Label("创建另一个房间", systemImage: "plus").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .tint(.secondary)
+            }
+            .controlSize(.large)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        }
+    }
+
+    private var creationActions: some View {
+        VStack(spacing: 12) {
+            if let error = model.error {
+                Text(error).foregroundStyle(.red).accessibilityIdentifier("games.create.error")
+            }
+            Button { submit(consent: model.needsConsent) } label: {
+                HStack {
+                    if model.isCreating {
+                        ProgressView().tint(.white)
+                        Text("正在创建房间…")
+                    } else {
+                        Text(model.needsConsent ? "允许使用当前账号并创建" : model.operation == nil ? "创建并进入房间" : "重试创建")
+                    }
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(model.isCreating)
+            .accessibilityIdentifier("games.create.submit")
+            Text(model.operation == nil ? "使用当前云乐坊账号创建房间。" : "为避免重复创房，重试将使用原来的游戏和公开设置。")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
     }
 
     private func submit(consent: Bool = false) {
@@ -86,5 +156,72 @@ struct NativeRoomCreationView: View {
             guard let room = await model.create(draft, consent: consent), !Task.isCancelled else { return }
             onCreated(room); dismiss()
         }
+    }
+}
+
+private extension NativeGame {
+    var supportsRoomCreation: Bool {
+        isPlayable && mode(id: "online")?.available == true && NativeRoomCreationDraft.rulesets[gameId] != nil
+    }
+}
+
+private struct RoomGameLabel: View {
+    let game: NativeGame?
+    let gameID: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let game {
+                GameArtworkIcon(game: game, size: 52)
+                    .accessibilityHidden(true)
+            } else {
+                Image(systemName: "gamecontroller.fill")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 52, height: 52)
+                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                    .accessibilityHidden(true)
+            }
+            Text(game?.name ?? gameID ?? "先开房，再选游戏")
+                .font(.headline)
+                .foregroundStyle(.primary)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+private struct RoomGamePicker: View {
+    let games: [NativeGame]
+    @Binding var selection: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            option(nil)
+            Section("联机游戏") {
+                ForEach(games) { game in option(game) }
+            }
+        }
+        .navigationTitle("选择游戏")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func option(_ game: NativeGame?) -> some View {
+        Button {
+            selection = game?.gameId
+            dismiss()
+        } label: {
+            HStack {
+                RoomGameLabel(game: game, gameID: game?.gameId)
+                if selection == game?.gameId {
+                    Image(systemName: "checkmark").font(.headline).foregroundStyle(Color.accentColor)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selection == game?.gameId ? .isSelected : [])
+        .accessibilityIdentifier("games.create.option.\(game?.gameId ?? "later")")
     }
 }

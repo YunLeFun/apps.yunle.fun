@@ -274,8 +274,20 @@ final class NativeRoomCreationStoreTests: XCTestCase {
     }
 
     func testProductionFormRendersPublicSettingWithoutCreatingARoom() async throws {
+        try await checkCreationForm(gameID: nil, expectedTitle: "先开房")
+    }
+
+    func testProductionFormShowsSelectedGameAndSwitchAction() async throws {
+        try await checkCreationForm(gameID: "gomoku", expectedTitle: "五子棋")
+    }
+
+    private func checkCreationForm(gameID: String?, expectedTitle: String) async throws {
         let accounts = AccountStore(), service = CreationStoreService()
-        let view = NativeRoomCreationView(accounts: accounts, games: [], gameID: nil, service: service, onCreated: { _ in XCTFail() })
+        let online = NativeGameMode(id: "online", title: "联机", requiresLogin: true, requiresNetwork: true,
+            launchURL: "https://play.yunle.fun/games/gomoku/online", available: true, unavailableReason: nil, orientation: nil)
+        let game = NativeGame(gameId: "gomoku", appId: "gomoku", name: "五子棋", description: "", iconURL: nil,
+            lifecycle: "playable", launchModes: [online], resourceManifestURL: nil, players: nil, type: "board")
+        let view = NativeRoomCreationView(accounts: accounts, games: [game], gameID: gameID, service: service, onCreated: { _ in XCTFail() })
         let controller = UIHostingController(rootView: view)
         let previous = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
         let scene = try XCTUnwrap(previous?.windowScene)
@@ -286,10 +298,12 @@ final class NativeRoomCreationStoreTests: XCTestCase {
         try await Task.sleep(nanoseconds: 500_000_000)
         controller.view.layoutIfNeeded()
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
-        let attachment = XCTAttachment(image: image); attachment.name = "native-room-creation-private-default"; attachment.lifetime = .keepAlways; add(attachment)
+        let attachment = XCTAttachment(image: image); attachment.name = "native-room-creation-\(gameID ?? "private-default")"; attachment.lifetime = .keepAlways; add(attachment)
         let ocr = VNRecognizeTextRequest(); ocr.recognitionLanguages = ["zh-Hans", "en-US"]
         try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([ocr])
         let text = (ocr.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+        XCTAssertTrue(text.contains(expectedTitle), text)
+        XCTAssertTrue(text.contains(gameID == nil ? "选择" : "切换"), text)
         XCTAssertTrue(text.contains("公开房间"), text)
         XCTAssertTrue(text.contains("创建并进入房间"), text)
         let calls = await service.calls.count

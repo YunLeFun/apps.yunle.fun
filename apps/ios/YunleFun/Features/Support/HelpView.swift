@@ -1,10 +1,16 @@
 import SwiftUI
+import UIKit
+import YunleSupportUI
 
 struct HelpView: View {
     let logs: DiagnosticLogStore
     let accounts: AccountStore
     let navigateTab: (AppTab) -> Void
     @State private var document: Document?
+    @State private var query = ""
+    @State private var tipsResetNotice: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
 
     private struct Document: Identifiable {
         let url: URL
@@ -17,73 +23,252 @@ struct HelpView: View {
         self.navigateTab = navigateTab
     }
 
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var body: some View {
         List {
-            Section("新手引导") {
-                DisclosureGroup {
-                    explanation("在工坊浏览精选推荐、搜索应用或让 AI 帮你查找，并在详情中了解和获取应用。")
-                    Button("前往工坊") { navigateTab(.workshop) }
-                        .frame(minHeight: 44).accessibilityIdentifier("help.guide.workshop")
-                } label: { Text("发现喜欢的云应用").accessibilityIdentifier("help.guide.discover") }
-                DisclosureGroup {
-                    explanation("在寻乐选择游戏和当前可用的模式。单人、同屏和联机的要求以游戏说明为准；最近玩过与仍可恢复的对局会分别显示。")
-                    Button("前往寻乐") { navigateTab(.discovery) }
-                        .frame(minHeight: 44).accessibilityIdentifier("help.guide.discovery")
-                } label: { Text("玩游戏与朋友联机").accessibilityIdentifier("help.guide.games") }
-                DisclosureGroup {
-                    explanation("在应用详情中选择“获取”。公开的免登录应用可直接添加，需要账号或权益的应用会先显示确认说明。获取后可从云居打开。")
-                    Button("前往云居") { navigateTab(.home) }
-                        .frame(minHeight: 44).accessibilityIdentifier("help.guide.home")
-                } label: { Text("把应用带回云居").accessibilityIdentifier("help.guide.install") }
-                DisclosureGroup {
-                    explanation("使用云应用时，点“收起应用”返回云乐坊。在云居的“正在运行”中恢复会话；在应用的“更多操作”中选择“结束”，或在运行列表中滑动结束。")
-                } label: { Text("恢复或结束运行中的应用").accessibilityIdentifier("help.guide.runtime") }
-                DisclosureGroup {
-                    explanation("设置支持浅色、深色或跟随系统，也可管理最近使用、常用应用、云居同步和本机备份。")
-                    NavigationLink { SettingsView() } label: { Text("前往设置").frame(minHeight: 44) }
-                        .accessibilityIdentifier("help.settings")
-                } label: { Text("设置外观与云居").accessibilityIdentifier("help.guide.settings") }
-            }
-            Section("常见问题") {
-                faq("what", question: "云乐坊是什么？", answer: "云乐坊汇集各类云应用和实用工具。你可以在工坊发现应用，在云居保存入口，打开后直接使用。")
-                faq("account", question: "需要登录才能使用吗？", answer: "部分公开应用无需登录。访客云居保存在本机；账号同步、个人工坊、会员和部分应用能力需要登录。每个账号的云居分别保存。")
-                faq("login", question: "支持哪些登录方式？", answer: "登录页面提供手机号验证码、邮箱验证码，以及用户名或手机号加密码。请以当前登录页面为准。")
-                faq("remove", question: "从云居移除会结束应用吗？", answer: "从云居移除只移除保存的入口。已收起的会话仍可从“正在运行”恢复；需要关闭会话时，请选择“结束”。")
-                faq("appearance", question: "如何切换深色模式？", answer: "进入“我”中的“设置”，在“外观”选择浅色、深色或跟随系统。")
-                faq("feedback", question: "遇到问题如何反馈？", answer: "进入“反馈与建议”填写问题，可通过邮件或微信客服联系我们。没有登录、没有本地日志或未配置系统邮件时，也能复制邮箱和分享反馈内容。")
-            }
-            Section {
-                NavigationLink { FeedbackView(logs: logs, accounts: accounts) } label: {
-                    Label("反馈与建议", systemImage: "bubble.left.and.bubble.right")
-                        .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
-                }
-                .accessibilityIdentifier("help.feedback")
-            }
-            Section("文档与条款") {
-                documentButton("更多帮助文档", url: SupportContactLinks.documents, id: "documents")
-                documentButton("隐私政策", url: SupportContactLinks.privacy, id: "privacy")
-                documentButton("服务条款", url: SupportContactLinks.terms, id: "terms")
+            if trimmedQuery.isEmpty {
+                visualGuidesSection
+                guideTopicsSection(HelpCatalog.guideTopics)
+                faqSection(HelpCatalog.faqs)
+                supportSection
+                documentsSection
+            } else {
+                searchResultsSections
             }
         }
         .navigationTitle("帮助")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: Text(dynamicTypeSize.isAccessibilitySize ? "搜索帮助" : "搜索帮助与常见问题"))
         .sheet(item: $document) { SafariView(url: $0.url) }
+    }
+
+    @ViewBuilder
+    private var visualGuidesSection: some View {
+        Section {
+            if dynamicTypeSize.isAccessibilitySize {
+                ForEach(HelpCatalog.visualGuides) { guide in
+                    visualGuideRow(guide)
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(HelpCatalog.visualGuides) { guide in
+                            visualGuideCard(guide)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            }
+        } header: {
+            Text("动画上手指南")
+        } footer: {
+            Text("轻点卡片查看分步动画演示，支持暂停和逐帧查看。")
+        }
+    }
+
+    private func visualGuideCard(_ guide: HelpVisualGuide) -> some View {
+        NavigationLink {
+            HelpGuideDetailView(initialGuide: guide, navigateTab: navigateTab)
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    SettingsIconBadge(systemImage: guide.systemImage, color: guide.tint.color)
+                    Spacer(minLength: 0)
+                    Label("看演示", systemImage: "play.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(guide.tint.color)
+                }
+                Text(guide.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(guide.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(14)
+            .frame(width: 204, alignment: .leading)
+            .frame(minHeight: 112, alignment: .topLeading)
+            .background(
+                Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.06), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(guide.title)，\(guide.subtitle)，查看动画演示")
+        .accessibilityIdentifier("help.visual." + guide.id)
+    }
+
+    private func visualGuideRow(_ guide: HelpVisualGuide) -> some View {
+        NavigationLink {
+            HelpGuideDetailView(initialGuide: guide, navigateTab: navigateTab)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(guide.title).font(.headline)
+                Text("\(guide.subtitle) · 查看动画演示")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+        }
+        .accessibilityIdentifier("help.visual." + guide.id)
+    }
+
+    private func guideTopicsSection(_ topics: [HelpGuideTopic]) -> some View {
+        Section("操作指南") {
+            ForEach(topics) { topic in
+                DisclosureGroup {
+                    explanation(topic.body)
+                    if let demo = topic.demo {
+                        NavigationLink {
+                            HelpGuideDetailView(initialGuide: HelpCatalog.visualGuide(for: demo), navigateTab: navigateTab)
+                        } label: {
+                            Label("查看动画演示", systemImage: "play.circle")
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(minHeight: 44)
+                        }
+                        .accessibilityIdentifier("help.demo.open." + demo.rawValue)
+                    }
+                    if let action = topic.action {
+                        actionButton(action)
+                    }
+                } label: {
+                    SettingsRowLabel(topic.title, systemImage: topic.systemImage, color: topic.tint.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(topic.accessibilityID)
+                }
+            }
+        }
+    }
+
+    private func faqSection(_ items: [HelpFAQItem]) -> some View {
+        Section("常见问题") {
+            ForEach(items) { item in
+                faq(item)
+            }
+        }
+    }
+
+    private var supportSection: some View {
+        Section {
+            NavigationLink { FeedbackView(logs: logs, accounts: accounts) } label: {
+                Label("反馈与建议", systemImage: "bubble.left.and.bubble.right")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44)
+            }
+            .accessibilityIdentifier("help.feedback")
+
+            if ContextualTipsCoordinator.isSupported {
+                Button {
+                    let outcome = ContextualTipsCoordinator.resetAllTips()
+                    let message = outcome.noticeMessage
+                    tipsResetNotice = message
+                    UIAccessibility.post(notification: .announcement, argument: message)
+                } label: {
+                    Label("重新显示操作提示", systemImage: "lightbulb")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("help.tips.reset")
+            }
+        } footer: {
+            if let tipsResetNotice {
+                Text(tipsResetNotice)
+                    .accessibilityIdentifier("help.tips.reset.notice")
+            }
+        }
+    }
+
+    private var documentsSection: some View {
+        Section("文档与条款") {
+            documentButton("更多帮助文档", url: SupportContactLinks.documents, id: "documents")
+            documentButton("隐私政策", url: SupportContactLinks.privacy, id: "privacy")
+            documentButton("服务条款", url: SupportContactLinks.terms, id: "terms")
+        }
+    }
+
+    @ViewBuilder
+    private var searchResultsSections: some View {
+        let result = HelpCatalog.filter(query: trimmedQuery)
+        if result.isEmpty {
+            Section {
+                ContentStateView(
+                    title: "没有找到相关帮助",
+                    systemImage: "magnifyingglass",
+                    message: "换个关键词试试，或直接向我们反馈遇到的问题。"
+                )
+                .accessibilityIdentifier("help.search.empty")
+                NavigationLink { FeedbackView(logs: logs, accounts: accounts) } label: {
+                    Label("反馈与建议", systemImage: "bubble.left.and.bubble.right")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44)
+                }
+                .accessibilityIdentifier("help.search.feedback")
+            }
+        } else {
+            if !result.visualGuides.isEmpty {
+                Section("动画上手指南") {
+                    ForEach(result.visualGuides) { guide in
+                        visualGuideRow(guide)
+                    }
+                }
+            }
+            if !result.guideTopics.isEmpty {
+                guideTopicsSection(result.guideTopics)
+            }
+            if !result.faqs.isEmpty {
+                faqSection(result.faqs)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func actionButton(_ action: HelpAction) -> some View {
+        switch action {
+        case .tab(let tab, let title, let id):
+            Button(title) { navigateTab(tab) }
+                .frame(minHeight: 44)
+                .accessibilityIdentifier(id)
+        case .settings(let title, let id):
+            NavigationLink { SettingsView() } label: {
+                Text(title).frame(minHeight: 44)
+            }
+            .accessibilityIdentifier(id)
+        }
     }
 
     private func explanation(_ text: String) -> some View {
         Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
-    private func faq(_ id: String, question: String, answer: String) -> some View {
+    private func faq(_ item: HelpFAQItem) -> some View {
         DisclosureGroup {
-            explanation(answer)
-        } label: { Text(question).fixedSize(horizontal: false, vertical: true) }
-        .accessibilityIdentifier("help.faq." + id)
+            explanation(item.answer)
+        } label: {
+            Text(item.question).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityIdentifier("help.faq." + item.id)
     }
 
     private func documentButton(_ title: String, url: URL, id: String) -> some View {
         Button { document = Document(url: url) } label: {
             Label(title, systemImage: "arrow.up.right.square")
-                .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44)
         }
         .accessibilityIdentifier("help." + id)
     }

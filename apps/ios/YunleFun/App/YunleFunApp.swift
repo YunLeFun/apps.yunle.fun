@@ -31,6 +31,7 @@ struct YunleFunApp: App {
         }
 #endif
         let (accountSession, localOverview) = AccountSession.makeBootstrapped()
+        ContextualTipsCoordinator.configureIfNeeded()
         let initialAccountID = localOverview?.activeID
         let catalog = CatalogStore(deferCacheRead: true)
         let library = HomeLibrary(accountID: initialAccountID)

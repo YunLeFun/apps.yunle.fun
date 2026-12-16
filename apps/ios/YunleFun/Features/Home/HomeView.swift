@@ -88,6 +88,7 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         statusNotices
                         runningApplicationsLink
+        HomeContextualTipsView()
                         ContentStateView(title: "把喜欢的应用带回云居", systemImage: "square.grid.2x2",
                                          message: "从工坊添加应用，下次打开更顺手。", actionTitle: "去工坊看看", action: browse)
                             .accessibilityIdentifier("home.empty")
@@ -119,6 +120,11 @@ struct HomeView: View {
         .haptic(.impact, trigger: editing) { old, new in !old && new }
         .onChange(of: layoutKey) { keys in
             if editing && keys == ["|"] { withAnimation(Motion.fade) { editing = false } }
+        }
+        .onAppear { syncTipsState() }
+        .onChange(of: layoutKey) { _ in syncTipsState() }
+        .onChange(of: runtime.applications.count) { count in
+            if count > 0 { ContextualTipsCoordinator.recordRunningSessionAvailable() }
         }
         .haptic(.selection, trigger: pinChanges)
         .refreshable { await refreshHome() }
@@ -230,7 +236,16 @@ struct HomeView: View {
 
     private func enterEditing() {
         guard !library.snapshot.configuration.installedApps.isEmpty || !library.snapshot.configuration.dockApps.isEmpty else { return }
+        ContextualTipsCoordinator.markHomeEdited()
         withAnimation(Motion.fade) { editing = true }
+    }
+
+    private func syncTipsState() {
+        let count = library.snapshot.configuration.installedApps.count + library.snapshot.configuration.dockApps.count
+        ContextualTipsCoordinator.updateHomeAppCount(count)
+        if !runtime.applications.isEmpty {
+            ContextualTipsCoordinator.recordRunningSessionAvailable()
+        }
     }
 
     /// 我的应用: with 常用应用 shown, pinned apps live only there; with it hidden,
@@ -455,6 +470,7 @@ struct HomeView: View {
             statusNotices
         }
         runningApplicationsLink
+        HomeContextualTipsView()
         // The dock leads, as a pinned shelf under the title; edit mode keeps
         // the same order so it doesn't move when jiggling starts.
         if library.snapshot.dockVisible && !library.snapshot.configuration.dockApps.isEmpty {
@@ -677,6 +693,7 @@ private struct RunningApplicationsView: View {
         }
         .accessibilityIdentifier("home.running.list")
         .navigationTitle("正在运行")
+        .onAppear { ContextualTipsCoordinator.markRunningListOpened() }
         .toolbar {
             if !runtime.applications.isEmpty {
                 Button("全部关闭") { confirmClose = true }

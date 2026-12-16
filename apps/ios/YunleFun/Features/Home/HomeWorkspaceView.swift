@@ -63,7 +63,10 @@ struct HomeWorkspaceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                Button { showPicker = true } label: {
+                Button {
+                    ContextualTipsCoordinator.markWorkspaceSwitched()
+                    showPicker = true
+                } label: {
                     HStack(spacing: 5) {
                         Text(dynamicTypeSize.isAccessibilitySize ? "云居" : title)
                             .font(.headline).lineLimit(1).truncationMode(.tail)
@@ -81,6 +84,12 @@ struct HomeWorkspaceView: View {
         .task(id: accounts.isAwaitingInitialLocalIdentity) {
             guard !accounts.isAwaitingInitialLocalIdentity else { return }
             await refreshWorkshops(ifNeeded: true)
+        }
+        .onAppear {
+            ContextualTipsCoordinator.updateSwitchableWorkshops(workshops.switchableWorkshops.count)
+        }
+        .onChange(of: workshops.switchableWorkshops.count) { count in
+            ContextualTipsCoordinator.updateSwitchableWorkshops(count)
         }
         .onChange(of: scenePhase) { if $0 == .active { Task { await refreshWorkshops(maxAge: 300) } } }
         .sheet(isPresented: $showPicker) {

@@ -368,37 +368,198 @@ struct GamesView: View {
 
     @ViewBuilder private var roomSection: some View {
         if let room = rooms.continuation {
-            let name = rooms.gameID.flatMap { store.game(id: $0)?.name }
-            let role = room.role == .spectator ? "观战" : nil
-            let subtitle = [name, room.inviteCode, role].compactMap { $0 }.joined(separator: " · ")
+            let game = rooms.gameID.flatMap { store.game(id: $0) }
+            let isRestoring = accounts.isRestoring
+            let identity = accounts.identityGeneration
             Section {
-                HStack {
-                    Button { onRoom(room) } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("返回上次房间")
-                                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        } icon: { Image(systemName: "arrow.uturn.backward.circle") }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                LastRoomRow(
+                    room: room,
+                    game: game,
+                    isRestoring: isRestoring,
+                    enter: {
+                        guard !accounts.isRestoring, accounts.identityGeneration == identity, rooms.continuation == room else { return }
+                        onRoom(room)
+                    },
+                    share: {
+                        guard !accounts.isRestoring, accounts.identityGeneration == identity, rooms.continuation == room else { return }
+                        sharingRoom = room
+                    },
+                    remove: {
+                        guard !accounts.isRestoring, accounts.identityGeneration == identity, rooms.continuation == room else { return }
+                        rooms.clear()
                     }
-                    .accessibilityIdentifier("games.continue-room")
-                    Button { sharingRoom = room } label: {
-                        Label("分享房间二维码", systemImage: "qrcode")
-                            .labelStyle(.iconOnly)
-                            .frame(minWidth: 44, minHeight: 44)
+                )
+            }
+        }
+    }
+
+    private struct LastRoomRow: View {
+        @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+        let room: NativeGameRoomIntent
+        let game: NativeGame?
+        let isRestoring: Bool
+        let enter: () -> Void
+        let share: () -> Void
+        let remove: () -> Void
+
+        private var titleColor: Color {
+            isRestoring ? Color(uiColor: .secondaryLabel) : Color.primary
+        }
+
+        var body: some View {
+            let name = game?.name
+            let isSpectator = room.role == .spectator
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 12) {
+                        enterButton(name: name, isSpectator: isSpectator)
+                        shareButton
                     }
-                    .accessibilityIdentifier("games.share-room")
-                }
-                .buttonStyle(.borderless)
-                .disabled(accounts.isRestoring)
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button("移除记录", role: .destructive) {
-                        if rooms.continuation == room { rooms.clear() }
+                } else {
+                    HStack(spacing: 12) {
+                        enterButton(name: name, isSpectator: isSpectator)
+                        shareButton
                     }
                 }
             }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("移除记录", role: .destructive, action: remove)
+                    .disabled(isRestoring)
+            }
+        }
+
+        private func enterButton(name: String?, isSpectator: Bool) -> some View {
+            Button(action: enter) {
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 8) {
+                            leadingIcon
+                            textColumn(name: name, isSpectator: isSpectator)
+                        }
+                    } else {
+                        HStack(spacing: 12) {
+                            leadingIcon
+                            textColumn(name: name, isSpectator: isSpectator)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(isRestoring)
+            .accessibilityIdentifier("games.continue-room")
+            .accessibilityLabel(roomLabel(name: name, isSpectator: isSpectator))
+            .accessibilityHint("进入时会重新确认房间和席位是否仍可用。")
+            .contextMenu {
+                Button(action: enter) {
+                    Label("返回上次房间", systemImage: "arrow.uturn.backward")
+                }
+                .disabled(isRestoring)
+                Button(action: share) {
+                    Label("分享房间二维码", systemImage: "qrcode")
+                }
+                .disabled(isRestoring)
+                Button(role: .destructive, action: remove) {
+                    Label("移除记录", systemImage: "trash")
+                }
+                .disabled(isRestoring)
+            }
+        }
+
+        private var leadingIcon: some View {
+            Group {
+                if let game {
+                    GameArtworkIcon(game: game, size: 44)
+                } else {
+                    RoundedRectangle(cornerRadius: 44 * 0.22, style: .continuous)
+                        .fill(Color(uiColor: .tertiarySystemFill))
+                        .frame(width: 44, height: 44)
+                        .overlay {
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(Color(uiColor: .secondaryLabel))
+                        }
+                }
+            }
+            .opacity(isRestoring ? 0.55 : 1)
+            .accessibilityHidden(true)
+        }
+
+        private func textColumn(name: String?, isSpectator: Bool) -> some View {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("返回上次房间")
+                    .font(.body)
+                    .foregroundStyle(titleColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                subtitle(name: name, isSpectator: isSpectator)
+                    .font(.subheadline)
+                    .foregroundStyle(isRestoring ? Color(uiColor: .tertiaryLabel) : Color(uiColor: .secondaryLabel))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+
+        @ViewBuilder private func subtitle(name: String?, isSpectator: Bool) -> some View {
+            let codeText = Text(room.inviteCode).font(.subheadline.monospaced())
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let name {
+                        if isSpectator { Text("\(name) · 观战") } else { Text(name) }
+                    } else if isSpectator {
+                        Text("观战")
+                    }
+                    codeText
+                }
+            } else if let name {
+                if isSpectator {
+                    Text("\(name) · \(codeText) · 观战")
+                } else {
+                    Text("\(name) · \(codeText)")
+                }
+            } else if isSpectator {
+                Text("\(codeText) · 观战")
+            } else {
+                codeText
+            }
+        }
+
+        private func roomLabel(name: String?, isSpectator: Bool) -> Text {
+            let spelledCode = Text(room.inviteCode).speechSpellsOutCharacters(true)
+            if let name {
+                return isSpectator
+                    ? Text("返回上次房间，\(name)，房间号，\(spelledCode)，观战")
+                    : Text("返回上次房间，\(name)，房间号，\(spelledCode)")
+            }
+            return isSpectator
+                ? Text("返回上次房间，房间号，\(spelledCode)，观战")
+                : Text("返回上次房间，房间号，\(spelledCode)")
+        }
+
+        private var shareButton: some View {
+            Button(action: share) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Label("分享房间二维码", systemImage: "qrcode")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(titleColor)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                } else {
+                    Image(systemName: "qrcode")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(titleColor)
+                        .frame(width: 36, height: 36)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(isRestoring)
+            .accessibilityIdentifier("games.share-room")
+            .accessibilityLabel("分享房间二维码")
         }
     }
 

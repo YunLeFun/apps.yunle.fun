@@ -827,8 +827,23 @@ struct HomeResults: View {
                 NavigationLink("打开站内页面") { NativeDestinationView(destination: destination) }
             }
             if let userID, destination == nil {
-                NavigationLink { SocialProfileView(identifier: userID) } label: {
-                    Label("查找用户「\(userID)」", systemImage: "person.crop.circle")
+                Section("用户") {
+                    NavigationLink { SocialProfileView(identifier: userID) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.crop.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(Color.accentColor)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("查找用户「\(userID)」")
+                                    .foregroundStyle(.primary)
+                                Text("查看公开主页、成就与作品")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
                 }
             }
             if !features.isEmpty {

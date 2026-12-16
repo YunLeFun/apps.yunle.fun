@@ -103,6 +103,138 @@ final class NativeRoomCreationServiceTests: XCTestCase {
         XCTAssertTrue(recent.items.isEmpty)
     }
 
+    @MainActor func testFriendDirectoryVisualFixtures() async throws {
+        let host = UUID().uuidString.lowercased() + ".friends-visual.test"
+        let authFixture = AuthHTTPFixture(replies: [(200, #"{"sub":"alice","name":"云游君","status":"ACTIVE"}"#)])
+        AuthHTTPProtocol.register(host, fixture: authFixture)
+        defer { AuthHTTPProtocol.unregister(host) }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AuthHTTPProtocol.self]
+        var state = AccountVaultState()
+        state.activeID = "alice"
+        state.accounts = [SavedAccount(
+            user: AccountUser(id: "alice", name: "云游君", username: "yunyoujun"),
+            credential: AccountCredential(accessToken: "visual-only", refreshToken: "not-used", expiresAt: Date().addingTimeInterval(3600))
+        )]
+        let origin = URL(string: "https://\(host)")!
+        let accounts = AccountStore(session: AccountSession(
+            api: YunleAuthService(session: URLSession(configuration: config), authOrigin: origin, apiOrigin: origin),
+            vault: BillingMemoryVault(data: try JSONEncoder().encode(state))
+        ))
+        await accounts.restore()
+
+        let socialHost = UUID().uuidString.lowercased() + ".friends-social.test"
+        let socialFixture = AuthHTTPFixture(replies: [])
+        AuthHTTPProtocol.register(socialHost, fixture: socialFixture)
+        defer { AuthHTTPProtocol.unregister(socialHost) }
+        let socialConfig = URLSessionConfiguration.ephemeral
+        socialConfig.protocolClasses = [AuthHTTPProtocol.self]
+        let inviteService = RoomInviteService(
+            session: URLSession(configuration: socialConfig),
+            apiOrigin: URL(string: "https://\(socialHost)")!
+        )
+
+        let avatarA = "https://assets.yunle.fun/avatars/visual_a.webp"
+        let avatarB = "https://assets.yunle.fun/avatars/visual_b.webp"
+        let avatarC = "https://assets.yunle.fun/avatars/visual_c.webp"
+        AvatarImageCache.shared.store(makeFixtureAvatar(color: .systemIndigo, label: "林"), for: URL(string: avatarA)!)
+        AvatarImageCache.shared.store(makeFixtureAvatar(color: .systemTeal, label: "星"), for: URL(string: avatarB)!)
+        AvatarImageCache.shared.store(makeFixtureAvatar(color: .systemOrange, label: "旅"), for: URL(string: avatarC)!)
+
+        let suiteName = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let recent = RecentPlaymates(defaults: defaults)
+        recent.select("alice")
+        recent.add([
+            Playmate(userId: "u1", nickname: "林小云", gameId: "gomoku", avatar: avatarA),
+            Playmate(userId: "u5", nickname: "豆包玩家", gameId: "flight-chess", avatar: nil)
+        ], for: "alice")
+
+        let resolver = PublicAvatarResolver()
+        resolver.record(userID: "u5", avatar: nil)
+
+        let catalogURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-catalog.json")
+        defer { try? FileManager.default.removeItem(at: catalogURL) }
+        let catalog = NativeGameCatalogStore(cacheURL: catalogURL)
+        let runtime = NativeWebRuntime()
+
+        accounts.friendDirectory.pages(for: .mutual).store(RoomInvitePage(items: [
+            RoomInviteFriend(playing: true, inviteCode: "ABC234", userId: "u1", login: "linxiao", nickname: "林小云", avatar: avatarA, isMember: true),
+            RoomInviteFriend(playing: false, inviteCode: nil, userId: "u2", login: "qiqi", nickname: "七七", avatar: nil, isMember: false),
+            RoomInviteFriend(playing: nil, inviteCode: nil, userId: "u3", login: "starlight", nickname: "星澜", avatar: avatarB, isMember: true),
+            RoomInviteFriend(playing: nil, inviteCode: nil, userId: "u4", login: nil, nickname: "木子", avatar: nil, isMember: false)
+        ], nextSkip: nil, repliesEnabled: nil))
+
+        accounts.friendDirectory.pages(for: .followers).store(RoomInvitePage(items: [
+            RoomInviteFriend(userId: "f1", login: "yunfriend", nickname: "云端旅人", avatar: avatarC, isMember: true, isFollowing: true),
+            RoomInviteFriend(userId: "f2", login: "newcomer", nickname: "新朋友小新", avatar: avatarB, isMember: false, isFollowing: false)
+        ], nextSkip: nil, repliesEnabled: nil))
+
+        func renderDirectory(group: FriendGroup, name: String, dark: Bool = false, size: DynamicTypeSize = .large) async throws {
+            let root = NavigationStack {
+                FriendDirectory(initialGroup: group, service: inviteService, avatarResolver: resolver)
+            }
+            .environmentObject(accounts)
+            .environmentObject(runtime)
+            .environmentObject(recent)
+            .environmentObject(catalog)
+            .environment(\.requestGameRoom) { _ in }
+            .environment(\.dynamicTypeSize, size)
+            .preferredColorScheme(dark ? .dark : .light)
+
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let previous = scene.windows.first(where: \.isKeyWindow)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+            let controller = UIHostingController(rootView: root)
+            window.rootViewController = controller
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+            try await Task.sleep(nanoseconds: 350_000_000)
+            controller.view.layoutIfNeeded()
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        try await renderDirectory(group: .mutual, name: "friend-directory-mutual-light")
+        try await renderDirectory(group: .followers, name: "friend-directory-followers-dark-accessibility", dark: true, size: .accessibility2)
+        try await renderDirectory(group: .recent, name: "friend-directory-recent-light")
+
+        accounts.friendDirectory.pages(for: .mutual).store(RoomInvitePage(items: [], nextSkip: nil, repliesEnabled: nil))
+        try await renderDirectory(group: .mutual, name: "friend-directory-empty-light")
+
+        XCTAssertTrue(socialFixture.requests.isEmpty)
+    }
+
+    private func makeFixtureAvatar(color: UIColor, label: String) -> UIImage {
+        let size = CGSize(width: 128, height: 128)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            color.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 56, weight: .bold),
+                .foregroundColor: UIColor.white
+            ]
+            let textSize = label.size(withAttributes: attrs)
+            let rect = CGRect(
+                x: (size.width - textSize.width) / 2,
+                y: (size.height - textSize.height) / 2,
+                width: textSize.width,
+                height: textSize.height
+            )
+            label.draw(in: rect, withAttributes: attrs)
+        }
+    }
+
     func testPlaymatesAndAlertStatusUseAuthenticatedSession() async throws {
         let fixture = CreationHTTPFixture()
         let service = makeService(fixture)
@@ -281,13 +413,46 @@ final class NativeRoomCreationStoreTests: XCTestCase {
         try await checkCreationForm(gameID: "gomoku", expectedTitle: "五子棋")
     }
 
+    func testRestoredRoomShowsEnterAndCreateAnotherWithoutResubmitting() async throws {
+        let identity = CreationAccounts()
+        let uid = UUID().uuidString
+        identity.select(uid)
+        let receipt = NativeRoomCreationStore(accounts: identity, service: CreationStoreService())
+        defer { receipt.startAnother() }
+        let room = await receipt.create(.init(gameID: "gomoku"))
+        XCTAssertNotNil(room)
+
+        let accounts = AccountStore()
+        accounts.prepareInitialRestore(preloadedOverview: .init(revision: 1, users: [AccountUser(id: uid)], activeID: uid))
+        let service = CreationStoreService()
+        let view = NativeRoomCreationView(accounts: accounts, games: [gomoku], gameID: nil, service: service, onCreated: { _ in XCTFail() })
+        let text = try await renderForm(view, name: "restored")
+        XCTAssertTrue(text.contains("进入已创建的房间"), text)
+        XCTAssertTrue(text.contains("创建另一个房间"), text)
+        let calls = await service.calls.count
+        XCTAssertEqual(calls, 0)
+    }
+
     private func checkCreationForm(gameID: String?, expectedTitle: String) async throws {
         let accounts = AccountStore(), service = CreationStoreService()
+        let view = NativeRoomCreationView(accounts: accounts, games: [gomoku], gameID: gameID, service: service, onCreated: { _ in XCTFail() })
+        let text = try await renderForm(view, name: gameID ?? "private-default")
+        XCTAssertTrue(text.contains(expectedTitle), text)
+        XCTAssertTrue(text.contains(gameID == nil ? "选择" : "切换"), text)
+        XCTAssertTrue(text.contains("公开房间"), text)
+        XCTAssertTrue(text.contains("创建并进入房间"), text)
+        let calls = await service.calls.count
+        XCTAssertEqual(calls, 0, "Rendering the form must not create a production room")
+    }
+
+    private var gomoku: NativeGame {
         let online = NativeGameMode(id: "online", title: "联机", requiresLogin: true, requiresNetwork: true,
             launchURL: "https://play.yunle.fun/games/gomoku/online", available: true, unavailableReason: nil, orientation: nil)
-        let game = NativeGame(gameId: "gomoku", appId: "gomoku", name: "五子棋", description: "", iconURL: nil,
+        return NativeGame(gameId: "gomoku", appId: "gomoku", name: "五子棋", description: "", iconURL: nil,
             lifecycle: "playable", launchModes: [online], resourceManifestURL: nil, players: nil, type: "board")
-        let view = NativeRoomCreationView(accounts: accounts, games: [game], gameID: gameID, service: service, onCreated: { _ in XCTFail() })
+    }
+
+    private func renderForm(_ view: NativeRoomCreationView, name: String) async throws -> String {
         let controller = UIHostingController(rootView: view)
         let previous = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
         let scene = try XCTUnwrap(previous?.windowScene)
@@ -298,16 +463,10 @@ final class NativeRoomCreationStoreTests: XCTestCase {
         try await Task.sleep(nanoseconds: 500_000_000)
         controller.view.layoutIfNeeded()
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
-        let attachment = XCTAttachment(image: image); attachment.name = "native-room-creation-\(gameID ?? "private-default")"; attachment.lifetime = .keepAlways; add(attachment)
+        let attachment = XCTAttachment(image: image); attachment.name = "native-room-creation-\(name)"; attachment.lifetime = .keepAlways; add(attachment)
         let ocr = VNRecognizeTextRequest(); ocr.recognitionLanguages = ["zh-Hans", "en-US"]
         try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([ocr])
-        let text = (ocr.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-        XCTAssertTrue(text.contains(expectedTitle), text)
-        XCTAssertTrue(text.contains(gameID == nil ? "选择" : "切换"), text)
-        XCTAssertTrue(text.contains("公开房间"), text)
-        XCTAssertTrue(text.contains("创建并进入房间"), text)
-        let calls = await service.calls.count
-        XCTAssertEqual(calls, 0, "Rendering the form must not create a production room")
+        return (ocr.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
     }
 }
 

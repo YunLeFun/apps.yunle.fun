@@ -98,24 +98,34 @@ struct NativeRoomCreationView: View {
                     Text(code).font(.title2.monospaced().bold()).foregroundStyle(.primary).textSelection(.enabled)
                 }
             }
-            VStack(spacing: 12) {
-                Button { submit() } label: {
-                    Text("进入已创建的房间").frame(maxWidth: .infinity)
+            Group {
+                if #available(iOS 26, *) {
+                    GlassEffectContainer(spacing: 12) { previousRoomActions }
+                } else {
+                    previousRoomActions
                 }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("games.create.enter")
-                Button {
-                    model.startAnother()
-                    draft = .init(gameID: initialGameID)
-                } label: {
-                    Label("创建另一个房间", systemImage: "plus").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .tint(.secondary)
             }
             .controlSize(.large)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
+        }
+    }
+
+    private var previousRoomActions: some View {
+        VStack(spacing: 12) {
+            Button { submit() } label: {
+                Text("进入已创建的房间").font(.headline).frame(maxWidth: .infinity)
+            }
+            .roomActionStyle(prominent: true)
+            .accessibilityIdentifier("games.create.enter")
+
+            Button {
+                model.startAnother()
+                draft = .init(gameID: initialGameID)
+            } label: {
+                Label("创建另一个房间", systemImage: "plus").frame(maxWidth: .infinity)
+            }
+            .roomActionStyle(prominent: false)
         }
     }
 
@@ -136,7 +146,7 @@ struct NativeRoomCreationView: View {
                 .font(.headline)
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .roomActionStyle(prominent: true)
             .controlSize(.large)
             .disabled(model.isCreating)
             .accessibilityIdentifier("games.create.submit")
@@ -155,6 +165,19 @@ struct NativeRoomCreationView: View {
             defer { request = nil }
             guard let room = await model.create(draft, consent: consent), !Task.isCancelled else { return }
             onCreated(room); dismiss()
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func roomActionStyle(prominent: Bool) -> some View {
+        if #available(iOS 26, *) {
+            if prominent { buttonStyle(.glassProminent) }
+            else { buttonStyle(.glass).foregroundStyle(.primary) }
+        } else {
+            if prominent { buttonStyle(.borderedProminent) }
+            else { buttonStyle(.bordered).tint(.secondary) }
         }
     }
 }

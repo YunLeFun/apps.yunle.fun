@@ -6,6 +6,20 @@ import UIKit
 final class SupportCenterServiceTests: XCTestCase {
     override func tearDown() { SupportHTTPProtocol.fixture = nil; super.tearDown() }
 
+    func testNativeTicketsUseCurrentSessionAndCursor() async throws {
+        let fixture = SupportHTTPFixture(replies: [
+            .json(["items": [["id": "fb_1", "number": "T1", "title": "Example", "productId": "cook",
+                              "status": "new", "createdAt": "2026-12-01", "updatedAt": "2026-12-01"]]]),
+        ])
+        let cookie = try XCTUnwrap(HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": supportCookie],
+                                                     for: SupportCenterService.origin).first)
+        let page = try await service(fixture).tickets(cursor: "next", access: .init(userID: "user-a", csrfToken: "csrf", cookies: [cookie]))
+        XCTAssertEqual(page.items.first?.id, "fb_1")
+        let request = try XCTUnwrap(fixture.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://support.yunle.fun/api/v1/tickets?cursor=next")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "__Host-ylf-support-session=fixture-session")
+    }
+
     func testDirectTokenExchangeOnlyTransfersTheSupportCookie() async throws {
         let fixture = SupportHTTPFixture(replies: [
             .json(["ok": true, "user": ["userId": "user-a"], "csrfToken": "csrf-a"], cookie: supportCookie),
@@ -350,7 +364,8 @@ private actor SupportStoreFixture: SupportCenterServing {
         attempts.append(snapshot)
         if attempts.count == 1 { throw URLError(.timedOut) }
     }
-    func board(cursor: String?) async throws -> SupportPage<SupportBoardItem> { .init(items: [], nextCursor: nil) }
+    func tickets(cursor: String?, access: SupportAccess) async throws -> SupportPage<SupportTicketDetail.Ticket> { .init(items: [], nextCursor: nil) }
+    func board(cursor: String?, product: String?) async throws -> SupportPage<SupportBoardItem> { .init(items: [], nextCursor: nil) }
     func dashboard(product: String?, cursor: String?, access: SupportAccess) async throws -> SupportDashboard {
         .init(productId: "www", productIds: ["www"], feedback: .init(items: [], nextCursor: nil),
               privateFeedback: .init(items: [.init(id: "fb_fixture", productId: "www", description: "Private fixture",
@@ -362,5 +377,38 @@ private actor SupportStoreFixture: SupportCenterServing {
             return .init(id: "fb_1", productId: product, ticketId: "fb_1", ticketUrl: nil)
         }
         throw URLError(.timedOut)
+    }
+}
+
+final class SupportLinkTests: XCTestCase {
+    private func parse(_ raw: String) -> SupportLink? {
+        URL(string: raw).flatMap(SupportLink.parse)
+    }
+
+    func testPublicEntriesUseTheSameRouteOnBothDomains() {
+        for base in ["https://support.yunle.fun", "https://apps.yunle.fun/ulink/support"] {
+            XCTAssertEqual(parse(base + "/contact?product=cook&description=ignored"), .compose("cook"))
+            XCTAssertEqual(parse(base + "/feedback?product=drive"), .board("drive"))
+            XCTAssertEqual(parse(base + "/tickets"), .tickets(nil))
+            XCTAssertEqual(parse(base + "/roadmap?product=life&redirect=ignored"),
+                           .roadmap(URL(string: "https://support.yunle.fun/roadmap?product=life")!))
+            XCTAssertNil(parse(base + "/manage"))
+            XCTAssertNil(parse(base + "/contact?product=cook&product=life"))
+        }
+        XCTAssertEqual(parse("https://support.yunle.fun/tickets/fb_123"), .tickets("fb_123"))
+        XCTAssertEqual(parse("https://support.yunle.fun/roadmap?item=plan-1"),
+                       .roadmap(URL(string: "https://support.yunle.fun/roadmap?item=plan-1")!))
+    }
+
+    func testPrivateAndAmbiguousLinksStayOutOfNavigation() {
+        for url in ["http://support.yunle.fun/contact", "https://support.yunle.fun.invalid/contact",
+                    "https://user@support.yunle.fun/contact", "https://support.yunle.fun:8080/contact",
+                    "https://apps.yunle.fun/ulink/support/tickets/fb_123",
+                    "https://support.yunle.fun/tickets/fb_123#access=private",
+                    "https://support.yunle.fun/tickets/fb_123?access=private",
+                    "https://support.yunle.fun/tickets/new", "https://support.yunle.fun/tickets/a%2Fb",
+                    "https://support.yunle.fun/auth/callback", "https://support.yunle.fun/tickets/a/b"] {
+            XCTAssertNil(parse(url), url)
+        }
     }
 }

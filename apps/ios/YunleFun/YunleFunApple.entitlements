@@ -8,6 +8,7 @@
     <key>com.apple.developer.associated-domains</key>
     <array>
         <string>applinks:apps.yunle.fun</string>
+        <string>applinks:support.yunle.fun</string>
         <string>applinks:play.yunle.fun</string>
         <string>applinks:www.yunle.fun</string>
         <string>webcredentials:auth.yunle.fun</string>

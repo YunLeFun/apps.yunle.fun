@@ -160,6 +160,7 @@ struct AppRootView: View {
     @State private var selectedTab = AppTab.home
     @State private var discoveryPath = NavigationPath()
     @State private var workshopPath = NavigationPath()
+    @State private var supportLink: SupportLink?
     @StateObject private var feedbackLogin = FeedbackLoginCoordinator()
     @StateObject private var screenshotFeedback = ScreenshotFeedbackCoordinator()
     @StateObject private var gameLogin = NativeGameLoginCoordinator()
@@ -253,6 +254,17 @@ struct AppRootView: View {
                     feedbackLogin.begin(text: text, origin: .init(uid: accounts.user?.id, generation: accounts.identityGeneration),
                                         isRestoring: accounts.isRestoring)
                 }).frame(width: 0, height: 0))
+            .sheet(item: $supportLink) { link in
+                if accountRestorationInProgress {
+                    ProgressView("正在恢复账号")
+                } else if case .roadmap(let url) = link {
+                    SupportWebsiteView(accounts: accounts, url: url)
+                } else {
+                    NavigationStack {
+                        SupportCenterView(logs: diagnostics, accounts: accounts, entry: link)
+                    }
+                }
+            }
             .onOpenURL { url in
                 if !WeChatAuthorization.shared.handle(url) { handleLink(url) }
             }
@@ -396,6 +408,12 @@ struct AppRootView: View {
     }
 
     private func handleLink(_ url: URL) {
+        if let link = SupportLink.parse(url) {
+            runtime.revealHostForNavigation {
+                if supportLink == nil { supportLink = link }
+            }
+            return
+        }
         if url.absoluteString == "yunlefun://search" {
             runtime.revealHostForNavigation { SearchRequest.shared.presented = true }
             return

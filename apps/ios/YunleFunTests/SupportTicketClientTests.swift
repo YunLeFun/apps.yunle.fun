@@ -12,6 +12,21 @@ final class SupportTicketClientTests: XCTestCase {
     private var receipt: SupportFeedbackReceipt { sharedFeedbackTestRecord().receipt }
     override func tearDown() { SharedFeedbackURLProtocol.fixture = nil; super.tearDown() }
 
+    func testAccountLinkUsesSessionWithoutCapabilityExchange() async throws {
+        let fixture = ShareHTTPFixture(replies: [detail(), images(120)])
+        let client = makeClient(fixture)
+        let cookie = try XCTUnwrap(HTTPCookie.cookies(withResponseHeaderFields: [
+            "Set-Cookie": "__Host-ylf-support-session=fixture; Secure; HttpOnly; Path=/"
+        ], for: SupportFeedbackClient.origin).first)
+        let snapshot = try await client.openAccountTicket(id, cookies: [cookie])
+        XCTAssertEqual(snapshot.detail.ticket.id, id)
+        XCTAssertEqual(fixture.requests.count, 2)
+        for request in fixture.requests {
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "__Host-ylf-support-session=fixture")
+        }
+    }
+
     func testGuestCapabilityIsExchangedOnceAndOnlyTicketCookieReachesPrivateReads() async throws {
         let image = try FeedbackScreenshot.prepare(sharedFeedbackTestImage()).data
         let fixture = ShareHTTPFixture(replies: [access(), detail(), images(image.count),

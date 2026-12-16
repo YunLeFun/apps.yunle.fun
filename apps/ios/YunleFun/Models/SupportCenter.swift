@@ -1,10 +1,10 @@
 import Foundation
 
 enum SupportDestination: String, CaseIterable, Identifiable {
-    case compose, board, manage
+    case compose, tickets, board, manage
     var id: Self { self }
     var title: String {
-        switch self { case .compose: return "在线反馈"; case .board: return "需求墙"; case .manage: return "反馈管理" }
+        switch self { case .compose: return "在线反馈"; case .tickets: return "我的工单"; case .board: return "需求墙"; case .manage: return "反馈管理" }
     }
 }
 
@@ -100,6 +100,58 @@ enum SupportCenterError: Error, Equatable, AccountRequestFailure {
         case .throttled: return "操作有些频繁，请稍后再试。"
         case .invalidScreenshot: return "截图未能提交。最多可添加 3 张、每张压缩后 1 MB 以内；请重新选择，或稍后重试。"
         case .invalidInput: return "请填写 5 至 4000 个字符的问题描述。"
+        }
+    }
+}
+
+/// Store only validated navigation values. Guest capabilities stay in the browser.
+enum SupportLink: Identifiable, Equatable {
+    case compose(String?)
+    case board(String?)
+    case tickets(String?)
+    case roadmap(URL)
+
+    var id: String {
+        switch self {
+        case .compose(let product): return "compose/" + (product ?? "")
+        case .board(let product): return "board/" + (product ?? "")
+        case .tickets(let ticket): return "tickets/" + (ticket ?? "")
+        case .roadmap(let url): return url.absoluteString
+        }
+    }
+
+    static func parse(_ url: URL) -> Self? {
+        guard url.absoluteString.utf8.count <= 2048,
+              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.scheme == "https", parts.user == nil, parts.password == nil,
+              (parts.port ?? 443) == 443, parts.fragment == nil else { return nil }
+        var path = parts.percentEncodedPath
+        let direct = SupportCenterService.isSupportURL(url)
+        if !direct {
+            let prefix = "/ulink/support"
+            guard parts.host == "apps.yunle.fun", path.hasPrefix(prefix + "/") else { return nil }
+            path.removeFirst(prefix.count)
+        }
+        let products = (parts.queryItems ?? []).filter { $0.name == "product" }
+        guard products.count <= 1 else { return nil }
+        let product = products.first?.value.flatMap { SupportProduct.submissionIDs.contains($0) ? $0 : nil }
+        switch path {
+        case "/contact": return .compose(product)
+        case "/feedback": return .board(product)
+        case "/roadmap":
+            var page = URLComponents(url: SupportCenterService.pageURL(path: "roadmap"), resolvingAgainstBaseURL: false)!
+            if let product { page.queryItems = [URLQueryItem(name: "product", value: product)] }
+            if direct, let item = parts.queryItems?.first(where: { $0.name == "item" })?.value,
+               SupportCenterService.identifier(item) {
+                page.queryItems = (page.queryItems ?? []) + [URLQueryItem(name: "item", value: item)]
+            }
+            return page.url.map(Self.roadmap)
+        case "/tickets": return .tickets(nil)
+        default:
+            guard direct, path.hasPrefix("/tickets/"), parts.query == nil else { return nil }
+            let ticket = String(path.dropFirst("/tickets/".count))
+            guard ticket != "new", SupportCenterService.identifier(ticket) else { return nil }
+            return .tickets(ticket)
         }
     }
 }

@@ -3,8 +3,29 @@ import SwiftUI
 
 struct SupportTicketPage: Identifiable {
     let id = UUID()
-    let receipt: SupportFeedbackReceipt
-    var access: SupportAccess? = nil
+    enum Source {
+        case receipt(SupportFeedbackReceipt)
+        case account(String)
+    }
+    let source: Source
+    let access: SupportAccess?
+
+    init(receipt: SupportFeedbackReceipt, access: SupportAccess? = nil) {
+        self.source = .receipt(receipt)
+        self.access = access
+    }
+
+    init(ticketID: String, access: SupportAccess) {
+        source = .account(ticketID)
+        self.access = access
+    }
+
+    var url: URL? {
+        switch source {
+        case .receipt(let receipt): return SupportFeedbackClient.ticketURL(receipt)
+        case .account(let id): return SupportCenterService.pageURL(path: "tickets/" + id)
+        }
+    }
 }
 
 /// Native requester view. The Support service remains the source of truth.
@@ -43,7 +64,7 @@ struct SupportTicketView: View {
                             }
                         }
                     }
-                    if let url = SupportFeedbackClient.ticketURL(page.receipt) {
+                    if let url = page.url {
                         Section {
                             Button { browser = SupportBrowserPage(url: url, access: page.access) } label: {
                                 Label("在网页中回复或继续处理", systemImage: "globe")
@@ -71,7 +92,12 @@ struct SupportTicketView: View {
             .task(id: retry) {
                 error = nil
                 do {
-                    let loaded = try await client.open(page.receipt, cookies: page.access?.cookies ?? [])
+                    let loaded: SupportTicketSnapshot
+                    let cookies = page.access?.cookies ?? []
+                    switch page.source {
+                    case .receipt(let receipt): loaded = try await client.open(receipt, cookies: cookies)
+                    case .account(let id): loaded = try await client.openAccountTicket(id, cookies: cookies)
+                    }
                     try Task.checkCancellation(); snapshot = loaded
                 } catch {
                     guard !Task.isCancelled else { return }

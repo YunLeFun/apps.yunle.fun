@@ -1,5 +1,13 @@
 # 原生帮助、反馈与诊断日志契约
 
+## Support 链接与网页回退
+
+正式包关联 `support.yunle.fun`。外部链接 `/contact`、`/feedback`、`/tickets` 和 `/tickets/:id` 进入原生表单、需求墙、账号工单列表和详情。`/roadmap` 沿用 App 内的 Support 浏览器。带访客凭证的链接、管理页、认证回调和诊断上下文交给网站。工单详情只凭当前登录账号向 Support 请求数据，切换账号后清空列表和详情。
+
+iOS 网页的打开按钮走已有的 `https://apps.yunle.fun/ulink/support/{contact,feedback,tickets,roadmap}`，只带可选的产品标识。没有系统接管时，落地站将浏览器重定向到对应的 Support 页面。工单编号、凭证和未提交的表单内容不经过落地站。云朵信使图形源自 Support 的 `MailCloud.vue`，原生资源目录随包携带同一图形的 SVG。
+
+发布时先验证落地站回退和 Support 的 `/.well-known/apple-app-site-association` 返回 200 JSON，再用签名包在设备上从备忘录点击链接，检查冷启动、已登录工单、访客链接和未安装回退。App 内嵌网页不显示唤起按钮。
+
 ## 2026-12-16 单页反馈与可选诊断
 
 当前源码采用单页私密反馈，旧流程记录仅用于追溯。主入口、帮助和截屏快捷入口共用一份表单，描述为 5 到 4000 个 UTF-16 单元。邮件、微信、复制环境和独立日志上传在“诊断与支持”。独立上传仍需登录，沿用原 API 和支持编号。分享扩展不读取宿主日志。

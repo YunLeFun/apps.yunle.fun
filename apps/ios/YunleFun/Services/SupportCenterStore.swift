@@ -7,6 +7,8 @@ import Foundation
 final class SupportCenterStore: ObservableObject {
     @Published private(set) var board: [SupportBoardItem] = []
     @Published private(set) var boardCursor: String?
+    @Published private var savedTickets: SupportPage<SupportTicketDetail.Ticket>?
+    var tickets: SupportPage<SupportTicketDetail.Ticket>? { isCurrent ? savedTickets : nil }
     @Published private var savedDashboard: SupportDashboard?
     @Published private var savedReceipt: SupportFeedbackReceipt?
     @Published private var connected: SupportAccess?
@@ -39,7 +41,7 @@ final class SupportCenterStore: ObservableObject {
     func identityChanged() {
         close()
         operationID = UUID(); scope = accountAccess.boundary
-        connected = nil; savedDashboard = nil; savedReceipt = nil
+        connected = nil; savedDashboard = nil; savedReceipt = nil; savedTickets = nil
         error = nil; needsConsent = false; isLoading = false; isSubmitting = false; hasLoaded = false
         lastSubmission = []; submissionKey = UUID().uuidString
     }
@@ -48,7 +50,7 @@ final class SupportCenterStore: ObservableObject {
         attachment = .none; retrySnapshot = nil
         operationID = UUID()
         if let connected { revoke(connected) }
-        connected = nil; savedDashboard = nil; savedReceipt = nil
+        connected = nil; savedDashboard = nil; savedReceipt = nil; savedTickets = nil
         isLoading = false; isSubmitting = false
     }
 
@@ -57,13 +59,23 @@ final class SupportCenterStore: ObservableObject {
         guard !isSubmitting else { return }
         let boundary = scope, operation = UUID()
         operationID = operation; isLoading = true; error = nil; needsConsent = false
-        if !more { hasLoaded = false; savedDashboard = nil }
+        if !more { hasLoaded = false; savedDashboard = nil; savedTickets = nil }
         defer { if operationID == operation { isLoading = false } }
         do {
             switch destination {
+            case .tickets:
+                guard boundary.uid != nil else { break }
+                let access = try await connection(boundary: boundary, operation: operation, consent: consent)
+                try check(boundary, operation)
+                connected = access
+                let page = try await service.tickets(cursor: more ? savedTickets?.nextCursor : nil, access: access)
+                try check(boundary, operation)
+                let existing = savedTickets?.items ?? []
+                let ids = Set(existing.map(\.id))
+                savedTickets = .init(items: existing + page.items.filter { !ids.contains($0.id) }, nextCursor: page.nextCursor)
             case .board:
                 if !more { board = []; boardCursor = nil }
-                let page = try await service.board(cursor: more ? boardCursor : nil)
+                let page = try await service.board(cursor: more ? boardCursor : nil, product: product)
                 try check(boundary, operation)
                 let previousIDs = Set(board.map(\.id))
                 board = more ? board + page.items.filter { !previousIDs.contains($0.id) } : page.items

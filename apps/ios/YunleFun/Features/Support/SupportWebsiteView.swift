@@ -8,7 +8,10 @@ struct SupportWebsiteView: View {
     @StateObject private var model: SupportCenterStore
     @Environment(\.dismiss) private var dismiss
 
-    init(accounts: AccountStore) {
+    private let url: URL
+
+    init(accounts: AccountStore, url: URL? = nil) {
+        self.url = url ?? SupportConfiguration(productID: "www", appName: "云乐坊").url(for: .help)!
         self.accounts = accounts
         _model = StateObject(wrappedValue: SupportCenterStore(accounts: accounts))
     }
@@ -16,7 +19,7 @@ struct SupportWebsiteView: View {
     var body: some View {
         ZStack {
             if accounts.user == nil || model.access != nil {
-                SupportBrowserView(page: SupportBrowserPage(url: SupportConfiguration(productID: "www", appName: "云乐坊").url(for: .help)!, access: model.access))
+                SupportBrowserView(page: SupportBrowserPage(url: url, access: model.access))
             } else {
                 NavigationStack {
                     List {

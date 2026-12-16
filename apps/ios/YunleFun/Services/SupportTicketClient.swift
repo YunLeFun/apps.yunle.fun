@@ -33,9 +33,19 @@ struct SupportTicketClient {
             scoped = HTTPCookie.cookies(withResponseHeaderFields: headers, for: response.url!).filter { validCookie($0, name: "__Host-ylf-ticket-" + id) }
             guard scoped.count == 1 else { throw SupportTicketError.invalidResponse }
         }
+        return try await read(id, product: receipt.productId, cookies: scoped)
+    }
+
+    func openAccountTicket(_ id: String, cookies: [HTTPCookie]) async throws -> SupportTicketSnapshot {
+        let scoped = cookies.filter { validCookie($0, name: SupportFeedbackClient.userCookieName) }
+        guard SupportFeedbackClient.identifier(id), scoped.count == 1 else { throw SupportTicketError.invalidResponse }
+        return try await read(id, product: nil, cookies: scoped)
+    }
+
+    private func read(_ id: String, product: String?, cookies scoped: [HTTPCookie]) async throws -> SupportTicketSnapshot {
         let (data, _) = try await request("api/v1/tickets/" + id, cookies: scoped)
         let detail: SupportTicketDetail = try decode(data)
-        guard detail.ticket.id == id, detail.ticket.productId == receipt.productId,
+        guard detail.ticket.id == id, product == nil || detail.ticket.productId == product,
               detail.messages.count <= 1000, Set(detail.messages.map(\.id)).count == detail.messages.count,
               detail.messages.allSatisfy({ SupportFeedbackClient.identifier($0.id) && ["you", "team"].contains($0.author) && $0.content.utf8.count <= 100_000 }) else {
             throw SupportTicketError.invalidResponse

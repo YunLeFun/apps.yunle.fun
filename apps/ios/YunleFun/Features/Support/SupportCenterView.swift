@@ -11,6 +11,11 @@ struct SupportCenterView: View {
     @State private var isImportingScreenshots = false
     @State private var pendingSubmission: SubmissionDraft?
     @State private var product = "www"
+    @State private var requestedTicket: String?
+    @Environment(\.dismiss) private var dismiss
+    private let openedFromLink: Bool
+    private let boardProduct: String?
+    private var filter: String? { destination == .board ? boardProduct : managedProduct }
     @State private var managedProduct: String?
     @State private var category = "problem"
     @State private var browser: SupportBrowserPage?
@@ -42,10 +47,26 @@ struct SupportCenterView: View {
     }
 
     init(logs: DiagnosticLogStore, accounts: AccountStore, initialIssueDescription: String = "",
-         service: SupportCenterServing = SupportCenterService()) {
+         entry: SupportLink? = nil, service: SupportCenterServing = SupportCenterService()) {
         self.logs = logs
         self.accounts = accounts
-        _destination = State(initialValue: .compose)
+        openedFromLink = entry != nil
+        switch entry ?? .compose(nil) {
+        case .compose(let product):
+            _product = State(initialValue: product ?? "www")
+            _destination = State(initialValue: .compose)
+            boardProduct = nil
+        case .tickets(let id):
+            _requestedTicket = State(initialValue: id)
+            _destination = State(initialValue: .tickets)
+            boardProduct = nil
+        case .board(let product):
+            boardProduct = product
+            _destination = State(initialValue: .board)
+        case .roadmap:
+            boardProduct = nil
+            _destination = State(initialValue: .board)
+        }
         _description = State(initialValue: initialIssueDescription)
         _screenshots = State(initialValue: [])
         _model = StateObject(wrappedValue: SupportCenterStore(accounts: accounts, service: service))
@@ -54,23 +75,33 @@ struct SupportCenterView: View {
     var body: some View {
         Form {
             if destination == .compose {
+                if model.receipt == nil {
+                    HStack(spacing: 12) {
+                        Label("反馈仅发给应用维护者", systemImage: "lock.fill")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        Image("MailCloud").resizable().scaledToFit().frame(width: 100).accessibilityHidden(true)
+                    }
+                    .listRowBackground(Color.accentColor.opacity(0.08))
+                }
                 TestFlightFeedbackSection(appName: "云乐坊", isTestFlight: isTestFlight)
                     .accessibilityIdentifier("feedback.testflight")
             } else {
-                Button("返回反馈表单") { destination = .compose }
+                Button("返回反馈表单") { requestedTicket = nil; destination = .compose }
             }
             if let error = model.error {
                 Section {
                     Text(error).accessibilityIdentifier("support.center.error")
                     if model.needsConsent {
-                        Button("允许使用当前账号") { Task { await model.load(destination, product: managedProduct, consent: true) } }
+                        Button("允许使用当前账号") { Task { await model.load(destination, product: filter, consent: true) } }
                     } else {
-                        Button("重试连接") { Task { await model.load(destination, product: managedProduct) } }
+                        Button("重试连接") { Task { await model.load(destination, product: filter) } }
                     }
                 }
             }
             switch destination {
             case .compose: compose
+            case .tickets: tickets
             case .board: board
             case .manage: management
             }
@@ -79,6 +110,11 @@ struct SupportCenterView: View {
         .navigationTitle(destination == .compose ? "反馈与建议" : destination.title)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
+            if openedFromLink {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("完成") { dismiss() }.disabled(model.isSubmitting || isImportingScreenshots)
+                }
+            }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if descriptionFocused {
                     Button { descriptionFocused = false } label: { Label("收起键盘", systemImage: "keyboard.chevron.compact.down") }
@@ -116,11 +152,18 @@ struct SupportCenterView: View {
             }
             Button("取消", role: .cancel) { pendingShareClear = nil }
         } message: { _ in Text("只清除本机保存的访问链接，不会删除支持中心的工单。") }
-        .task(id: loadID) { await model.load(destination, product: managedProduct) }
+        .task(id: loadID) { await model.load(destination, product: filter) }
         .loadingOverlay(model.isLoading, hasContent: model.hasLoaded || destination == .compose, label: "正在连接支持中心") {
-            await model.load(destination, product: managedProduct)
+            await model.load(destination, product: filter)
+        }
+        .onChange(of: model.access?.userID) { _ in
+            if let ticket = requestedTicket, let access = model.access, access.userID != nil, destination == .tickets {
+                requestedTicket = nil
+                nativeTicket = SupportTicketPage(ticketID: ticket, access: access)
+            }
         }
         .onChange(of: accounts.identityGeneration) { _ in
+            if !showLogin { requestedTicket = nil }
             browser = nil; nativeTicket = nil; confirmSubmit = false; description = ""; managedProduct = nil
             screenshotPreview = nil
             screenshots = []
@@ -164,7 +207,7 @@ struct SupportCenterView: View {
         .onChange(of: model.receipt?.id) { if $0 != nil { screenshots = []; snapshot = nil; description = "" } }
         .onChange(of: confirmSubmit) { if !$0 { pendingSubmission = nil } }
         .id(accounts.identityGeneration)
-        .interactiveDismissDisabled(model.isSubmitting)
+        .interactiveDismissDisabled(model.isSubmitting || isImportingScreenshots)
         .navigationBarBackButtonHidden(model.isSubmitting)
         .onDisappear { if !showTools && !showWebsite && browser == nil && nativeTicket == nil && screenshotPreview == nil { model.close() } }
     }
@@ -185,7 +228,7 @@ struct SupportCenterView: View {
 
     @ViewBuilder private var supportLinks: some View {
         Section {
-            if accounts.user != nil { Button("我的反馈") { open(path: "tickets") } }
+            if accounts.user != nil { Button("我的反馈") { destination = .tickets } }
             Button { descriptionFocused = false; showTools = true } label: {
                 Label("诊断与支持", systemImage: "stethoscope")
             }.accessibilityIdentifier("feedback.tools")
@@ -205,7 +248,7 @@ struct SupportCenterView: View {
             .disabled(model.isSubmitting)
     }
 
-    private var loadID: String { "\(accounts.identityGeneration)|\(destination.rawValue)|\(managedProduct ?? "")" }
+    private var loadID: String { "\(accounts.identityGeneration)|\(destination.rawValue)|\(filter ?? "")" }
 
     @ViewBuilder private var compose: some View {
         if let receipt = model.receipt {
@@ -261,6 +304,32 @@ struct SupportCenterView: View {
         }
     }
 
+    @ViewBuilder private var tickets: some View {
+        if accounts.user == nil {
+            Section {
+                Text("请使用提交反馈时的账号登录。访客请打开保存的私密链接。")
+                Button("登录云乐坊") { showLogin = true }
+            }
+        } else if let page = model.tickets, let access = model.access {
+            Section {
+                if page.items.isEmpty { Text("还没有工单").foregroundStyle(.secondary) }
+                ForEach(page.items, id: \.id) { ticket in
+                    Button {
+                        nativeTicket = SupportTicketPage(ticketID: ticket.id, access: access)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(ticket.title).foregroundStyle(.primary)
+                            Text("\(SupportProduct.title(ticket.productId)) · \(ticket.statusTitle)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if page.nextCursor != nil {
+                    Button("加载更多工单") { Task { await model.load(.tickets, more: true) } }.disabled(model.isLoading)
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var board: some View {
         Section {
             if model.hasLoaded && model.board.isEmpty { Text("暂时没有公开需求。").foregroundStyle(.secondary) }
@@ -270,7 +339,7 @@ struct SupportCenterView: View {
                 } label: { boardRow(item) }
             }
             if model.boardCursor != nil {
-                Button("加载更多需求") { Task { await model.load(.board, more: true) } }.disabled(model.isLoading)
+                Button("加载更多需求") { Task { await model.load(.board, product: boardProduct, more: true) } }.disabled(model.isLoading)
             }
         } header: { Text("公开需求与产品进展") }
         footer: { Text("查看大家关心的问题。投票与完整路线图可在支持中心网页中继续。") }

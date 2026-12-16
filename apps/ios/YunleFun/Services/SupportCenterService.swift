@@ -5,7 +5,8 @@ protocol SupportCenterServing: Sendable {
     func connect(identity: AuthorizedAccount?, consent: Bool) async throws -> SupportAccess
     func disconnect(_ access: SupportAccess) async throws
     func attach(_ snapshot: FeedbackDiagnostics, ticketID: String, access: SupportAccess) async throws
-    func board(cursor: String?) async throws -> SupportPage<SupportBoardItem>
+    func board(cursor: String?, product: String?) async throws -> SupportPage<SupportBoardItem>
+    func tickets(cursor: String?, access: SupportAccess) async throws -> SupportPage<SupportTicketDetail.Ticket>
     func dashboard(product: String?, cursor: String?, access: SupportAccess) async throws -> SupportDashboard
     func submit(product: String, category: String, description: String, screenshots: [FeedbackScreenshot], key: String,
                 access: SupportAccess) async throws -> SupportFeedbackReceipt
@@ -45,8 +46,17 @@ struct SupportCenterService: SupportCenterServing {
         return SupportAccess(userID: identity.userID, csrfToken: connected.csrfToken, cookies: cookies)
     }
 
-    func board(cursor: String?) async throws -> SupportPage<SupportBoardItem> {
-        let (page, _): (SupportPage<SupportBoardItem>, [HTTPCookie]) = try await request("api/v1/feedback", query: ["cursor": cursor])
+    func tickets(cursor: String?, access: SupportAccess) async throws -> SupportPage<SupportTicketDetail.Ticket> {
+        guard access.userID != nil else { throw SupportCenterError.unauthorized }
+        let (page, _): (SupportPage<SupportTicketDetail.Ticket>, [HTTPCookie]) = try await request(
+            "api/v1/tickets", query: ["cursor": cursor], access: access)
+        guard page.items.count <= 100, Set(page.items.map(\.id)).count == page.items.count,
+              page.items.allSatisfy({ Self.identifier($0.id) }) else { throw SupportCenterError.invalidResponse }
+        return page
+    }
+
+    func board(cursor: String?, product: String? = nil) async throws -> SupportPage<SupportBoardItem> {
+        let (page, _): (SupportPage<SupportBoardItem>, [HTTPCookie]) = try await request("api/v1/feedback", query: ["cursor": cursor, "product": product])
         guard page.items.count <= 100, Set(page.items.map(\.id)).count == page.items.count,
               page.items.allSatisfy({ Self.identifier($0.id) && $0.voteCount >= 0 }) else { throw SupportCenterError.invalidResponse }
         return page

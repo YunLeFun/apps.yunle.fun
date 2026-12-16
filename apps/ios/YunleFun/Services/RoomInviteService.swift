@@ -244,6 +244,41 @@ struct SocialNotice: Decodable, Identifiable {
     let reward: Reward?
 }
 
+/// Retain only the first page for each group, including successful empty results.
+@MainActor
+final class InvitePageCache<Item: Decodable> {
+    private(set) var page: RoomInvitePage<Item>?
+    private var updatedAt: Date?
+
+    func store(_ page: RoomInvitePage<Item>, now: Date = Date()) {
+        self.page = page
+        updatedAt = now
+    }
+
+    func isFresh(now: Date = Date()) -> Bool {
+        guard let updatedAt else { return false }
+        return (0..<30).contains(now.timeIntervalSince(updatedAt))
+    }
+
+    func invalidate() { updatedAt = nil }
+}
+
+@MainActor
+final class FriendDirectoryCache {
+    private var groups: [FriendGroup: InvitePageCache<RoomInviteFriend>] = [:]
+
+    func pages(for group: FriendGroup) -> InvitePageCache<RoomInviteFriend> {
+        if let cached = groups[group] { return cached }
+        let cache = InvitePageCache<RoomInviteFriend>()
+        groups[group] = cache
+        return cache
+    }
+
+    func invalidate() {
+        for cache in groups.values { cache.invalidate() }
+    }
+}
+
 enum FriendGroup: String, CaseIterable {
     case mutual, following, followers, recent
     var title: String {

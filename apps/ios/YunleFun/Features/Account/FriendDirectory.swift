@@ -68,7 +68,9 @@ struct FriendDirectory: View {
             if group == .recent {
                 PlaymateList(search: search)
             } else {
+                let cache = accounts.friendDirectory.pages(for: group)
                 RoomInviteList(emptyTitle: "暂无\(group.title)", emptyIcon: "person.2", fetch: fetch,
+                               cache: cache,
                                filter: { (friend: RoomInviteFriend) in
                     search.isEmpty || [friend.nickname, friend.login ?? "", friend.id].contains { $0.localizedStandardContains(search) }
                 }) { (friend: RoomInviteFriend, _) in
@@ -77,13 +79,13 @@ struct FriendDirectory: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(friend.nickname).font(.headline)
                                 if let login = friend.login { Text("@\(login)").font(.subheadline).foregroundStyle(.secondary) }
-                                if let playing = friend.playing {
+                                if cache.isFresh(), let playing = friend.playing {
                                     Label(playing ? "游戏中" : "在线", systemImage: playing ? "gamecontroller" : "circle.fill")
                                         .font(.caption).foregroundStyle(.green)
                                 }
                             }
                         }
-                        if let code = friend.inviteCode, NativeGameRoomIntent.validCode(code),
+                        if cache.isFresh(), let code = friend.inviteCode, NativeGameRoomIntent.validCode(code),
                            let room = try? NativeGameRoomIntent(input: code), let joinRoom {
                             Button("加入") { joinRoom(room) }.buttonStyle(.bordered)
                                 .accessibilityLabel("加入\(friend.nickname)的公开房间")

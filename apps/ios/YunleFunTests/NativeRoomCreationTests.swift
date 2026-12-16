@@ -30,6 +30,57 @@ final class NativeRoomCreationLiveTests: XCTestCase {
 }
 
 final class NativeRoomCreationServiceTests: XCTestCase {
+    @MainActor func testFriendDirectoryKeepsEmptyResultsAndInvalidatesGroups() {
+        let directory = FriendDirectoryCache()
+        let start = Date()
+        let mutual = directory.pages(for: .mutual)
+        XCTAssertNil(mutual.page)
+        mutual.store(RoomInvitePage(items: [], nextSkip: nil, repliesEnabled: nil), now: start)
+        XCTAssertTrue(directory.pages(for: .mutual).isFresh(now: start.addingTimeInterval(29)))
+        XCTAssertFalse(mutual.isFresh(now: start.addingTimeInterval(30)))
+        XCTAssertEqual(mutual.page?.items.count, 0)
+
+        let following = directory.pages(for: .following)
+        XCTAssertNil(following.page)
+        following.store(RoomInvitePage(items: [], nextSkip: nil, repliesEnabled: nil), now: start)
+        directory.invalidate()
+        XCTAssertFalse(mutual.isFresh(now: start))
+        XCTAssertFalse(following.isFresh(now: start))
+        XCTAssertNotNil(following.page)
+    }
+
+    @MainActor func testFriendDirectoryReentrySkipsFreshFetchAndSilentlyRetriesStalePage() async throws {
+        let cache = FriendDirectoryCache().pages(for: .mutual)
+        let friend = RoomInviteFriend(userId: "player", login: nil, nickname: "云友")
+        cache.store(RoomInvitePage(items: [friend], nextSkip: 20, repliesEnabled: nil))
+        var requests: [Int] = []
+        var displayed: [String] = []
+        func list() -> some View {
+            RoomInviteList(emptyTitle: "暂无互关好友", emptyIcon: "person.2", fetch: { skip in
+                requests.append(skip)
+                throw RoomInviteError.unavailable
+            }, cache: cache) { friend, _ in
+                Text(friend.nickname).onAppear { displayed.append(friend.id) }
+            }
+        }
+        let previous = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: try XCTUnwrap(previous?.windowScene))
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        window.rootViewController = UIHostingController(rootView: list())
+        window.makeKeyAndVisible()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(displayed, ["player"])
+        XCTAssertTrue(requests.isEmpty)
+
+        cache.invalidate()
+        window.rootViewController = UIHostingController(rootView: list())
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(requests, [0])
+        XCTAssertEqual(displayed, ["player", "player"])
+        XCTAssertEqual(cache.page?.nextSkip, 20)
+    }
+
     @MainActor func testPlaymatesAreBoundedAndAccountScoped() throws {
         let name = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))

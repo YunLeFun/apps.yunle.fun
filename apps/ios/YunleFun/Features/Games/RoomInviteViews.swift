@@ -392,57 +392,69 @@ struct RoomInviteList<Item: Identifiable & Decodable, Row: View>: View {
     let emptyIcon: String
     let fetch: (Int) async throws -> RoomInvitePage<Item>
     var actionError: String? = nil
+    var cache: InvitePageCache<Item>? = nil
     var filter: (Item) -> Bool = { _ in true }
     @ViewBuilder let row: (Item, Bool) -> Row
 
-    @State private var items: [Item] = []
-    @State private var repliesEnabled = false
-    @State private var nextSkip: Int? = 0
-    @State private var isLoading = false
+    @State private var loaded: RoomInvitePage<Item>?
+    @State private var loadingSkip: Int?
     @State private var loadError: String?
+    @State private var retrySkip = 0
+
+    private var page: RoomInvitePage<Item>? { loaded ?? cache?.page }
 
     var body: some View {
+        let items = page?.items ?? []
+        let matches = items.filter(filter)
         List {
             if let actionError { Text(actionError).foregroundStyle(.red) }
-            ForEach(items.filter(filter)) { item in row(item, repliesEnabled) }
-            if !items.isEmpty && !items.contains(where: filter) {
+            ForEach(matches) { item in row(item, page?.repliesEnabled == true) }
+            if !items.isEmpty && matches.isEmpty {
                 Text("当前列表没有匹配的用户").foregroundStyle(.secondary)
             }
-            if isLoading {
-                ProgressView("正在载入…")
-            } else if let loadError {
-                Text(loadError).foregroundStyle(.secondary)
-                Button("重试") { Task { await load() } }
-            } else if let nextSkip, nextSkip > 0 {
-                Button("加载更多") { Task { await load() } }
-            } else if items.isEmpty, nextSkip == nil {
+            if items.isEmpty, page != nil, page?.nextSkip == nil {
                 Label(emptyTitle, systemImage: emptyIcon).foregroundStyle(.secondary)
             }
+            if let loadError {
+                Text(loadError).foregroundStyle(.secondary)
+                Button("重试") { Task { await load(skip: retrySkip) } }
+            } else if let next = page?.nextSkip, next > 0 {
+                Button("加载更多") { Task { await load(skip: next) } }
+                    .opacity(loadingSkip == next ? 0 : 1)
+                    .disabled(loadingSkip != nil)
+                    .overlay { LoadingIndicator(isLoading: loadingSkip == next, label: "正在加载更多") }
+            }
         }
-        .task { await load() }
-        .refreshable { await load(reset: true) }
+        .task {
+            if let cache {
+                guard !cache.isFresh() else { return }
+            } else if loaded != nil { return }
+            await load(skip: 0, silent: page != nil)
+        }
+        .loadingOverlay(loadingSkip == 0, hasContent: page != nil) { await load(skip: 0) }
     }
 
-    private func load(reset: Bool = false) async {
-        guard !isLoading, let skip = reset ? 0 : nextSkip else { return }
-        isLoading = true
+    private func load(skip: Int, silent: Bool = false) async {
+        guard loadingSkip == nil else { return }
+        loadingSkip = skip
         loadError = nil
-        defer { isLoading = false }
+        defer { loadingSkip = nil }
         do {
-            let page = try await fetch(skip)
+            let result = try await fetch(skip)
             try Task.checkCancellation()
-            repliesEnabled = page.repliesEnabled == true
-            if skip == 0 { items = page.items }
-            else {
+            if skip == 0 {
+                cache?.store(result)
+                loaded = result
+            } else {
+                let items = page?.items ?? []
                 let existing = Set(items.map(\.id))
-                items.append(contentsOf: page.items.filter { !existing.contains($0.id) })
+                loaded = RoomInvitePage(items: items + result.items.filter { !existing.contains($0.id) },
+                                        nextSkip: result.nextSkip, repliesEnabled: result.repliesEnabled)
             }
-            nextSkip = page.nextSkip
         } catch {
-            if !Task.isCancelled {
-                if reset { nextSkip = 0 }
-                loadError = roomInviteErrorMessage(error)
-            }
+            guard !Task.isCancelled, !silent else { return }
+            retrySkip = skip
+            loadError = roomInviteErrorMessage(error)
         }
     }
 }

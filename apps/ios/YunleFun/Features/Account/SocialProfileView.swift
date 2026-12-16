@@ -111,7 +111,7 @@ struct SocialProfileView: View {
                 } footer: {
                     if profile.userId != accounts.user?.id { Text("互相关注后即可互相邀请加入房间。") }
                 }
-            } else if message == nil { ProgressView("正在读取公开资料") }
+            }
             if let message {
                 Section {
                     Text(message).foregroundStyle(.secondary)
@@ -119,6 +119,7 @@ struct SocialProfileView: View {
                 }
             }
         }
+        .loadingOverlay(profile == nil && message == nil, label: "正在读取公开资料")
         .navigationTitle("个人主页").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $login) { LoginView() }
         .task(id: "\(accounts.identityGeneration)-\(identifier)-\(retry)") {
@@ -146,6 +147,7 @@ struct SocialProfileView: View {
                 try await access.perform(boundary: boundary) { identity in
                     try await service.setFollowing(following, id: user.userId, identity: identity)
                 }
+                accounts.friendDirectory.invalidate()
             }
             relation = try await access.perform(boundary: boundary) { identity in
                 try await service.relation(to: user.userId, identity: identity)

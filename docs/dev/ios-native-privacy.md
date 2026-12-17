@@ -60,4 +60,4 @@ Apple 的[数据使用声明说明](https://developer.apple.com/documentation/bu
 
 “诊断与支持”内的“自动发送异常摘要”与工单附件相互独立，默认关闭，选择按设备应用保留。开启后上传产品代号、故障类别、版本、构建号和随机事件号。系统崩溃及卡顿可附主程序构建 UUID 与最多三个代码偏移，便于本机匹配符号；旧授权不会自动升级。关闭会停止订阅、清除本地待发队列并取消未完成的请求。已接收的摘要在 CLS 保留 14 天。应用不附加账号、设备标识、完整堆栈、URL、工单或日志正文。接收端只把来源地址用于短期限流，网络入口沿用现有访问日志策略。
 
-清单增加 CrashData 和 PerformanceData，用于应用功能，不作跟踪。发布前核对 App Store 隐私问卷、隐私政策与真机 MetricKit 交付。采集边界与频率见 [YunleDiagnostics](../../apps/ios/SupportKit/YunleDiagnostics/README.md)。
+清单增加 CrashData 和 PerformanceData，用于应用功能，不作跟踪。发布前核对 App Store 隐私问卷、隐私政策与真机 MetricKit 交付。采集边界与频率见 [YunleDiagnostics](https://github.com/YunLeFun/apps.yunle.fun/blob/main/apps/ios/SupportKit/README.md)。

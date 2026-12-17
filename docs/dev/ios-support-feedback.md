@@ -18,7 +18,7 @@ iOS 网页的打开按钮走已有的 `https://apps.yunle.fun/ulink/support/{con
 
 本地每个身份分区保留最近 7 天、最多 500 条，重写时不超过 128 KiB。10 秒内连续相同事件跳过写入。读取旧文件仍允许原 8 MiB 上限，损坏文件不会被覆盖。未激活的身份分区在下次激活时整理。独立日志和随单诊断是两种不同数据范围。
 
-其他 App 见 [YunleFeedback 接入说明](../../apps/ios/SupportKit/README.md)。生产 Support 已执行 PostgreSQL 表及角色迁移，已部署诊断接口和清理调度。旧服务不支持附件时工单仍有效。修复时显式查询单张工单的方式见 Support 仓库 docs/ticket-automation.md。
+其他 App 见 [YunleFeedback 接入说明](https://github.com/YunLeFun/apps.yunle.fun/blob/main/apps/ios/SupportKit/README.md)。生产 Support 已执行 PostgreSQL 表及角色迁移，已部署诊断接口和清理调度。旧服务不支持附件时工单仍有效。修复时显式查询单张工单的方式见 Support 仓库 docs/ticket-automation.md。
 
 云乐坊 iOS 0.2.0（27），源码 `8bac2de`，已通过 Apple 校验并进入云乐坊 TestFlight 内测组。生产已验证访客工单创建、幂等补传、跨访客隔离、过期清理，以及云居同步失败的请求编号与 CLS 记录匹配。
 

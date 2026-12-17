@@ -1,3 +1,4 @@
+import YunleAuth
 import Foundation
 
 enum WalletEnvironment: Sendable {
@@ -46,17 +47,15 @@ struct WalletService: WalletServing {
         try value.validate(); return value
     }
     func transactions(skip: Int, limit: Int, identity: AuthorizedAccount) async throws -> CoinLedgerPage {
-        guard skip >= 0, skip <= 1_000_000, (1...100).contains(limit) else { throw WalletError.invalidInput }
-        let page: CoinLedgerPage = try await request(
-            "v1/billing/transactions",
-            method: "GET",
-            query: [URLQueryItem(name: "skip", value: String(skip)), URLQueryItem(name: "limit", value: String(limit))],
-            identity: identity
-        )
-        guard page.items.count <= limit, Set(page.items.map(\.id)).count == page.items.count,
-              page.nextSkip == nil || (page.items.count == limit && page.nextSkip == skip + limit) else { throw WalletError.invalidResponse }
-        for item in page.items { try item.validate(owner: identity.userID) }
-        return page
+        do {
+            return try await YunleLedger.listCoinTransactions(expectedUID: identity.userID, skip: skip, limit: limit) { path, query in
+                try await request(path, method: "GET", query: query, identity: identity)
+            }
+        } catch YunleLedger.Failure.invalidInput {
+            throw WalletError.invalidInput
+        } catch YunleLedger.Failure.invalidResponse {
+            throw WalletError.invalidResponse
+        }
     }
     func verify(transactionID: String, identity: AuthorizedAccount) async throws -> IapVerificationReceipt {
         guard transactionID.range(of: #"^[0-9]{1,32}$"#, options: .regularExpression) != nil else { throw WalletError.invalidInput }

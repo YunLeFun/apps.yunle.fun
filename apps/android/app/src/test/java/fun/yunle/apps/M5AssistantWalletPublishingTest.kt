@@ -22,6 +22,7 @@ import `fun`.yunle.apps.publishing.PublishingException
 import `fun`.yunle.apps.publishing.PublishingService
 import `fun`.yunle.apps.publishing.PublishingValue
 import `fun`.yunle.apps.publishing.SavedApplicationDraft
+import `fun`.yunle.apps.wallet.title
 import `fun`.yunle.apps.wallet.PurchaseAccountToken
 import `fun`.yunle.apps.wallet.PurchaseOwnershipJournal
 import `fun`.yunle.apps.wallet.WalletError

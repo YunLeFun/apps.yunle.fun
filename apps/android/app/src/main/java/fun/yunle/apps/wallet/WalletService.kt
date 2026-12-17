@@ -1,6 +1,7 @@
 package `fun`.yunle.apps.wallet
 
 import android.content.Context
+import `fun`.yunle.auth.YunleLedger
 import `fun`.yunle.apps.account.AccountException
 import `fun`.yunle.apps.account.AuthorizedAccount
 import `fun`.yunle.apps.account.YunleAuthService
@@ -101,59 +102,17 @@ internal data class WalletSnapshot(
     }
 }
 
-internal data class CoinLedgerEntry(
-    val id: String,
-    val userId: String,
-    val type: String,
-    val amount: Long,
-    val balanceAfter: Long,
-    val createdAtMillis: Long,
-    val appId: String?,
-) {
-    val title: String
-        get() = when (type) {
-            "recharge" -> "充值"
-            "consume" -> "消费"
-            "refund" -> "退款"
-            "gift" -> "赠送"
-            else -> "账务调整"
-        }
+internal typealias CoinLedgerEntry = `fun`.yunle.auth.YunleCoinTransaction
+internal typealias CoinLedgerPage = `fun`.yunle.auth.YunleCoinPage
 
-    fun validate(owner: String) {
-        if (id.isEmpty() ||
-            id.length > 200 ||
-            userId != owner ||
-            amount !in -MAX_SAFE_INT..MAX_SAFE_INT ||
-            balanceAfter !in 0L..MAX_SAFE_INT ||
-            createdAtMillis !in 0L..MAX_WALLET_TIMESTAMP
-        ) {
-            throw WalletException(WalletError.INVALID_RESPONSE)
-        }
+internal val CoinLedgerEntry.title: String
+    get() = when (type) {
+        "recharge" -> "充值"
+        "consume" -> "消费"
+        "refund" -> "退款"
+        "gift" -> "赠送"
+        else -> "账务调整"
     }
-
-    companion object {
-        fun fromJson(json: JSONObject, owner: String): CoinLedgerEntry {
-            return CoinLedgerEntry(
-                id = json.readString("_id") ?: json.readString("id")
-                    ?: throw WalletException(WalletError.INVALID_RESPONSE),
-                userId = json.readString("userId") ?: throw WalletException(WalletError.INVALID_RESPONSE),
-                type = json.readString("type") ?: throw WalletException(WalletError.INVALID_RESPONSE),
-                amount = readStrictLongValue(json.opt("amount"))
-                    ?: throw WalletException(WalletError.INVALID_RESPONSE),
-                balanceAfter = readStrictLongValue(json.opt("balanceAfter"))
-                    ?: throw WalletException(WalletError.INVALID_RESPONSE),
-                createdAtMillis = readStrictLongValue(json.opt("createdAt"))
-                    ?: throw WalletException(WalletError.INVALID_RESPONSE),
-                appId = json.readString("appId"),
-            ).also { it.validate(owner) }
-        }
-    }
-}
-
-internal data class CoinLedgerPage(
-    val items: List<CoinLedgerEntry>,
-    val nextSkip: Int?,
-)
 
 internal data class WalletReconciliation(
     val reconciled: Int,
@@ -191,34 +150,15 @@ internal class WalletService(
     }
 
     override suspend fun transactions(skip: Int, limit: Int, identity: AuthorizedAccount): CoinLedgerPage {
-        if (skip !in 0..1_000_000 || limit !in 1..100) {
-            throw WalletException(WalletError.INVALID_INPUT)
+        return try {
+            YunleLedger.listCoinTransactions(identity.userID, skip, limit) { path ->
+                requestJson(path = path, method = "GET", identity = identity)
+            }
+        } catch (error: YunleLedger.InvalidPage) {
+            throw WalletException(WalletError.INVALID_RESPONSE, error)
+        } catch (error: IllegalArgumentException) {
+            throw WalletException(WalletError.INVALID_INPUT, error)
         }
-        val json = requestJson(
-            path = "/v1/billing/transactions?skip=$skip&limit=$limit",
-            method = "GET",
-            identity = identity,
-        )
-        val arr = json.optJSONArray("items") ?: throw WalletException(WalletError.INVALID_RESPONSE)
-        if (arr.length() > limit) throw WalletException(WalletError.INVALID_RESPONSE)
-        val items = (0 until arr.length()).map { idx ->
-            val obj = arr.optJSONObject(idx) ?: throw WalletException(WalletError.INVALID_RESPONSE)
-            CoinLedgerEntry.fromJson(obj, identity.userID)
-        }
-        if (items.map { it.id }.toSet().size != items.size) {
-            throw WalletException(WalletError.INVALID_RESPONSE)
-        }
-        val nextSkip = if (json.has("nextSkip") && !json.isNull("nextSkip")) {
-            val valLong = readStrictLongValue(json.opt("nextSkip"))
-                ?: throw WalletException(WalletError.INVALID_RESPONSE)
-            valLong.toInt()
-        } else {
-            null
-        }
-        if (nextSkip != null && (items.size != limit || nextSkip != skip + limit)) {
-            throw WalletException(WalletError.INVALID_RESPONSE)
-        }
-        return CoinLedgerPage(items = items, nextSkip = nextSkip)
     }
 
     override suspend fun reconcile(identity: AuthorizedAccount): WalletReconciliation {

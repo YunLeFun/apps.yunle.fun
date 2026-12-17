@@ -22,6 +22,10 @@ apply from: "variables.gradle"
 allprojects {
     repositories {
         google()
+        maven {
+            url = uri("https://raw.githubusercontent.com/YunLeFun/ylf/maven")
+            content { includeModule("fun.yunle", "auth") }
+        }
         mavenCentral()
     }
 }

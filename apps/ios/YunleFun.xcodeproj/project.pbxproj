@@ -30,7 +30,7 @@
 		0F243332071C572AC9E221EC /* SupportCenterService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51EE269900107246745FAE36 /* SupportCenterService.swift */; };
 		0FB56381F1921909B983D623 /* SharedFeedbackHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C346395F39658CFC7D5E4A /* SharedFeedbackHistory.swift */; };
 		1024383943FDCCF2140B20E3 /* AssistantComposerUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F32BA8D789C73F249A3CECD5 /* AssistantComposerUITests.swift */; };
-		1039E0265896C5E44C75297C /* YunleSupportUI in Frameworks */ = {isa = PBXBuildFile; productRef = 522E6B73DE49C6DAC31CCFBB /* YunleSupportUI */; };
+		1039E0265896C5E44C75297C /* YunleAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 18D4BC76B02AEA43844EAADC /* YunleAuth */; };
 		11E75B15B1D9EBAC219DC6A4 /* ApplicationIconImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75B3D92D4DF1E4235BAD0269 /* ApplicationIconImage.swift */; };
 		12F19CEB1C7B14B992439A8A /* ShareFeedbackComposerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF5D2D001488D9A5E7696A93 /* ShareFeedbackComposerTests.swift */; };
 		13840EE4625AC49CE03B115E /* ApplicationEditorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5435F9767CA269FED208A87 /* ApplicationEditorModel.swift */; };
@@ -143,7 +143,7 @@
 		77DE7704A79285285579CDD5 /* SupportCenterStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70721D183B3994216AA79E00 /* SupportCenterStore.swift */; };
 		78A8F1CF7A1931B58CA3DC15 /* NativeConversationCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5E2BF518AC942C251D22264 /* NativeConversationCard.swift */; };
 		794A9FE13E6C51E6A60BD410 /* SupportProduct.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63BCB7C588DAF9AC83B4B230 /* SupportProduct.swift */; };
-		79EC0B1E483FC76671A0ABC2 /* YunleFeedback in Frameworks */ = {isa = PBXBuildFile; productRef = E33BF170379DB471E1A41378 /* YunleFeedback */; };
+		79EC0B1E483FC76671A0ABC2 /* SwiftDraw in Frameworks */ = {isa = PBXBuildFile; productRef = 85FBE316A2D2381404760C36 /* SwiftDraw */; };
 		7A689F95F6C6E5993F401DE4 /* DiagnosticUploadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3261B982CF049195ACEA8DF2 /* DiagnosticUploadStore.swift */; };
 		7BA512FE3B15E4993719B361 /* ApplicationDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6839C305AE0E672008B91F6 /* ApplicationDetailView.swift */; };
 		7C19C95FCB7718F203CB0AC6 /* ConversationCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 141F746F1312A792BEA1D507 /* ConversationCard.swift */; };
@@ -296,6 +296,7 @@
 		E20938681ED5D7ED227D63B1 /* HomeBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347F44B3B4DD4B972358FA5 /* HomeBackup.swift */; };
 		E3133EDB3D07D144D0C1F0D8 /* SharedFeedbackReceiptsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21DF72EB9600B55AB2FCC643 /* SharedFeedbackReceiptsSection.swift */; };
 		E46DB6FAAF203B521A02BABE /* NativeGameCatalogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D14FBCE9244CEEC16436E2D0 /* NativeGameCatalogStore.swift */; };
+		E4A70B80F60D3EBEFBA04C9E /* YunleFeedback in Frameworks */ = {isa = PBXBuildFile; productRef = E33BF170379DB471E1A41378 /* YunleFeedback */; };
 		E52932B73D1AE665E6D0C1A2 /* WeChatAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECFA939B22E7BFDB572DCA97 /* WeChatAuthorization.swift */; };
 		E555E2B7FEA9E70B5E6DFD10 /* ShareFeedbackComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B1AE67FA7E92998DA8D6C82 /* ShareFeedbackComposer.swift */; };
 		E61BD9BFC57587D7E84D2108 /* WalletTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F7E20307BE7EBBCC7D47FED /* WalletTests.swift */; };
@@ -311,7 +312,7 @@
 		F1A9E5FAE84A037C09C9FF34 /* SharedFeedbackTestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D5304555374B6DC00769774 /* SharedFeedbackTestSupport.swift */; };
 		F1E0E62FFE18CE8B96C323E0 /* SupportTicketClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36855356A2046EAAACB64AEA /* SupportTicketClientTests.swift */; };
 		F20ED261239F0C4FEC5EA205 /* AssistantTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DB5DA2365D8E76A88C4B1B2 /* AssistantTests.swift */; };
-		F3C4B5F560E8C4B29449D494 /* SwiftDraw in Frameworks */ = {isa = PBXBuildFile; productRef = 85FBE316A2D2381404760C36 /* SwiftDraw */; };
+		F3C4B5F560E8C4B29449D494 /* YunleSupportUI in Frameworks */ = {isa = PBXBuildFile; productRef = 522E6B73DE49C6DAC31CCFBB /* YunleSupportUI */; };
 		F5222E055A08472CF10571CD /* ContentStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC1B63E1B44278210C81D0B6 /* ContentStateView.swift */; };
 		F5841204C33E6BD2EFCC37BE /* ApplicationCacheRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 052782C967F7135283504C11 /* ApplicationCacheRepository.swift */; };
 		F6598053617B0A9ED5DA9E50 /* ScreenshotFeedbackPromptStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FD9D9AA87AFECCDE39A15EF /* ScreenshotFeedbackPromptStateTests.swift */; };
@@ -727,9 +728,10 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				1039E0265896C5E44C75297C /* YunleSupportUI in Frameworks */,
-				F3C4B5F560E8C4B29449D494 /* SwiftDraw in Frameworks */,
-				79EC0B1E483FC76671A0ABC2 /* YunleFeedback in Frameworks */,
+				1039E0265896C5E44C75297C /* YunleAuth in Frameworks */,
+				F3C4B5F560E8C4B29449D494 /* YunleSupportUI in Frameworks */,
+				79EC0B1E483FC76671A0ABC2 /* SwiftDraw in Frameworks */,
+				E4A70B80F60D3EBEFBA04C9E /* YunleFeedback in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1422,6 +1424,7 @@
 			);
 			name = YunleFun;
 			packageProductDependencies = (
+				18D4BC76B02AEA43844EAADC /* YunleAuth */,
 				522E6B73DE49C6DAC31CCFBB /* YunleSupportUI */,
 				85FBE316A2D2381404760C36 /* SwiftDraw */,
 				E33BF170379DB471E1A41378 /* YunleFeedback */,
@@ -2785,7 +2788,7 @@
 			repositoryURL = "https://github.com/YunLeFun/ylf.git";
 			requirement = {
 				kind = revision;
-				revision = 1db79cfec2f85032f8e86cb5618412d73e5ba90a;
+				revision = 904c4e42a5f87a7729d81b7c4552124f9435ab08;
 			};
 		};
 		B3AE4B42E91B9B660AACF645 /* XCRemoteSwiftPackageReference "SwiftDraw" */ = {
@@ -2799,6 +2802,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		18D4BC76B02AEA43844EAADC /* YunleAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 90D473C95402B634FCAD77AC /* XCRemoteSwiftPackageReference "ylf" */;
+			productName = YunleAuth;
+		};
 		522E6B73DE49C6DAC31CCFBB /* YunleSupportUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 90D473C95402B634FCAD77AC /* XCRemoteSwiftPackageReference "ylf" */;

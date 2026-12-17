@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `fun`.yunle.apps.account.AccountStore
 import `fun`.yunle.apps.wallet.CoinLedgerEntry
+import `fun`.yunle.apps.wallet.title
 import `fun`.yunle.apps.wallet.BillingProvider
 import `fun`.yunle.apps.wallet.WalletError
 import `fun`.yunle.apps.wallet.WalletServing

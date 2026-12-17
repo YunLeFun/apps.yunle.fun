@@ -1,3 +1,4 @@
+import YunleAuth
 import Foundation
 
 enum WalletError: Error, Equatable, AccountRequestFailure {
@@ -34,28 +35,14 @@ struct WalletSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-struct CoinLedgerEntry: Decodable, Identifiable, Equatable, Sendable {
-    let id: String
-    let userId: String
-    let type: String
-    let amount: Int64
-    let balanceAfter: Int64
-    let createdAt: Double
-    let appId: String?
-    enum CodingKeys: String, CodingKey { case id = "_id"; case userId, type, amount, balanceAfter, createdAt, appId }
+typealias CoinLedgerEntry = YunleCoinTransaction
+typealias CoinLedgerPage = YunleCoinPage
+
+extension YunleCoinTransaction {
     var title: String {
         switch type { case "recharge": return "充值"; case "consume": return "消费"; case "refund": return "退款"; case "gift": return "赠送"; default: return "账务调整" }
     }
-    var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
-    func validate(owner: String) throws {
-        guard !id.isEmpty, id.utf16.count <= 200, userId == owner,
-              (-9_007_199_254_740_991...9_007_199_254_740_991).contains(amount), balanceAfter >= 0, balanceAfter <= 9_007_199_254_740_991,
-              createdAt.isFinite, (0...253_402_300_799_000).contains(createdAt) else { throw WalletError.invalidResponse }
-    }
-}
-struct CoinLedgerPage: Decodable, Sendable {
-    let items: [CoinLedgerEntry]
-    let nextSkip: Int?
+    var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
 }
 struct WalletReconciliation: Decodable, Sendable {
     let reconciled: Int

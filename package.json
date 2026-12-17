@@ -48,7 +48,7 @@
   },
   "devDependencies": {
     "@antfu/eslint-config": "^8.3.0",
-    "eslint": "^10.14.0",
+    "eslint": "^10.16.0",
     "eslint-plugin-format": "^2.0.1"
   }
 }

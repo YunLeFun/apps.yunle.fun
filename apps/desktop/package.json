@@ -66,15 +66,15 @@
     "@yunlefun/app-core": "workspace:*",
     "@yunlefun/ui": "0.0.6",
     "electron": "44.9.1",
-    "eslint": "^10.14.0",
-    "nuxt": "4.6.4",
+    "eslint": "^10.16.0",
+    "nuxt": "4.7.1",
     "typescript": "5.9.3",
-    "vite": "8.3.5",
-    "vite-electron": "npm:vite@8.3.5",
-    "vitest": "^5.1.0",
-    "vue": "3.5.44",
+    "vite": "8.4.4",
+    "vite-electron": "npm:vite@8.4.4",
+    "vitest": "^5.1.2",
+    "vue": "3.5.47",
     "vue-router": "5.4.0",
-    "vue-tsc": "3.3.13"
+    "vue-tsc": "3.4.0"
   },
   "desktop": {
     "appId": "fun.yunle.desktop",

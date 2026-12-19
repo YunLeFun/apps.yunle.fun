@@ -636,6 +636,11 @@ class WebViewController: UIViewController {
         controller.addUserScript(WKUserScript(
             source: YunleHostBridgeScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if onGameLifecycleMessage != nil {
+            if let localOrigin = LocalGameServer.activeLoopbackOrigin, gameLifecycleOrigin == localOrigin {
+                let originString = localOrigin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                controller.addUserScript(WKUserScript(source: "window.__ylfGameHostLocalOrigin='\(originString)';",
+                                                      injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
             #if DEBUG
             if gameLifecycleOrigin?.absoluteString == "http://127.0.0.1:18146/" {
                 controller.addUserScript(WKUserScript(source: "window.__ylfGameHostPreviewOrigin='http://127.0.0.1:18146';",
@@ -650,6 +655,7 @@ class WebViewController: UIViewController {
                 let origin = message.frameInfo.securityOrigin
                 let expected = self.gameLifecycleOrigin ?? URL(string: "https://play.yunle.fun/")!
                 var allowed = expected.absoluteString == "https://play.yunle.fun/"
+                    || (LocalGameServer.activeLoopbackOrigin != nil && expected == LocalGameServer.activeLoopbackOrigin)
                 #if DEBUG
                 allowed = allowed || expected.absoluteString == "http://127.0.0.1:18146/"
                 #endif
@@ -853,6 +859,16 @@ class WebViewController: UIViewController {
     func markGameReady() {
         gameDidReportReady = true
         hideLaunchLoading(animated: true)
+    }
+
+    func enableLocalLifecycleOrigin(_ origin: URL) {
+        gameLifecycleOrigin = origin
+        let originString = origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        webView?.configuration.userContentController.addUserScript(WKUserScript(
+            source: "window.__ylfGameHostLocalOrigin='\(originString)';",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
     }
 
     private func hideLaunchLoading(animated: Bool = true) {

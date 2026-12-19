@@ -15,7 +15,7 @@ struct YunleFunApp: App {
     @StateObject private var assistantRollout = AssistantRolloutStore()
     @StateObject private var diagnostics: DiagnosticLogStore
     @StateObject private var games: NativeGameCatalogStore
-    @StateObject private var gameResources = NativeGameResourceCache()
+    @StateObject private var gameResources: NativeGameResourceCache
     @StateObject private var gameHistory: NativeGameHistoryStore
     @UIApplicationDelegateAdaptor(InviteAppDelegate.self) private var appDelegate
     @StateObject private var playmates: RecentPlaymates
@@ -37,6 +37,9 @@ struct YunleFunApp: App {
         let catalog = CatalogStore(deferCacheRead: true)
         let library = HomeLibrary(accountID: initialAccountID)
         let runtime = NativeWebRuntime()
+        let gameResources = NativeGameResourceCache()
+        runtime.configureGameResources(gameResources)
+        _gameResources = StateObject(wrappedValue: gameResources)
         let games = NativeGameCatalogStore(bundledData: { NativeGameCatalogService.bundledData() }, deferSnapshot: true)
         let gameHistory = NativeGameHistoryStore()
         let gameRooms = NativeGameRoomStore(registeredGameIDs: Set(games.games.map(\.gameId)))

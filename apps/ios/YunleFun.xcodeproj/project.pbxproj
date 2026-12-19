@@ -47,6 +47,7 @@
 		1F5F73A0F59C9A5815949699 /* CatalogIconStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8462DB412BD143E95517ED4F /* CatalogIconStoreTests.swift */; };
 		2009E98802053BCA31C84DEE /* WalletPresentationLiveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95BE967444DF7CA0826745D3 /* WalletPresentationLiveTests.swift */; };
 		210C63C7D7A887626042B1E1 /* YunleFunApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 139EACD28A83C9489BD6029B /* YunleFunApp.swift */; };
+		214B4C4899743D9650D5E973 /* LocalGameServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 849FDF06AA2C2CBE0CF12EB8 /* LocalGameServer.swift */; };
 		22E47851937ABBE2AB80A4AB /* SupportContactSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2F4BE10630069215F3D5809 /* SupportContactSection.swift */; };
 		23E77173AD963E565B10E175 /* ApplicationReviewsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EB1D242C1F6C89C2FD05A47 /* ApplicationReviewsView.swift */; };
 		24B65B870CD388A89957E9C1 /* LegacyImportStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19F2D789B008EC5171A62D72 /* LegacyImportStore.swift */; };
@@ -100,6 +101,7 @@
 		49F62B1EF97143198C12EB06 /* NativePublicRoomsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1634679F48696AB8AC0A6619 /* NativePublicRoomsView.swift */; };
 		4AD5AD668F5130158F2A94A3 /* AssistantRoomCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CADC4D4CDBB51D38073DD9A /* AssistantRoomCardView.swift */; };
 		4AE75AA08CC708A36C832BCE /* NativeRoomCreationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07B15D776CC60E3A8AAEDA14 /* NativeRoomCreationService.swift */; };
+		4B0281546DFA69B180FB2784 /* NativeGameOfflineStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07456FA547E43358A64838BF /* NativeGameOfflineStore.swift */; };
 		4B5A4F8C7003E1903923A6F9 /* YunleHostBridgeScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39A858BE7FDDE85EF674323F /* YunleHostBridgeScript.swift */; };
 		4B67B3796BC859AA55EDBECD /* ApplicationShareCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B149DA84317A18D3A0730BEE /* ApplicationShareCatalogView.swift */; };
 		4BC70F438EEDFC27D965E124 /* AssistantVisualTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03692F87094D368033C4A0DF /* AssistantVisualTests.swift */; };
@@ -295,6 +297,7 @@
 		E067005EF5C5E53C5FDCC18B /* ApplicationCacheDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA8E6A4FB2F8992204C1F9DB /* ApplicationCacheDownloader.swift */; };
 		E20938681ED5D7ED227D63B1 /* HomeBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = C347F44B3B4DD4B972358FA5 /* HomeBackup.swift */; };
 		E3133EDB3D07D144D0C1F0D8 /* SharedFeedbackReceiptsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21DF72EB9600B55AB2FCC643 /* SharedFeedbackReceiptsSection.swift */; };
+		E3DDF78C89640F853E043287 /* LocalGameServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6895A54A92E12B5FE5971B17 /* LocalGameServerTests.swift */; };
 		E46DB6FAAF203B521A02BABE /* NativeGameCatalogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D14FBCE9244CEEC16436E2D0 /* NativeGameCatalogStore.swift */; };
 		E4A70B80F60D3EBEFBA04C9E /* YunleFeedback in Frameworks */ = {isa = PBXBuildFile; productRef = E33BF170379DB471E1A41378 /* YunleFeedback */; };
 		E52932B73D1AE665E6D0C1A2 /* WeChatAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECFA939B22E7BFDB572DCA97 /* WeChatAuthorization.swift */; };
@@ -407,6 +410,7 @@
 		044EEB65D428F912A3FD4988 /* ScannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerTests.swift; sourceTree = "<group>"; };
 		04EA7203D9CBBC97514C9EE4 /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
 		052782C967F7135283504C11 /* ApplicationCacheRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCacheRepository.swift; sourceTree = "<group>"; };
+		07456FA547E43358A64838BF /* NativeGameOfflineStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGameOfflineStore.swift; sourceTree = "<group>"; };
 		07B15D776CC60E3A8AAEDA14 /* NativeRoomCreationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeRoomCreationService.swift; sourceTree = "<group>"; };
 		07E8BA15000F0663C8B3815B /* ApplicationIconSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationIconSource.swift; sourceTree = "<group>"; };
 		0976CA2D31E288FE255100AD /* DeveloperProfileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperProfileStore.swift; sourceTree = "<group>"; };
@@ -533,6 +537,7 @@
 		643B9A5E32C5015ADA4D2572 /* LegacyImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyImportTests.swift; sourceTree = "<group>"; };
 		649991C384C04C94924C632F /* SharedScreenshotImporterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedScreenshotImporterTests.swift; sourceTree = "<group>"; };
 		67734F7A82BF89CCF204CDB8 /* ApplicationCacheAutomaticUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCacheAutomaticUpdateTests.swift; sourceTree = "<group>"; };
+		6895A54A92E12B5FE5971B17 /* LocalGameServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalGameServerTests.swift; sourceTree = "<group>"; };
 		689DAEF73DD6293F5CEF194C /* FeedbackChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeedbackChannel.swift; sourceTree = "<group>"; };
 		68A0E51542E203BB9145187F /* DiscoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoveryView.swift; sourceTree = "<group>"; };
 		6927C9A9D32EDF41CC95AEBD /* GameArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameArtwork.swift; sourceTree = "<group>"; };
@@ -567,6 +572,7 @@
 		8356600EF2C46252EFFEE984 /* ApplicationBenchmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationBenchmarks.swift; sourceTree = "<group>"; };
 		838F22A64C2B019D2A43DD41 /* DiagnosticUploadStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiagnosticUploadStoreTests.swift; sourceTree = "<group>"; };
 		8462DB412BD143E95517ED4F /* CatalogIconStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogIconStoreTests.swift; sourceTree = "<group>"; };
+		849FDF06AA2C2CBE0CF12EB8 /* LocalGameServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalGameServer.swift; sourceTree = "<group>"; };
 		854B2FE14142DE985EA73CAF /* HomeScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeScreen.swift; sourceTree = "<group>"; };
 		8651E87AAAA0AFE076B0D00E /* HomeBackupsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeBackupsView.swift; sourceTree = "<group>"; };
 		86EB319B999E3EF70CC7ED24 /* NativeGameLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGameLifecycleTests.swift; sourceTree = "<group>"; };
@@ -804,6 +810,7 @@
 				406175AD7F2531EA795BA37E /* HomeSyncTests.swift */,
 				5F8B3C154BFAA042DAAA85DF /* HostIdentitySessionsTests.swift */,
 				643B9A5E32C5015ADA4D2572 /* LegacyImportTests.swift */,
+				6895A54A92E12B5FE5971B17 /* LocalGameServerTests.swift */,
 				63AEABB76F5959C8CEAC15A1 /* NativeApplicationMenuTests.swift */,
 				399C035B40FF1C5F90775FD8 /* NativeGameDeferredLaunchTests.swift */,
 				86EB319B999E3EF70CC7ED24 /* NativeGameLifecycleTests.swift */,
@@ -1232,10 +1239,12 @@
 				BC75C21416D5A4D232A8B92D /* KeychainAccountVault.swift */,
 				19F2D789B008EC5171A62D72 /* LegacyImportStore.swift */,
 				251D23F319A863999BC3D62E /* LegacyLocalDataReader.swift */,
+				849FDF06AA2C2CBE0CF12EB8 /* LocalGameServer.swift */,
 				127991F075F358384B0E8DB4 /* NativeConversationCardService.swift */,
 				D14FBCE9244CEEC16436E2D0 /* NativeGameCatalogStore.swift */,
 				E3020EE0925B0F80800EED73 /* NativeGameHistoryStore.swift */,
 				C615049D4421E7BEA44130C0 /* NativeGameHostEnvironment.swift */,
+				07456FA547E43358A64838BF /* NativeGameOfflineStore.swift */,
 				EA283D3485FAB5BF247F763D /* NativeGameResourceCache.swift */,
 				ABDFCD812CABADCC882733A5 /* NativeGameRoomStore.swift */,
 				AF0A726971DE6E4DF923E36B /* NativePublicRoomStore.swift */,
@@ -1729,6 +1738,7 @@
 				C7B7B58EA3C86AA5193B9162 /* LegacyLocalData.swift in Sources */,
 				C2246BE0E696678BFE1CF3C2 /* LegacyLocalDataReader.swift in Sources */,
 				0E07AC436622BC7C8F3A1D0E /* LegacyMigrationView.swift in Sources */,
+				214B4C4899743D9650D5E973 /* LocalGameServer.swift in Sources */,
 				5B96680135BF27ED34DDA8A2 /* LoginView.swift in Sources */,
 				B7F304B652EA60375B86DDA5 /* MeView.swift in Sources */,
 				AD8BA6831805FFDCF0436F16 /* Motion.swift in Sources */,
@@ -1745,6 +1755,7 @@
 				007A0041219ECC335DB7ACD7 /* NativeGameHostEnvironment.swift in Sources */,
 				361A0CAC8D64F307013AEC99 /* NativeGameLifecycle.swift in Sources */,
 				BE9E2C54AC7955696511427B /* NativeGameLoginCoordinator.swift in Sources */,
+				4B0281546DFA69B180FB2784 /* NativeGameOfflineStore.swift in Sources */,
 				36A131FCAFB45D6933B0E8CB /* NativeGameResourceCache.swift in Sources */,
 				57A82CA9B4299EA78A72745A /* NativeGameResourcesView.swift in Sources */,
 				EA170EB2A1DE13D75CE851DF /* NativeGameRoomStore.swift in Sources */,
@@ -1901,6 +1912,7 @@
 				BF37AC3F5C0ADDB1D2E85368 /* HomeSyncTests.swift in Sources */,
 				00A93EACF04D72910025811C /* HostIdentitySessionsTests.swift in Sources */,
 				69FD12419C6D76F962CAC022 /* LegacyImportTests.swift in Sources */,
+				E3DDF78C89640F853E043287 /* LocalGameServerTests.swift in Sources */,
 				0EB4E8C774EAA0FD9001B691 /* NativeApplicationMenuTests.swift in Sources */,
 				E859A5622E32D19D74A5C20C /* NativeGameDeferredLaunchTests.swift in Sources */,
 				B8B1064CA875416391454944 /* NativeGameLifecycleTests.swift in Sources */,

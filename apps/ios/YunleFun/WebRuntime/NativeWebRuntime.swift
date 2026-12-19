@@ -1,3 +1,4 @@
+import Network
 import OSLog
 import SwiftUI
 import UIKit
@@ -50,6 +51,10 @@ final class NativeWebRuntime: ObservableObject {
     }
     private var gameContexts: [String: GameContext] = [:]
     private var registeredGames: [String: NativeGame] = [:]
+    private weak var gameResources: NativeGameResourceCache?
+    private var localServerAppID: String?
+    private var pathMonitor: NWPathMonitor?
+    private var isNetworkSatisfied = true
     // Keep the current principal's named stores alive between resource
     // preparation and game creation. Releasing the last store owner here can
     // tear down its network session while the next WebView is reading cache.
@@ -121,12 +126,26 @@ final class NativeWebRuntime: ObservableObject {
         memoryObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
         ) { [weak self] _ in Task { @MainActor in self?.releasePausedSessions() } }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            Task { @MainActor [weak self] in
+                self?.isNetworkSatisfied = satisfied
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "fun.yunle.apps.runtime-reachability"))
+        pathMonitor = monitor
         // Also cover a previous process exiting between local logout and its
         // asynchronous cookie cleanup. The first new session must start clean.
         resetIdentity()
     }
 
+    func configureGameResources(_ cache: NativeGameResourceCache) {
+        self.gameResources = cache
+    }
+
     deinit {
+        pathMonitor?.cancel()
         if let memoryObserver { NotificationCenter.default.removeObserver(memoryObserver) }
     }
 
@@ -257,28 +276,105 @@ final class NativeWebRuntime: ObservableObject {
         return identifier
     }
 
+    private func offlineFallbackPlayApplication() -> CloudApplication {
+        CloudApplication(id: "play", name: "云乐坊间", websiteUrl: "https://play.yunle.fun",
+                         isOfficial: true, accessMode: "public", audience: "public", isPublic: true)
+    }
+
+    func openChaosParty(_ game: NativeGame, catalog: CatalogStore, library: HomeLibrary) {
+        guard let mode = game.mode(id: "local") else { return }
+        openGame(game, mode: mode, catalog: catalog, library: library, pathOverride: "/games/chaos-athletics/party")
+    }
+
+    func openChaosLanHost(_ game: NativeGame, catalog: CatalogStore, library: HomeLibrary) {
+        invalidateOpenRequest()
+        guard !isClearingIdentity else {
+            issue = RuntimeIssue(title: "正在切换账号", message: "请稍后再开启局域网主机。")
+            return
+        }
+        guard game.gameId == "chaos-athletics",
+              let cache = gameResources,
+              cache.hasOfflineBundle(gameID: game.gameId) else {
+            issue = RuntimeIssue(title: "请先下载离线游戏包", message: "离线局域网主持需要先把《胡闹云动会》缓存到本机，断网也能给手机提供手柄页面。")
+            return
+        }
+        let market = catalog.application(id: game.appId)
+        let applicationID = market?.id ?? game.appId
+        if sessions[applicationID] != nil {
+            issue = RuntimeIssue(title: "游戏仍在运行", message: "请先在当前游戏菜单中结束对局，再启动局域网大屏主机。",
+                                 recovery: sessionRecovery(for: applicationID))
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let server = try await LocalGameServer.shared.startLanParty(gameID: game.gameId, store: cache.offlineStore)
+                guard let joinURL = server.controllerJoinURL, let hostToken = server.hostToken else {
+                    LocalGameServer.shared.stop()
+                    self.issue = RuntimeIssue(title: "无法启动局域网主机", message: "未能生成局域网扫码地址，请检查 Wi-Fi 或个人热点。")
+                    return
+                }
+                let launchID = UUID()
+                var components = URLComponents(url: server.loopbackOrigin.appendingPathComponent("games/chaos-athletics/lan"), resolvingAgainstBaseURL: false)!
+                components.queryItems = [
+                    URLQueryItem(name: "ylfLaunchId", value: launchID.uuidString),
+                    URLQueryItem(name: "ylfGameId", value: game.gameId),
+                    URLQueryItem(name: "ylfMode", value: "local"),
+                    URLQueryItem(name: "lanJoin", value: joinURL.absoluteString),
+                    URLQueryItem(name: "lanToken", value: hostToken),
+                ]
+                guard let url = components.url else {
+                    LocalGameServer.shared.stop()
+                    return
+                }
+                let play = catalog.application(id: "play") ?? self.offlineFallbackPlayApplication()
+                var app = market
+                    ?? CloudApplication(id: game.appId, name: "\(game.name) · 局域网主机", description: game.description,
+                                        websiteUrl: url.absoluteString, logo: game.iconURL, category: "游戏", isOfficial: true)
+                app.websiteUrl = url.absoluteString
+                let principal = self.profileAccountID.map(WebProfileRepository.Principal.account) ?? .guest
+                let profileApplication = NativeGameHostEnvironment.previewProfileApplication ?? play
+                _ = try? self.webProfiles.snapshot(for: principal, application: app)
+                self.localServerAppID = app.id
+                self.gameContexts[app.id] = GameContext(gameID: game.gameId, modeID: "local", launchID: launchID,
+                    launchURL: url, profileApplication: profileApplication,
+                    messageOrigin: server.loopbackOrigin, orientation: "landscape", identity: self.identityReset)
+                self.gameSessionStatuses[game.gameId] = NativeGameSessionStatus(gameID: game.gameId, modeID: "local",
+                    launchID: launchID, startedAt: ProcessInfo.processInfo.systemUptime)
+                self.present(app, url: url, catalog: catalog, library: library)
+            } catch {
+                LocalGameServer.shared.stop()
+                self.issue = RuntimeIssue(title: "无法启动局域网主机", message: error.localizedDescription)
+            }
+        }
+    }
+
     /// These explicit first-party catalog entries use Play's registered host
     /// scope. Existing per-game stores remain attached to their original game;
     /// neither cookies nor saved games are copied or silently overwritten.
-    func openGame(_ game: NativeGame, mode: NativeGameMode, catalog: CatalogStore, library: HomeLibrary) {
+    func openGame(_ game: NativeGame, mode: NativeGameMode, catalog: CatalogStore, library: HomeLibrary, pathOverride: String? = nil) {
         invalidateOpenRequest()
         guard !isClearingIdentity else {
             issue = RuntimeIssue(title: "正在切换账号", message: "请稍后再打开游戏。")
             return
         }
         guard game.matchesFirstRelease else { return }
+        let offlineReady = !mode.requiresNetwork && (gameResources?.hasOfflineBundle(gameID: game.gameId) == true)
         do {
             try game.validate()
-            let destination = try game.launchURL(for: mode)
-            guard let play = catalog.application(id: "play"), play.runtimeScope == "public", play.canOpenAsGuest,
-                  play.launchURL?.host?.lowercased() == "play.yunle.fun" else {
+            let baseDestination = try game.launchURL(for: mode)
+            let destination = pathOverride.flatMap { URL(string: "https://play.yunle.fun\($0)") } ?? baseDestination
+            let catalogPlay = catalog.application(id: "play")
+            guard let play = (catalogPlay?.runtimeScope == "public" && catalogPlay?.canOpenAsGuest == true && catalogPlay?.launchURL?.host?.lowercased() == "play.yunle.fun")
+                ? catalogPlay
+                : (offlineReady ? offlineFallbackPlayApplication() : nil) else {
                 issue = RuntimeIssue(title: "暂时无法打开游戏", message: "请先刷新工坊中的云乐坊间应用资料，再试一次。")
                 return
             }
             let market = catalog.application(id: game.appId)
             let applicationID = market?.id ?? game.appId
             if let active = gameContexts.first(where: { sessions[$0.key] != nil && resolvedGameID($0.value) == game.gameId }) {
-                guard active.value.modeID == mode.id else {
+                guard active.value.modeID == mode.id, pathOverride == nil || active.value.launchURL.path == pathOverride else {
                     issue = RuntimeIssue(title: "游戏仍在运行", message: "可以返回当前游戏继续，或在游戏菜单中结束后再切换玩法。",
                                          recovery: sessionRecovery(for: active.key))
                     return
@@ -318,6 +414,27 @@ final class NativeWebRuntime: ObservableObject {
             guard let canonicalURL = NativeGameLaunchURL.addingContext(to: destination, launchID: launchID,
                                                               gameID: game.gameId, modeID: mode.id) else {
                 throw NativeGameError.invalidLaunch
+            }
+            if offlineReady && !isNetworkSatisfied, let cache = gameResources {
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    do {
+                        let server = try await LocalGameServer.shared.startLoopback(gameID: game.gameId, store: cache.offlineStore)
+                        var localParts = URLComponents(url: server.loopbackOrigin.appendingPathComponent(String(destination.path.dropFirst())), resolvingAgainstBaseURL: false)!
+                        localParts.queryItems = URLComponents(url: canonicalURL, resolvingAgainstBaseURL: false)?.queryItems
+                        guard let localURL = localParts.url else { return }
+                        self.localServerAppID = app.id
+                        self.gameContexts[app.id] = GameContext(gameID: game.gameId, modeID: mode.id, launchID: launchID,
+                            launchURL: localURL, profileApplication: profileApplication,
+                            messageOrigin: server.loopbackOrigin, orientation: mode.orientation, identity: self.identityReset)
+                        self.gameSessionStatuses[game.gameId] = NativeGameSessionStatus(gameID: game.gameId, modeID: mode.id,
+                            launchID: launchID, startedAt: ProcessInfo.processInfo.systemUptime)
+                        self.present(app, url: localURL, catalog: catalog, library: library)
+                    } catch {
+                        self.issue = RuntimeIssue(title: "离线启动失败", message: error.localizedDescription)
+                    }
+                }
+                return
             }
             let url = NativeGameHostEnvironment.transportURL(canonicalURL)
             gameContexts[app.id] = GameContext(gameID: game.gameId, modeID: mode.id, launchID: launchID,
@@ -785,6 +902,27 @@ final class NativeWebRuntime: ObservableObject {
                     }
                     if let game = self.gameContexts[app.id] {
                         guard self.identityReset == game.identity, self.sessions[app.id]?.browser === controller else { return }
+                        if game.modeID != "online", url.host != "127.0.0.1",
+                           let cache = self.gameResources, cache.hasOfflineBundle(gameID: game.gameID) {
+                            controller.initialContentFailure = { [weak self, weak controller] web in
+                                guard let self, let controller, self.identityReset == identity,
+                                      self.sessions[app.id]?.browser === controller else { return }
+                                Task { @MainActor [weak self, weak controller] in
+                                    guard let self, let controller else { return }
+                                    guard let server = try? await LocalGameServer.shared.startLoopback(gameID: game.gameID, store: cache.offlineStore) else { return }
+                                    var localParts = URLComponents(url: server.loopbackOrigin.appendingPathComponent(String(url.path.dropFirst())), resolvingAgainstBaseURL: false)!
+                                    localParts.queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+                                    guard let localURL = localParts.url else { return }
+                                    self.localServerAppID = app.id
+                                    controller.enableLocalLifecycleOrigin(server.loopbackOrigin)
+                                    self.gameContexts[app.id] = GameContext(gameID: game.gameID, modeID: game.modeID,
+                                        launchID: game.launchID, launchURL: localURL,
+                                        profileApplication: game.profileApplication,
+                                        messageOrigin: server.loopbackOrigin, orientation: game.orientation, identity: game.identity)
+                                    web.load(URLRequest(url: localURL))
+                                }
+                            }
+                        }
                         // Game resources use the selected persistent WebKit
                         // network cache. Never load an archived gameplay page.
                         self.applicationCache.sessionStarted(app, revision: nil)
@@ -969,6 +1107,10 @@ final class NativeWebRuntime: ObservableObject {
             session.browser.cancelPendingAuthorizations()
             session.presentation.presentingViewController?.dismiss(animated: false)
         }
+        if localServerAppID != nil {
+            LocalGameServer.shared.stop()
+            localServerAppID = nil
+        }
         sessions.removeAll()
         gameContexts.removeAll()
         gameSessionStatuses.removeAll()
@@ -986,6 +1128,10 @@ final class NativeWebRuntime: ObservableObject {
     }
 
     private func removeSession(_ app: CloudApplication) {
+        if localServerAppID == app.id {
+            LocalGameServer.shared.stop()
+            localServerAppID = nil
+        }
         if let game = gameContexts.removeValue(forKey: app.id) { gameSessionStatuses[game.gameID] = nil }
         applicationCache.sessionEnded(applications.first(where: { $0.id == app.id }) ?? app)
         sessions.removeValue(forKey: app.id)?.browser.cancelPendingAuthorizations()

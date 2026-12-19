@@ -61,7 +61,10 @@ targets:
         YunleFeedbackAppGroup: $(FEEDBACK_APP_GROUP)
         UILaunchScreen: {}
         NSCameraUsageDescription: 用于扫描房间邀请、云应用和个人工坊二维码。
+        NSLocalNetworkUsageDescription: 用于在局域网内作为离线大屏主机，让同一 Wi-Fi 或热点下的手机扫码加入派对游戏。
         NSPhotoLibraryAddUsageDescription: 用于将你选择的房间二维码和应用分享卡片存储到照片。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         LSApplicationQueriesSchemes: [weixin, weixinULAPI, weixinURLParamsAPI]
         CFBundleURLTypes:
           - CFBundleTypeRole: Editor

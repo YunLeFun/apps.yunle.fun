@@ -289,8 +289,15 @@ struct AppRootView: View {
                 ApplicationUnavailableView(application: application).environmentObject(library)
             }
             .sheet(item: $gameResourcePreparation) { selection in
-                NativeGameResourcesView(selection: selection, cache: gameResources)
-                    .environmentObject(accounts)
+                NativeGameResourcesView(
+                    selection: selection,
+                    cache: gameResources,
+                    startLanHost: { game in
+                        gameResourcePreparation = nil
+                        runtime.openChaosLanHost(game, catalog: catalog, library: library)
+                    }
+                )
+                .environmentObject(accounts)
             }
             .sheet(item: $roomCreation, onDismiss: {
                 let result = createdRoom
@@ -385,6 +392,14 @@ struct AppRootView: View {
                       onRoom: { requestGameLaunch(.room($0)) }, rooms: gameRooms,
                       fallback: { runtime.openGameFallback($0, catalog: catalog, library: library) },
                       prepareResources: prepareGameResources,
+                      openChaosParty: { runtime.openChaosParty($0, catalog: catalog, library: library) },
+                      startLanHost: { game in
+                          if gameResources.hasOfflineBundle(gameID: game.gameId) {
+                              runtime.openChaosLanHost(game, catalog: catalog, library: library)
+                          } else {
+                              prepareGameResources(game)
+                          }
+                      },
                       createRoom: { requestGameLaunch(.createRoom(gameID: $0)) })
                 .navigationDestination(for: CloudApplication.self) { ApplicationDetailView(application: $0) }
                 .navigationDestination(for: NativeGameRoomInvitation.self) { invitation in
@@ -502,7 +517,15 @@ struct AppRootView: View {
             deferGameLaunch(action)
             return
         }
-        if accountRestorationInProgress || (action.needsPlayCatalog && NativeGameDeferredLaunchCoordinator.waitsForCatalog(
+        let needsOfflineSkip: Bool
+        if case .game(let selected, let selectedMode) = action,
+           !selectedMode.requiresNetwork,
+           gameResources.hasOfflineBundle(gameID: selected.gameId) {
+            needsOfflineSkip = true
+        } else {
+            needsOfflineSkip = false
+        }
+        if accountRestorationInProgress || (!needsOfflineSkip && action.needsPlayCatalog && NativeGameDeferredLaunchCoordinator.waitsForCatalog(
             hasPlay: catalog.application(id: "play") != nil, isLoading: catalog.isLoading)) {
             deferGameLaunch(action)
             return

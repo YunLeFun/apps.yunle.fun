@@ -10,6 +10,7 @@ struct NativeGameResourcePreparation: Identifiable {
 struct NativeGameResourcesView: View {
     let selection: NativeGameResourcePreparation
     @ObservedObject var cache: NativeGameResourceCache
+    var startLanHost: ((NativeGame) -> Void)? = nil
     @EnvironmentObject private var accounts: AccountStore
     @Environment(\.dismiss) private var dismiss
     @State private var confirmClear = false
@@ -20,6 +21,9 @@ struct NativeGameResourcesView: View {
     private var entry: NativeGameResourceCacheEntry? {
         cache.entry(gameID: selection.game.gameId, profileID: selection.profileID)
     }
+    private var isOfflineReady: Bool {
+        cache.hasOfflineBundle(gameID: selection.game.gameId)
+    }
     var body: some View {
         NavigationStack {
             Form {
@@ -27,6 +31,10 @@ struct NativeGameResourcesView: View {
                     HStack(spacing: 14) {
                         GameArtworkIcon(game: selection.game, size: 52)
                         Text(selection.game.name).font(.headline)
+                    }
+                    if isOfflineReady {
+                        Label("已离线缓存 · 断网可玩", systemImage: "checkmark.shield.fill")
+                            .foregroundStyle(Color.green)
                     }
                     if let entry {
                         if selection.game.resourceVersion == nil || selection.game.resourceVersion == entry.version {
@@ -37,16 +45,27 @@ struct NativeGameResourcesView: View {
                         LabeledContent("大小", value: ByteCountFormatter.string(fromByteCount: Int64(entry.byteCount), countStyle: .file))
                         LabeledContent("资源数", value: String(entry.resourceCount))
                         Text(entry.preparedAt, style: .relative).font(.footnote).foregroundStyle(.secondary)
-                    } else { Text("按需准备游戏公共资源，减少再次打开时的重复下载。") }
-                } footer: { Text("资源由系统缓存并可能被回收。登录、房间与部分游戏功能仍需联网。") }
+                    } else { Text("下载离线游戏包到本机后，飞行模式冷启动和断网局域网派对都能直接开玩。") }
+                } footer: { Text("离线游戏包保存在本机独立空间，支持断网冷启动与局域网手机扫码；在线联机房间仍需联网。") }
+                if isOfflineReady, selection.game.gameId == "chaos-athletics", let startLanHost {
+                    Section {
+                        Button {
+                            dismiss()
+                            startLanHost(selection.game)
+                        } label: {
+                            Label("启动离线局域网大屏（手机扫码）", systemImage: "qrcode")
+                        }
+                        .accessibilityIdentifier("games.resources.lan-host")
+                    } footer: { Text("将 iPad 与朋友手机连到同一 Wi-Fi 或个人热点，手机扫码即可免登录直连。") }
+                }
                 Section {
                     if cache.isBusy {
                         if cache.downloadingGameID == selection.game.gameId {
-                            ProgressView(value: cache.progress) { Text("正在准备资源") }
-                            Button("取消准备") { cache.cancel() }
+                            ProgressView(value: cache.progress) { Text("正在下载离线游戏包") }
+                            Button("取消下载") { cache.cancel() }
                         } else { Text("正在准备其他游戏的资源。") }
                     } else if let raw = selection.game.resourceManifestURL, let manifest = URL(string: raw) {
-                        Button(entry == nil ? "准备游戏资源" : "重新准备最新资源") {
+                        Button(isOfflineReady ? "更新离线游戏包" : "下载离线游戏包") {
                             guard isCurrent else { return }
                             cache.download(manifestURL: manifest, gameID: selection.game.gameId,
                                            profileID: selection.profileID, wifiOnly: wifiOnly)

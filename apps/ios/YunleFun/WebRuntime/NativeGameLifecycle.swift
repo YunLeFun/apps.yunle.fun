@@ -48,6 +48,9 @@ struct NativeGameLifecycleEvent: Decodable, Equatable {
         guard source.scheme == expectedOrigin.scheme, source.host?.lowercased() == expectedOrigin.host?.lowercased(),
               (source.port ?? (source.scheme == "https" ? 443 : 80)) == (expectedOrigin.port ?? (expectedOrigin.scheme == "https" ? 443 : 80)) else { return false }
         if expectedOrigin == NativeGameHostEnvironment.productionOrigin { return true }
+        if let localOrigin = LocalGameServer.activeLoopbackOrigin, expectedOrigin == localOrigin {
+            return true
+        }
         #if DEBUG
         return expectedOrigin == NativeGameHostEnvironment.previewOrigin
         #else

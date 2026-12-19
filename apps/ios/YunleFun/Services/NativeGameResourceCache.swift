@@ -31,12 +31,35 @@ struct NativeGameResourceManifest: Codable, Equatable, Sendable {
         let contentType: String
         let required: Bool
     }
+    struct OfflineShell: Codable, Equatable, Sendable {
+        let entryScript: String
+        let entryStyles: [String]
+    }
     let schemaVersion: Int
     let gameId: String
     let version: String
     let generatedAt: String
     let totalBytes: Int
     let resources: [Resource]
+    let offlineShell: OfflineShell?
+
+    init(
+        schemaVersion: Int,
+        gameId: String,
+        version: String,
+        generatedAt: String,
+        totalBytes: Int,
+        resources: [Resource],
+        offlineShell: OfflineShell? = nil
+    ) {
+        self.schemaVersion = schemaVersion
+        self.gameId = gameId
+        self.version = version
+        self.generatedAt = generatedAt
+        self.totalBytes = totalBytes
+        self.resources = resources
+        self.offlineShell = offlineShell
+    }
 
     static func decode(_ data: Data, manifestURL: URL, gameID: String) throws -> Self {
         guard data.count <= 524_288, NativeGameResourcePolicy.manifestURL(manifestURL, gameID: gameID) else {
@@ -66,6 +89,19 @@ struct NativeGameResourceManifest: Codable, Equatable, Sendable {
             guard count <= NativeGameResourcePolicy.maximumBytes else { throw NativeGameResourceCacheError.tooLarge }
         }
         guard count == totalBytes else { throw NativeGameResourceCacheError.invalidManifest }
+        if let offlineShell {
+            guard NativeGameOfflineStore.isSafeRequestPath(offlineShell.entryScript),
+                  offlineShell.entryScript.hasPrefix("/_nuxt/"),
+                  seen.contains(URL(string: "https://play.yunle.fun\(offlineShell.entryScript)")!),
+                  offlineShell.entryStyles.count <= 32,
+                  offlineShell.entryStyles.allSatisfy({ style in
+                      NativeGameOfflineStore.isSafeRequestPath(style)
+                          && style.hasPrefix("/_nuxt/")
+                          && seen.contains(URL(string: "https://play.yunle.fun\(style)")!)
+                  }) else {
+                throw NativeGameResourceCacheError.invalidManifest
+            }
+        }
     }
 }
 
@@ -150,11 +186,14 @@ struct NativeGameResourceCacheEntry: Codable, Identifiable, Equatable {
 @MainActor
 final class NativeGameResourceCache: ObservableObject {
     @Published private(set) var entries: [NativeGameResourceCacheEntry] = []
+    @Published private(set) var offlineReadyGameIDs: Set<String> = []
+    @Published private(set) var offlineVersions: [String: String] = [:]
     @Published private(set) var progress: Double = 0
     @Published private(set) var error: String?
     @Published private(set) var isBusy = false
     @Published private(set) var isClearing = false
     @Published private(set) var downloadingGameID: String?
+    let offlineStore: NativeGameOfflineStore
     private let defaults: UserDefaults
     private var profiles: Set<UUID> = []
     private var task: Task<Void, Never>?
@@ -163,8 +202,9 @@ final class NativeGameResourceCache: ObservableObject {
     private let entriesKey = "nativeGameResourceCache.entries.v1"
     private let profilesKey = "nativeGameResourceCache.profiles.v1"
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, offlineStore: NativeGameOfflineStore = NativeGameOfflineStore()) {
         self.defaults = defaults
+        self.offlineStore = offlineStore
         profiles = Set((defaults.stringArray(forKey: profilesKey) ?? []).compactMap(UUID.init(uuidString:)))
         if let data = defaults.data(forKey: entriesKey) {
             do {
@@ -181,6 +221,32 @@ final class NativeGameResourceCache: ObservableObject {
                 entries = saved
             } catch { self.error = NativeGameResourceCacheError.storage.localizedDescription }
         }
+        Task { await self.refreshOfflineStatus() }
+    }
+
+    func hasOfflineBundle(gameID: String) -> Bool {
+        offlineReadyGameIDs.contains(gameID)
+    }
+
+    func offlineBundleVersion(gameID: String) -> String? {
+        offlineVersions[gameID]
+    }
+
+    func refreshOfflineStatus() async {
+        let ready = await offlineStore.readyGameIDs()
+        var versions = [String: String]()
+        for gameID in ready {
+            if let meta = await offlineStore.metadata(for: gameID) {
+                versions[gameID] = meta.version
+            }
+        }
+        offlineReadyGameIDs = ready
+        offlineVersions = versions
+    }
+
+    func clearOfflineBundle(gameID: String) async {
+        await offlineStore.remove(gameID: gameID)
+        await refreshOfflineStatus()
     }
 
     func entry(gameID: String, profileID: UUID) -> NativeGameResourceCacheEntry? {
@@ -214,11 +280,12 @@ final class NativeGameResourceCache: ObservableObject {
                 // or cancelled preparations remain explicitly cleanable.
                 self.profiles.insert(profileID)
                 self.defaults.set(self.profiles.map(\.uuidString), forKey: self.profilesKey)
-                let result = try await worker.prepare(manifest) { [weak self] value in self?.progress = value }
+                let result = try await worker.prepare(manifest, offlineStore: self.offlineStore) { [weak self] value in self?.progress = value }
                 try Task.checkCancellation()
                 self.entries.removeAll { $0.profileID == profileID && $0.gameID == gameID }
                 self.entries.append(result)
                 try self.save()
+                await self.refreshOfflineStatus()
                 self.progress = 1
             } catch is CancellationError {
                 self.progress = 0
@@ -250,7 +317,12 @@ final class NativeGameResourceCache: ObservableObject {
         isBusy = true; isClearing = true; error = nil
         defer { isBusy = false; isClearing = false; progress = 0 }
         await WKWebsiteDataStore(forIdentifier: profileID).removeData(ofTypes: NativeGameResourcePolicy.cacheTypes, modifiedSince: .distantPast)
+        let removedGameIDs = Set(entries.filter { $0.profileID == profileID }.map(\.gameID))
         entries.removeAll { $0.profileID == profileID }
+        for gameID in removedGameIDs {
+            await offlineStore.remove(gameID: gameID)
+        }
+        await refreshOfflineStatus()
         do { try save() } catch { self.error = NativeGameResourceCacheError.storage.localizedDescription }
     }
 
@@ -310,7 +382,7 @@ private final class NativeGameResourceDownloader: NSObject, URLSessionTaskDelega
         return try NativeGameResourceManifest.decode(data, manifestURL: url, gameID: gameID)
     }
 
-    func prepare(_ manifest: NativeGameResourceManifest, progress: (Double) -> Void) async throws -> NativeGameResourceCacheEntry {
+    func prepare(_ manifest: NativeGameResourceManifest, offlineStore: NativeGameOfflineStore, progress: (Double) -> Void) async throws -> NativeGameResourceCacheEntry {
         guard #available(iOS 17, *) else { throw NativeGameResourceCacheError.unsupported }
         defer { dispose() }
         try manifest.validate(gameID: manifest.gameId)
@@ -332,24 +404,38 @@ private final class NativeGameResourceDownloader: NSObject, URLSessionTaskDelega
         }
         var completeBytes = 0
         var verifiedCount = 0
+        var verifiedFiles: [String: Data] = [:]
+        let shouldPersistOffline = manifest.offlineShell != nil
         for start in stride(from: 0, to: manifest.resources.count, by: 8) {
             try check(deadline)
             let batch = Array(manifest.resources[start..<min(start + 8, manifest.resources.count)])
             let session = networkSession()
-            try await withThrowingTaskGroup(of: Void.self) { group in
+            let fetched = try await withThrowingTaskGroup(of: (String, Data)?.self) { group in
                 for resource in batch {
                     group.addTask {
                         let transportURL = NativeGameHostEnvironment.transportURL(resource.url)
                         let (data, response) = try await session.data(from: transportURL)
                         guard let response = response as? HTTPURLResponse else { throw NativeGameResourceCacheError.notPublic }
                         try NativeGameResourcePolicy.validate(data, response: response, resource: resource, expectedResponseURL: transportURL)
+                        if shouldPersistOffline, resource.url.host?.lowercased() == "play.yunle.fun" {
+                            let path = try NativeGameOfflineStore.validatedRelativeAssetPath(from: resource.url, gameID: manifest.gameId)
+                            return (path, data)
+                        }
+                        return nil
                     }
                 }
-                try await group.waitForAll()
+                var collected: [(String, Data)] = []
+                for try await item in group {
+                    if let item { collected.append(item) }
+                }
+                return collected
+            }
+            for (path, data) in fetched {
+                verifiedFiles[path] = data
             }
             try check(deadline)
-            // The URLSession data is verification input only. Fetch again in the
-            // runtime's actual profile; no downloaded file is passed to WebKit.
+            // Also warm WebKit's persistent HTTP cache so online launches reuse
+            // verified assets immediately without touching cookies or storage.
             try await withThrowingTaskGroup(of: (Int, Int).self) { group in
                 for resource in batch {
                     group.addTask { @MainActor in
@@ -366,6 +452,9 @@ private final class NativeGameResourceDownloader: NSObject, URLSessionTaskDelega
         }
         try check(deadline)
         guard verifiedCount > 0 else { throw NativeGameResourceCacheError.notCached }
+        if shouldPersistOffline {
+            try await offlineStore.save(manifest: manifest, files: verifiedFiles)
+        }
         return .init(gameID: manifest.gameId, profileID: profileID, version: manifest.version, byteCount: completeBytes,
                      resourceCount: manifest.resources.count, cacheVerifiedResourceCount: verifiedCount, preparedAt: Date())
     }

@@ -28,7 +28,10 @@ struct GamesView: View {
     @State private var endingSession: NativeGameContinuation?
     var fallback: ((NativeGame) -> Void)? = nil
     var prepareResources: ((NativeGame) -> Void)? = nil
+    var openChaosParty: ((NativeGame) -> Void)? = nil
+    var startLanHost: ((NativeGame) -> Void)? = nil
     var createRoom: ((String?) -> Void)? = nil
+    @EnvironmentObject private var gameResources: NativeGameResourceCache
     @EnvironmentObject private var accounts: AccountStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.scenePhase) private var scenePhase
@@ -219,7 +222,10 @@ struct GamesView: View {
                 isRestoring: accounts.isRestoring,
                 onLaunch: { mode in launchGame(game, mode: mode) },
                 fallback: fallback,
-                prepareResources: prepareResources
+                prepareResources: prepareResources,
+                openChaosParty: openChaosParty,
+                startLanHost: startLanHost,
+                isOfflineCached: gameResources.hasOfflineBundle(gameID: game.gameId)
             )
             .zoomDestination(id: game.id, in: featuredTransition, reduceMotion: reduceMotion || !openedFromFeatured)
         }
@@ -718,7 +724,17 @@ struct GamesView: View {
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
-                            GameMetadataBadges(game: game)
+                            HStack(spacing: 6) {
+                                GameMetadataBadges(game: game)
+                                if gameResources.hasOfflineBundle(gameID: game.gameId) {
+                                    Text("离线可玩")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .foregroundStyle(Color.green)
+                                        .background(Color.green.opacity(0.14), in: Capsule())
+                                }
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -742,11 +758,38 @@ struct GamesView: View {
             if game.launchModes.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
+                        if game.gameId == "chaos-athletics" {
+                            if let startLanHost {
+                                Button { startLanHost(game) } label: {
+                                    Text("扫码大屏")
+                                        .modifier(GameModePill(isPrimary: true))
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(PressableButtonStyle())
+                                .disabled(accounts.isRestoring || !game.isPlayable)
+                                .accessibilityLabel("\(game.name)，离线局域网扫码大屏")
+                                .accessibilityHint("同一 Wi-Fi 或热点下朋友手机扫码即玩，未缓存时引导下载离线包。")
+                                .accessibilityIdentifier("games.launch.chaos-athletics.lan-host")
+                            }
+                            if let openChaosParty {
+                                Button { openChaosParty(game) } label: {
+                                    Text("同屏派对")
+                                        .modifier(GameModePill(isPrimary: false))
+                                        .frame(minHeight: 44)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(PressableButtonStyle())
+                                .disabled(accounts.isRestoring || !game.isPlayable)
+                                .accessibilityLabel("\(game.name)，同屏派对")
+                                .accessibilityIdentifier("games.launch.chaos-athletics.party")
+                            }
+                        }
                         ForEach(game.launchModes) { mode in
                             compactModeButton(
                                 game: game,
                                 mode: mode,
-                                isPrimary: mode.id == game.availableModes.first?.id
+                                isPrimary: game.gameId != "chaos-athletics" && mode.id == game.availableModes.first?.id
                             )
                         }
                     }
@@ -966,6 +1009,9 @@ struct GameDetailSheet: View {
     let onLaunch: (NativeGameMode) -> Void
     var fallback: ((NativeGame) -> Void)? = nil
     var prepareResources: ((NativeGame) -> Void)? = nil
+    var openChaosParty: ((NativeGame) -> Void)? = nil
+    var startLanHost: ((NativeGame) -> Void)? = nil
+    var isOfflineCached = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -1008,6 +1054,58 @@ struct GameDetailSheet: View {
                         .buttonStyle(PressableButtonStyle(pressedScale: 0.98))
                         .disabled(isRestoring || !game.isPlayable || !mode.available)
                     }
+                    if game.gameId == "chaos-athletics" {
+                        if let openChaosParty {
+                            Button {
+                                dismiss()
+                                openChaosParty(game)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("同屏派对（iPad 传阅）")
+                                            .font(.headline)
+                                            .foregroundStyle(.primary)
+                                        Text(isOfflineCached ? "已缓存离线包 · 断网直接开玩" : "单机 2–8 人防偷看交接")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text("开始")
+                                        .modifier(GameModePill(isPrimary: true))
+                                }
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressableButtonStyle(pressedScale: 0.98))
+                            .disabled(isRestoring || !game.isPlayable)
+                            .accessibilityIdentifier("games.chaos.party")
+                        }
+                        if let startLanHost {
+                            Button {
+                                dismiss()
+                                startLanHost(game)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("离线局域网主持（手机扫码）")
+                                            .font(.headline)
+                                            .foregroundStyle(.primary)
+                                        Text(isOfflineCached ? "同一 Wi-Fi / 热点下手机扫码即玩，无需联网" : "需先下载约 2.3 MB 离线游戏包")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(isOfflineCached ? "开房" : "先缓存")
+                                        .modifier(GameModePill(isPrimary: isOfflineCached))
+                                }
+                                .padding(.vertical, 4)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressableButtonStyle(pressedScale: 0.98))
+                            .disabled(isRestoring || !game.isPlayable)
+                            .accessibilityIdentifier("games.chaos.lan-host")
+                        }
+                    }
                 }
 
                 if game.fallbackURL != nil || game.resourceManifestURL != nil {
@@ -1026,7 +1124,8 @@ struct GameDetailSheet: View {
                                 dismiss()
                                 prepareResources(game)
                             } label: {
-                                Label("游戏资源", systemImage: "arrow.down.circle")
+                                Label(isOfflineCached ? "离线缓存（已缓存 · 断网可玩）" : "缓存到本地（断网可玩）",
+                                      systemImage: isOfflineCached ? "checkmark.icloud" : "arrow.down.circle")
                             }
                             .accessibilityIdentifier("games.resources.\(game.gameId)")
                         }

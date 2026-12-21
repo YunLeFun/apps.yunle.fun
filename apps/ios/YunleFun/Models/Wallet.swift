@@ -53,7 +53,17 @@ struct IapVerificationReceipt: Decodable, Sendable {
     let granted: Bool
     let alreadyProcessed: Bool?
     let outTradeNo: String
-    func validate(transactionID: String) throws {
+    var ledgerEnvironment: String?
+    var verified: Bool?
+    var productId: String?
+    func validate(transactionID: String, environment: WalletEnvironment) throws {
+        if environment == .sandbox {
+            guard ledgerEnvironment == "Sandbox", verified == true, !granted, alreadyProcessed != true,
+                  outTradeNo == "sandbox_iap_" + transactionID,
+                  let productId, NativeIapCatalog.title(productId) != nil else { throw WalletError.invalidResponse }
+            return
+        }
+        guard ledgerEnvironment == nil || ledgerEnvironment == "Production" else { throw WalletError.invalidResponse }
         guard outTradeNo == "iap_" + transactionID, granted || alreadyProcessed == true else { throw WalletError.invalidResponse }
     }
 }

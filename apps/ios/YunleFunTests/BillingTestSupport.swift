@@ -27,13 +27,15 @@ final class BillingAccounts: IdentityScopedAccountAuthorizing {
     }
 }
 actor BillingServiceFixture: WalletServing {
+    nonisolated let environment: WalletEnvironment
     let log: BillingLog
     let verifyFailure: Bool
     let validReceipt: Bool
     let readinessFailure: Bool
     let accountGate: BillingGate?, verifyGate: BillingGate?, reconciliationGate: BillingGate?
     private var reconciliationFailure = false
-    init(log: BillingLog, verifyFailure: Bool, accountGate: BillingGate?, verifyGate: BillingGate?, validReceipt: Bool = true, readinessFailure: Bool = false, reconciliationGate: BillingGate? = nil) {
+    init(log: BillingLog, verifyFailure: Bool, accountGate: BillingGate?, verifyGate: BillingGate?, validReceipt: Bool = true, readinessFailure: Bool = false, reconciliationGate: BillingGate? = nil, environment: WalletEnvironment = .production) {
+        self.environment = environment
         self.log = log; self.verifyFailure = verifyFailure; self.accountGate = accountGate; self.verifyGate = verifyGate
         self.validReceipt = validReceipt
         self.readinessFailure = readinessFailure
@@ -53,6 +55,10 @@ actor BillingServiceFixture: WalletServing {
         await log.append("verify.begin"); if let verifyGate { await verifyGate.wait() }
         if verifyFailure { throw WalletError.unavailable }
         await log.append("verify.confirmed")
+        if environment == .sandbox {
+            return IapVerificationReceipt(granted: false, alreadyProcessed: nil, outTradeNo: "sandbox_iap_" + transactionID,
+                                          ledgerEnvironment: "Sandbox", verified: validReceipt, productId: coinProduct)
+        }
         return IapVerificationReceipt(granted: validReceipt, alreadyProcessed: nil, outTradeNo: "iap_" + transactionID)
     }
     func reconcile(identity: AuthorizedAccount) async throws -> WalletReconciliation {
@@ -100,10 +106,10 @@ final class BillingMemoryVault: AccountVault, @unchecked Sendable {
 @MainActor
 func billingRig(verifyFailure: Bool = false, accountGate: BillingGate? = nil, verifyGate: BillingGate? = nil,
                 purchaseGate: BillingGate? = nil, outcome: CommercePurchaseResult = .transaction(billingTransaction()),
-                unfinished: [CommerceTransaction] = [], vault: BillingMemoryVault = BillingMemoryVault(), validReceipt: Bool = true, restoreCancelled: Bool = false, readinessFailure: Bool = false, reconciliationGate: BillingGate? = nil)
+                unfinished: [CommerceTransaction] = [], vault: BillingMemoryVault = BillingMemoryVault(), validReceipt: Bool = true, restoreCancelled: Bool = false, readinessFailure: Bool = false, reconciliationGate: BillingGate? = nil, environment: WalletEnvironment = .production)
 -> (coordinator: PurchaseCoordinator, wallet: WalletStore, accounts: BillingAccounts, service: BillingServiceFixture, log: BillingLog) {
     let log = BillingLog(), accounts = BillingAccounts()
-    let service = BillingServiceFixture(log: log, verifyFailure: verifyFailure, accountGate: accountGate, verifyGate: verifyGate, validReceipt: validReceipt, readinessFailure: readinessFailure, reconciliationGate: reconciliationGate)
+    let service = BillingServiceFixture(log: log, verifyFailure: verifyFailure, accountGate: accountGate, verifyGate: verifyGate, validReceipt: validReceipt, readinessFailure: readinessFailure, reconciliationGate: reconciliationGate, environment: environment)
     let commerce = BillingCommerceFixture(log: log, gate: purchaseGate, outcome: outcome, unfinished: unfinished, restoreCancelled: restoreCancelled)
     let wallet = WalletStore(accounts: accounts, service: service)
     let coordinator = PurchaseCoordinator(accounts: accounts, wallet: wallet, service: service, commerce: commerce,

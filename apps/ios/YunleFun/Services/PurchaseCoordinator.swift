@@ -95,7 +95,7 @@ final class PurchaseCoordinator: ObservableObject {
                     switch result {
                     case .localTest: storedNotice = "本地 StoreKit 模拟已完成，未向线上发放权益。"
                     case .confirmed:
-                        storedNotice = "购买记录已核对，请查看账户更新结果。"
+                        storedNotice = confirmationNotice
                         await wallet.refreshAccount()
                     case .needsConfirmation: storedNotice = "请先核对旧购买所属的云乐坊账号。"
                     }
@@ -123,7 +123,7 @@ final class PurchaseCoordinator: ObservableObject {
             let transactions = try await commerce.restore()
             await process(transactions, boundary: boundary, refreshAfterRestore: true)
             guard access.isCurrent(boundary) else { return }
-            if storedError == nil && legacy.isEmpty { storedNotice = "已同步 App Store，请查看账户更新结果。已完成的云币与会员记录以云乐坊账号为准。" }
+            if storedError == nil && legacy.isEmpty && (service.environment == .production || storedNotice == nil) { storedNotice = service.environment == .sandbox ? "沙盒同步完成，没有需要核对的购买。" : "已同步 App Store，请查看账户更新结果。已完成的云币与会员记录以云乐坊账号为准。" }
         } catch CommerceError.cancelled {
             if access.isCurrent(boundary) { storedNotice = "已取消恢复购买。" }
         } catch { if access.isCurrent(boundary) { storedError = purchaseMessage(error) } }
@@ -145,7 +145,7 @@ final class PurchaseCoordinator: ObservableObject {
         var failed = false
         for tx in values {
             guard access.isCurrent(boundary) else { return }
-            // A token belonging to another CloudBase account must never be automatically claimed here.
+            // A token belonging to another account must never be automatically claimed here.
             if let token = tx.accountToken, token != PurchaseAccountToken.forUser(uid) { continue }
             do {
                 let result = try await settle(tx, boundary: boundary, allowLegacy: allowLegacy)
@@ -156,7 +156,7 @@ final class PurchaseCoordinator: ObservableObject {
             }
         }
         if (confirmed || refreshAfterRestore) && access.isCurrent(boundary) {
-            if confirmed && !failed { storedError = nil; storedNotice = "购买记录已核对，请查看账户更新结果。" }
+            if confirmed && !failed { storedError = nil; storedNotice = confirmationNotice }
             await wallet.refreshAccount()
         }
     }
@@ -168,6 +168,9 @@ final class PurchaseCoordinator: ObservableObject {
         settlementTasks[key] = task
         defer { settlementTasks[key] = nil }
         return try await task.value
+    }
+    private var confirmationNotice: String {
+        service.environment == .sandbox ? "沙盒交易已验签，不会发放正式云币或会员权益。" : "购买记录已核对，请查看账户更新结果。"
     }
     private func settleCore(_ tx: CommerceTransaction, boundary: AccountRequestBoundary, allowLegacy: Bool) async throws -> Settlement {
         guard access.isCurrent(boundary), let uid = boundary.uid, NativeIapCatalog.title(tx.productID) != nil else { throw WalletError.identityChanged }
@@ -192,7 +195,8 @@ final class PurchaseCoordinator: ObservableObject {
         try await journal.reserve(tx.id, to: uid, allowUnconfirmedReassignment: canReassignAttempt)
         guard access.isCurrent(boundary) else { throw WalletError.identityChanged }
         let receipt = try await access.perform(boundary: boundary) { try await service.verify(transactionID: tx.id, identity: $0) }
-        try receipt.validate(transactionID: tx.id)
+        try receipt.validate(transactionID: tx.id, environment: service.environment)
+        if service.environment == .sandbox && receipt.productId != tx.productID { throw WalletError.invalidResponse }
         guard access.isCurrent(boundary) else { throw WalletError.identityChanged }
         try await journal.bind(tx.id, to: uid)
         guard access.isCurrent(boundary) else { throw WalletError.identityChanged }

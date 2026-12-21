@@ -57,10 +57,13 @@ struct WalletService: WalletServing {
             throw WalletError.invalidResponse
         }
     }
+    private var applePath: String {
+        environment == .sandbox ? "v1/payments/apple/sandbox" : "v1/payments/apple"
+    }
     func verify(transactionID: String, identity: AuthorizedAccount) async throws -> IapVerificationReceipt {
         guard transactionID.range(of: #"^[0-9]{1,32}$"#, options: .regularExpression) != nil else { throw WalletError.invalidInput }
-        let receipt: IapVerificationReceipt = try await request("v1/payments/apple/purchases/verify", method: "POST", fields: ["transactionId": transactionID], identity: identity)
-        try receipt.validate(transactionID: transactionID); return receipt
+        let receipt: IapVerificationReceipt = try await request(applePath + "/purchases/verify", method: "POST", fields: ["transactionId": transactionID], identity: identity)
+        try receipt.validate(transactionID: transactionID, environment: environment); return receipt
     }
     func reconcile(identity: AuthorizedAccount) async throws -> WalletReconciliation {
         // Sandbox has only IAP transactions; StoreKit unfinished/restore owns
@@ -72,7 +75,7 @@ struct WalletService: WalletServing {
         return result
     }
     func purchaseReadiness(identity: AuthorizedAccount) async throws {
-        let capabilities: CapabilitiesReceipt = try await request("v1/payments/apple/capabilities", method: "GET", identity: identity)
+        let capabilities: CapabilitiesReceipt = try await request(applePath + "/capabilities", method: "GET", identity: identity)
         if environment == .sandbox {
             guard capabilities.ledgerEnvironment == "Sandbox" else { throw WalletError.invalidResponse }
         } else if let env = capabilities.ledgerEnvironment {

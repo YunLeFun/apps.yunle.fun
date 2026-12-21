@@ -68,7 +68,7 @@ final class WalletServiceTests: XCTestCase {
     func testSandboxRoutesEveryRequestWithoutReconcilingProductionOrders() async throws {
         let (service, fixture) = service([
             (200, walletSnapshotJSON), (200, #"{"items":[],"nextSkip":null}"#),
-            (200, #"{"granted":true,"outTradeNo":"iap_123"}"#), (200, #"{"ledgerEnvironment":"Sandbox"}"#)
+            (200, #"{"granted":false,"verified":true,"ledgerEnvironment":"Sandbox","productId":"fun.yunle.apps.coin_100","outTradeNo":"sandbox_iap_123"}"#), (200, #"{"ledgerEnvironment":"Sandbox"}"#)
         ], environment: .sandbox)
         let reconciliation = try await service.reconcile(identity: identity)
         XCTAssertEqual(reconciliation.reconciled, 0)
@@ -80,8 +80,8 @@ final class WalletServiceTests: XCTestCase {
         XCTAssertEqual(fixture.requests.compactMap { $0.url?.path }, [
             "/v1/account/me",
             "/v1/billing/transactions",
-            "/v1/payments/apple/purchases/verify",
-            "/v1/payments/apple/capabilities",
+            "/v1/payments/apple/sandbox/purchases/verify",
+            "/v1/payments/apple/sandbox/capabilities",
         ])
         for request in fixture.requests {
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
@@ -97,7 +97,16 @@ final class WalletServiceTests: XCTestCase {
             do { try await service.purchaseReadiness(identity: identity); XCTFail("Sandbox readiness must require Sandbox ledger marker") }
             catch { XCTAssertEqual(error as? WalletError, .invalidResponse) }
             XCTAssertEqual(fixture.requests.count, 1)
-            XCTAssertEqual(fixture.requests[0].url?.path, "/v1/payments/apple/capabilities")
+            XCTAssertEqual(fixture.requests[0].url?.path, "/v1/payments/apple/sandbox/capabilities")
+        }
+    }
+    func testSandboxRejectsProductionOrUnverifiedReceipts() async throws {
+        for response in [#"{"granted":true,"outTradeNo":"iap_123"}"#,
+                         #"{"verified":false,"granted":false,"ledgerEnvironment":"Sandbox","productId":"fun.yunle.apps.coin_100","outTradeNo":"sandbox_iap_123"}"#] {
+            let (service, fixture) = service([(200, response)], environment: .sandbox)
+            do { _ = try await service.verify(transactionID: "123", identity: identity); XCTFail("Expected rejection") }
+            catch { XCTAssertEqual(error as? WalletError, .invalidResponse) }
+            XCTAssertEqual(fixture.requests.count, 1)
         }
     }
     func testSandboxFailuresNeverRetryAgainstProduction() async throws {
@@ -151,6 +160,22 @@ final class WalletServiceTests: XCTestCase {
 
 @MainActor
 final class PurchaseCoordinatorTests: XCTestCase {
+    func testSandboxPurchaseAndRestoreRequireVerifiedNonGrantBeforeFinish() async {
+        var tx = billingTransaction()
+        tx.environment = .sandbox
+        for valid in [true, false] {
+            for restore in [true, false] {
+                let rig = billingRig(outcome: .transaction(tx), unfinished: [tx], validReceipt: valid, environment: .sandbox)
+                if restore { await rig.coordinator.restore() }
+                else { await rig.coordinator.loadProducts(); await rig.coordinator.purchase(coinProduct) }
+                let calls = await rig.log.values
+                XCTAssertTrue(calls.contains("verify.begin"))
+                XCTAssertEqual(calls.contains("finish"), valid)
+                XCTAssertEqual(rig.coordinator.error == nil, valid)
+                if valid { XCTAssertTrue(rig.coordinator.notice?.contains("沙盒") == true) }
+            }
+        }
+    }
     func testSandboxAndUnknownTransactionsNeverReachProductionSettlementOrFinish() async throws {
         for environment: WalletEnvironment? in [.sandbox, nil] {
             var tx = billingTransaction()

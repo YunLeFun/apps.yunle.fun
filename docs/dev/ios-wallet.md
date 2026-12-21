@@ -1,6 +1,8 @@
 # iOS 原生钱包、会员与内购
 
-> 2026-10-26 当前状态：Release 已能根据 TestFlight `sandboxReceipt` 自动隔离测试钱包、交易环境和归属存储，缺少测试服务时不回退正式权益。正式 `iap-order` / `appstore-notify` 的 Sandbox 发放 / 退款拒绝保护（外部提交 `8267e58`）已获授权部署并下载核对；独立测试钱包三函数仍未部署。三账号真实钱包、换号、Keychain 恢复及正式同步重跑通过，本地 StoreKit 两项购买 / 恢复也通过。真实 Sandbox 发放、恢复到账、退款、失败重试与服务端归属竞争仍待验，详见[本轮验收](./testflight-preflight-20261026.md)。前文“候选未部署”及“Release 固定正式接口”仅代表当时版本，不能当作当前结论。
+> 2026-12-21，0.2.0 (32) 的 TestFlight 客户端通过 `/v1/payments/apple/sandbox/capabilities` 和 `/v1/payments/apple/sandbox/purchases/verify` 核对购买。恢复购买、补单和更新通知逐笔走同一验单入口。广州 Main API 使用 Apple 沙盒查询并验签，核对商品、账号令牌、撤销状态和交易号。客户端只在沙盒验签通过且未发放权益时完成交易。无账号令牌的旧沙盒交易不能自动认领。余额和会员仍展示正式账户数据，沙盒购买不改变正式账务，也不创建测试余额。下方为历史记录。
+
+> 2026-10-26 历史状态：Release 已能根据 TestFlight `sandboxReceipt` 自动隔离测试钱包、交易环境和归属存储，缺少测试服务时不回退正式权益。正式 `iap-order` / `appstore-notify` 的 Sandbox 发放 / 退款拒绝保护（外部提交 `8267e58`）已获授权部署并下载核对；独立测试钱包三函数仍未部署。三账号真实钱包、换号、Keychain 恢复及正式同步重跑通过，本地 StoreKit 两项购买 / 恢复也通过。真实 Sandbox 发放、恢复到账、退款、失败重试与服务端归属竞争仍待验，详见[本轮验收](./testflight-preflight-20261026.md)。前文“候选未部署”及“Release 固定正式接口”仅代表当时版本，不能当作当前结论。
 
 > 2026-10-18。三个托管账号的真实余额、流水分页及原生 WalletStore 换号隔离已验证，见[真实只读验证](#managed-wallet-reads)。真实钱包 UI、账务写入、Sandbox 验单 / 入账、旧交易跨设备归属及真机仍未验收；没有执行线上购买或部署外部账务服务。
 

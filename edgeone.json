@@ -2,6 +2,9 @@
   "buildCommand": "pnpm run build:edgeone",
   "installCommand": "pnpm install --frozen-lockfile",
   "outputDirectory": "apps/mobile/.edgeone/assets",
+  "cloudFunctions": {
+    "regions": { "mainland": ["ap-guangzhou"] }
+  },
   "headers": [
     {
       "source": "/.well-known/assetlinks.json",

@@ -23,6 +23,18 @@ describe('apps.yunle.fun retirement redirects to www.yunle.fun', () => {
     expect(response.headers.get('location')).toBe('https://www.yunle.fun/apps/todo?from=qr')
   })
 
+  it('reports the cloud region without changing the redirect', async () => {
+    vi.stubEnv('TENCENTCLOUD_REGION', 'ap-guangzhou')
+    try {
+      const response = await serve(new Request('https://apps.yunle.fun/app/todo'))
+      expect(response.headers.get('x-function-region')).toBe('ap-guangzhou')
+      expect(response.status).toBe(301)
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('falls back to www.yunle.fun/explore when /app/:slug is invalid', async () => {
     const badChar = await serve(new Request('https://apps.yunle.fun/app/bad$slug'))
     expect(badChar.status).toBe(301)

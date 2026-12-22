@@ -8,6 +8,7 @@ interface EdgeOneHeaderRule {
 }
 
 const config = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../edgeone.json', import.meta.url)), 'utf8')) as {
+  cloudFunctions: { regions: { mainland: string[] } }
   buildCommand: string
   installCommand: string
   outputDirectory: string
@@ -22,6 +23,8 @@ describe('edgeOne monorepo build entry', () => {
     expect(appConfig.outputDirectory).toBe('.edgeone/assets')
     expect(config.buildCommand).toBe('pnpm run build:edgeone')
     expect(config.outputDirectory).toBe('apps/mobile/.edgeone/assets')
+    expect(appConfig.cloudFunctions.regions.mainland).toEqual(['ap-guangzhou'])
+    expect(config.cloudFunctions).toEqual(appConfig.cloudFunctions)
     expect(appConfig.headers).toEqual(config.headers)
   })
 })

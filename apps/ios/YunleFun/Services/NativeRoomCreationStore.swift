@@ -8,6 +8,8 @@ final class NativeRoomCreationStore: ObservableObject {
     @Published private(set) var isCreating = false
     @Published private(set) var error: String?
     @Published private(set) var needsConsent = false
+    @Published private(set) var capacityStatus: NativeRoomCapacityStatus?
+    @Published private(set) var isCheckingCapacity = false
     private let access: AccountRequestAccess<NativeRoomCreationError>
     private let boundary: AccountRequestBoundary
     private let service: NativeRoomCreating
@@ -23,6 +25,22 @@ final class NativeRoomCreationStore: ObservableObject {
            let value = try? JSONDecoder().decode(NativeRoomCreationOperation.self, from: data),
            (try? value.draft.payload()) != nil,
            value.inviteCode.map({ (try? NativeGameRoomIntent(input: $0)) != nil }) ?? true { operation = value }
+    }
+
+    func refreshCapacity() async {
+        guard operation == nil, !isCheckingCapacity, boundary.uid != nil, access.isCurrent(boundary),
+              NativeGameHostEnvironment.previewOrigin == nil else { return }
+        isCheckingCapacity = true
+        defer { isCheckingCapacity = false }
+        do {
+            let status = try await access.perform(boundary: boundary) { identity in
+                try await service.roomCapacityStatus(identity: identity)
+            }
+            guard access.isCurrent(boundary), !Task.isCancelled else { return }
+            capacityStatus = status
+        } catch {
+            // Silently fall back to standard 4-player room if entitlement check fails.
+        }
     }
 
     func create(_ draft: NativeRoomCreationDraft, consent: Bool = false) async -> NativeGameRoomIntent? {
@@ -48,7 +66,7 @@ final class NativeRoomCreationStore: ObservableObject {
             if operation.draft.roomCapacity == 8, error as? NativeRoomCreationError == .forbidden {
                 self.operation = nil
                 defaults.removeObject(forKey: journalKey)
-                self.error = "无法创建八人房，请确认会员权益和账号状态，或改选 2–4 人。"
+                self.error = "无法创建八人房，请确认会员权益和账号状态，或使用标准四人房重试。"
                 return nil
             }
             needsConsent = error as? NativeRoomCreationError == .consentRequired

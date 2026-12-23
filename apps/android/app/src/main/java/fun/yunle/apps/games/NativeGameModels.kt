@@ -21,6 +21,7 @@ internal enum class NativeGameError(val defaultMessage: String) {
         fun message(error: Throwable): String = when (error) {
             is NativeGameException -> error.error.defaultMessage
             is NativePublicRoomException -> error.error.defaultMessage
+            is NativeRecentRoomException -> error.error.defaultMessage
             is NativeRoomCreationException -> error.error.defaultMessage
             else -> INVALID_CATALOG.defaultMessage
         }
@@ -496,6 +497,313 @@ internal data class NativePublicRoom(
     }
 }
 
+internal data class NativeRoomCapacityStatus(
+    val maxCapacity: Int,
+    val isUnavailable: Boolean,
+) {
+    companion object {
+        val STANDARD = NativeRoomCapacityStatus(maxCapacity = 4, isUnavailable = false)
+    }
+}
+
+internal enum class NativeRecentRoomError(val defaultMessage: String) {
+    UNAUTHORIZED("登录后可同步最近一起玩的房间。"),
+    INVALID_RESPONSE("暂时无法同步最近房间，请稍后重试。"),
+    UNAVAILABLE("暂时无法同步最近房间，请稍后重试。"),
+}
+
+internal class NativeRecentRoomException(
+    val error: NativeRecentRoomError,
+    cause: Throwable? = null,
+) : Exception(error.defaultMessage, cause)
+
+internal data class RecentRoomGameStanding(
+    val rank: Int,
+    val userId: String?,
+    val displayName: String,
+    val score: Double?,
+    val goldMedals: Int?,
+    val silverMedals: Int?,
+    val bonusCoins: Int?,
+    val isBot: Boolean?,
+)
+
+internal data class RecentRoomGameSummary(
+    val gameSessionId: String,
+    val sequence: Int,
+    val gameId: String,
+    val rulesetId: String,
+    val status: String,
+    val completedAt: String?,
+    val winnerUserIds: List<String>,
+    val winnerNames: List<String>,
+    val standings: List<RecentRoomGameStanding>?,
+)
+
+internal data class RecentRoomPlayer(
+    val userId: String,
+    val displayName: String,
+    val avatarUrl: String?,
+    val online: Boolean,
+    val isCurrentMember: Boolean,
+    val isOwner: Boolean,
+    val isGuest: Boolean,
+)
+
+internal data class NativeRecentRoom(
+    val roomId: String,
+    val inviteCode: String?,
+    val gameId: String?,
+    val rulesetId: String?,
+    val status: Status,
+    val visibility: String,
+    val capacity: Int,
+    val memberCount: Int,
+    val isCurrentMember: Boolean,
+    val canRejoin: Boolean,
+    val updatedAt: String,
+    val players: List<RecentRoomPlayer>,
+    val totalGames: Int,
+    val recentGames: List<RecentRoomGameSummary>,
+) {
+    enum class Status(val key: String, val label: String) {
+        WAITING("waiting", "等待中"),
+        PLAYING("playing", "对局中"),
+        COMPLETED("completed", "等下一局"),
+        EXPIRED("expired", "已结束");
+
+        companion object {
+            fun fromKey(key: String?): Status =
+                entries.firstOrNull { it.key == key }
+                    ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+        }
+    }
+
+    val isSpectatingRejoin: Boolean get() = !isCurrentMember && status == Status.PLAYING
+    val actionTitle: String
+        get() = when {
+            isSpectatingRejoin -> "观战"
+            isCurrentMember -> "回到房间"
+            else -> "加入房间"
+        }
+
+    fun rejoinIntent(): NativeGameRoomIntent? {
+        if (!canRejoin) return null
+        val code = inviteCode ?: return null
+        if (!NativeGameRoomIntent.validCode(code)) return null
+        return NativeGameRoomIntent(
+            inviteCode = code,
+            role = if (isSpectatingRejoin) NativeGameRoomIntent.Role.SPECTATOR else NativeGameRoomIntent.Role.PLAYER,
+        )
+    }
+
+    fun gameName(games: List<NativeGame>): String {
+        val id = gameId ?: return "好友自由房"
+        return games.firstOrNull { it.gameId == id }?.name
+            ?: EXTRA_GAME_NAMES[id]
+            ?: "联机游戏"
+    }
+
+    fun relativeTimeText(nowMs: Long = System.currentTimeMillis()): String {
+        val instant = runCatching { Instant.parse(updatedAt) }.getOrNull() ?: return ""
+        val seconds = ((nowMs - instant.toEpochMilli()) / 1000L).coerceAtLeast(0L)
+        return when {
+            seconds < 60L -> "刚刚"
+            seconds < 3600L -> "${seconds / 60L} 分钟前"
+            seconds < 86400L -> "${seconds / 3600L} 小时前"
+            else -> "${seconds / 86400L} 天前"
+        }
+    }
+
+    val latestResultSummary: String?
+        get() {
+            val latest = recentGames.firstOrNull() ?: return null
+            if (latest.status == "cancelled") return "本局已取消"
+            if (latest.status == "draw") return "平局"
+            val rows = latest.standings
+            if (!rows.isNullOrEmpty()) {
+                return rows.take(3).joinToString(" · ") { row ->
+                    val medal = when (row.rank) {
+                        1 -> "🥇"
+                        2 -> "🥈"
+                        3 -> "🥉"
+                        else -> "#${row.rank}"
+                    }
+                    val scoreText = row.score?.takeIf { it.isFinite() }?.let { score ->
+                        val formatted = if (floor(score) == score) score.toLong().toString() else String.format(Locale.ROOT, "%.1f", score)
+                        "($formatted)"
+                    }.orEmpty()
+                    "$medal ${row.displayName}$scoreText"
+                }
+            }
+            if (latest.winnerNames.isNotEmpty()) {
+                return "${latest.winnerNames.joinToString(" / ")} 胜出"
+            }
+            return "已完赛"
+        }
+
+    companion object {
+        private val EXTRA_GAME_NAMES = mapOf(
+            "stone-chess" to "石子棋",
+            "animal-chess" to "斗兽棋",
+            "dark-animal-chess" to "暗兽棋",
+            "ganyandyan" to "干瞪眼",
+            "snake" to "联机贪吃蛇",
+        )
+
+        private fun sanitizeAvatar(raw: String?): String? {
+            val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= 2048 } ?: return null
+            val scheme = runCatching { URI(trimmed).scheme?.lowercase(Locale.ROOT) }.getOrNull()
+            return if (scheme == "https" || scheme == "http") trimmed else null
+        }
+
+        fun decodeList(payload: String): List<NativeRecentRoom> {
+            if (payload.toByteArray(Charsets.UTF_8).size > 262_144) {
+                throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+            }
+            val root = runCatching { JSONObject(payload) }.getOrNull()
+                ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+            if (root.opt("ok") != true) {
+                throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+            }
+            val arr = root.optJSONArray("rooms")
+                ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+            if (arr.length() > 10) throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+            val seen = mutableSetOf<String>()
+            val result = ArrayList<NativeRecentRoom>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i)
+                    ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                val roomId = obj.readString("roomId")?.takeIf { it.isNotEmpty() }
+                    ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                val inviteCode = obj.readString("inviteCode")
+                val gameId = obj.readString("gameId")
+                val rulesetId = obj.readString("rulesetId")
+                val status = Status.fromKey(obj.readString("status"))
+                val visibility = obj.readString("visibility")
+                    ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                val capacityRaw = obj.opt("capacity")
+                val memberRaw = obj.opt("memberCount")
+                val totalRaw = obj.opt("totalGames")
+                if (capacityRaw is Boolean || capacityRaw !is Number ||
+                    memberRaw is Boolean || memberRaw !is Number ||
+                    totalRaw is Boolean || totalRaw !is Number
+                ) {
+                    throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                }
+                val capacity = capacityRaw.toInt()
+                val memberCount = memberRaw.toInt()
+                val totalGames = totalRaw.toInt()
+                val isCurrentMember = obj.opt("isCurrentMember") as? Boolean
+                    ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                val canRejoin = obj.opt("canRejoin") as? Boolean
+                    ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                val updatedAt = obj.readString("updatedAt")
+                    ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                if (!seen.add(roomId) ||
+                    (inviteCode != null && !NativeGameRoomIntent.validCode(inviteCode)) ||
+                    (gameId != null && !NativeGame.validIdentifier(gameId)) ||
+                    visibility !in setOf("private", "public") ||
+                    capacity !in setOf(4, 8) ||
+                    memberCount !in 0..capacity ||
+                    totalGames < 0
+                ) {
+                    throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                }
+                val playersArr = obj.optJSONArray("players") ?: JSONArray()
+                if (playersArr.length() > 16) throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                val players = ArrayList<RecentRoomPlayer>(playersArr.length())
+                for (p in 0 until playersArr.length()) {
+                    val pObj = playersArr.optJSONObject(p)
+                        ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                    val uid = pObj.readString("userId")
+                        ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                    val name = pObj.readString("displayName")
+                        ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                    players.add(
+                        RecentRoomPlayer(
+                            userId = uid,
+                            displayName = name,
+                            avatarUrl = sanitizeAvatar(pObj.readString("avatarUrl")),
+                            online = pObj.optBoolean("online", false),
+                            isCurrentMember = pObj.optBoolean("isCurrentMember", false),
+                            isOwner = pObj.optBoolean("isOwner", false),
+                            isGuest = pObj.optBoolean("isGuest", false),
+                        ),
+                    )
+                }
+                val gamesArr = obj.optJSONArray("recentGames") ?: JSONArray()
+                if (gamesArr.length() > 5) throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                val recentGames = ArrayList<RecentRoomGameSummary>(gamesArr.length())
+                for (g in 0 until gamesArr.length()) {
+                    val gObj = gamesArr.optJSONObject(g)
+                        ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                    val sessionId = gObj.readString("gameSessionId")
+                        ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                    val gId = gObj.readString("gameId")
+                        ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                    val rId = gObj.readString("rulesetId").orEmpty()
+                    val gStatus = gObj.readString("status")
+                        ?: throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE)
+                    val winnerIdsArr = gObj.optJSONArray("winnerUserIds") ?: JSONArray()
+                    val winnerNamesArr = gObj.optJSONArray("winnerNames") ?: JSONArray()
+                    val standingsArr = gObj.optJSONArray("standings")
+                    val standings = standingsArr?.let { sArr ->
+                        (0 until sArr.length()).mapNotNull { sIdx ->
+                            val sObj = sArr.optJSONObject(sIdx) ?: return@mapNotNull null
+                            val rank = sObj.optInt("rank", -1)
+                            val dName = sObj.readString("displayName") ?: return@mapNotNull null
+                            if (rank !in 1..8) return@mapNotNull null
+                            RecentRoomGameStanding(
+                                rank = rank,
+                                userId = sObj.readString("userId"),
+                                displayName = dName,
+                                score = if (sObj.has("score") && !sObj.isNull("score")) sObj.optDouble("score") else null,
+                                goldMedals = if (sObj.has("goldMedals") && !sObj.isNull("goldMedals")) sObj.optInt("goldMedals") else null,
+                                silverMedals = if (sObj.has("silverMedals") && !sObj.isNull("silverMedals")) sObj.optInt("silverMedals") else null,
+                                bonusCoins = if (sObj.has("bonusCoins") && !sObj.isNull("bonusCoins")) sObj.optInt("bonusCoins") else null,
+                                isBot = if (sObj.has("isBot") && !sObj.isNull("isBot")) sObj.optBoolean("isBot") else null,
+                            )
+                        }
+                    }
+                    recentGames.add(
+                        RecentRoomGameSummary(
+                            gameSessionId = sessionId,
+                            sequence = gObj.optInt("sequence", 1),
+                            gameId = gId,
+                            rulesetId = rId,
+                            status = gStatus,
+                            completedAt = gObj.readString("completedAt"),
+                            winnerUserIds = (0 until winnerIdsArr.length()).mapNotNull { winnerIdsArr.optString(it).takeIf(String::isNotEmpty) },
+                            winnerNames = (0 until winnerNamesArr.length()).mapNotNull { winnerNamesArr.optString(it).takeIf(String::isNotEmpty) },
+                            standings = standings,
+                        ),
+                    )
+                }
+                result.add(
+                    NativeRecentRoom(
+                        roomId = roomId,
+                        inviteCode = inviteCode,
+                        gameId = gameId,
+                        rulesetId = rulesetId,
+                        status = status,
+                        visibility = visibility,
+                        capacity = capacity,
+                        memberCount = memberCount,
+                        isCurrentMember = isCurrentMember,
+                        canRejoin = canRejoin,
+                        updatedAt = updatedAt,
+                        players = players,
+                        totalGames = totalGames,
+                        recentGames = recentGames,
+                    ),
+                )
+            }
+            return result
+        }
+    }
+}
+
 internal enum class NativeRoomCreationError(val defaultMessage: String) {
     UNAUTHORIZED("登录已失效，请重新登录后再试。"),
     IDENTITY_CHANGED("账号已变化，请重新打开创建房间。"),
@@ -516,15 +824,26 @@ internal class NativeRoomCreationException(
 internal data class NativeRoomCreationDraft(
     val gameId: String? = null,
     val isPublic: Boolean = false,
+    val roomCapacity: Int = 4,
+    val allowGuestJoin: Boolean = false,
 ) {
     fun payloadJson(): String {
+        if (roomCapacity !in setOf(4, 8)) {
+            throw NativeRoomCreationException(NativeRoomCreationError.INVALID_INPUT)
+        }
         val obj = JSONObject()
-            .put("roomCapacity", 4)
+            .put("roomCapacity", roomCapacity)
             .put("visibility", if (isPublic) "public" else "private")
+        if (!isPublic && allowGuestJoin) {
+            obj.put("allowGuestJoin", true)
+        }
         val targetGame = gameId
         if (targetGame != null) {
-            val ruleset = RULESETS[targetGame]
+            var ruleset = RULESETS[targetGame]
                 ?: throw NativeRoomCreationException(NativeRoomCreationError.INVALID_INPUT)
+            if (targetGame == "chaos-athletics" && roomCapacity == 8) {
+                ruleset = "grand-prix-8"
+            }
             obj.put(
                 "game",
                 JSONObject()
@@ -544,8 +863,11 @@ internal data class NativeRoomCreationDraft(
             "stone-chess" to "erdingyi-4",
             "animal-chess" to "classic-7x9",
             "dark-animal-chess" to "basic-4x4",
+            "gem-duel" to "duel-standard",
             "flight-chess" to "classic-4",
             "ganyandyan" to "classic-wild",
+            "storm-cloud" to "cloud-4",
+            "chaos-athletics" to "grand-prix-4",
             "snake" to "arena-24-v1",
         )
     }

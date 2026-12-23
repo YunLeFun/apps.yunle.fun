@@ -1,6 +1,8 @@
 package `fun`.yunle.apps.ui.games
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +18,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,6 +38,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +51,7 @@ import `fun`.yunle.apps.games.NativeGameHistoryEntry
 import `fun`.yunle.apps.games.NativeGameMode
 import `fun`.yunle.apps.games.NativeGameRoomIntent
 import `fun`.yunle.apps.games.NativePublicRoom
+import `fun`.yunle.apps.games.NativeRecentRoom
 import `fun`.yunle.apps.ui.catalog.AppIconBadge
 import `fun`.yunle.apps.ui.catalog.CatalogFeedState
 import `fun`.yunle.apps.ui.catalog.CatalogUiState
@@ -78,9 +86,13 @@ internal fun GamesScreen(
     publicRooms: List<NativePublicRoom> = emptyList(),
     isLoadingRooms: Boolean = false,
     roomsError: String? = null,
+    recentRooms: List<NativeRecentRoom> = emptyList(),
+    isLoadingRecentRooms: Boolean = false,
+    recentRoomsError: String? = null,
     onLaunchNativeGame: (NativeGame, NativeGameMode) -> Unit = { _, _ -> },
     onJoinPublicRoom: (NativeGameRoomIntent) -> Unit = {},
     onRefreshRooms: () -> Unit = {},
+    onRefreshRecentRooms: () -> Unit = {},
     onCreateRoom: () -> Unit = {},
     onJoinByCode: () -> Unit = {},
     onManageGameResources: () -> Unit = {},
@@ -309,6 +321,65 @@ internal fun GamesScreen(
                         }
                     }
 
+                    if (recentRooms.isNotEmpty() || isLoadingRecentRooms) {
+                        item(key = "recent_rooms_header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "最近一起玩",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                TextButton(
+                                    onClick = onRefreshRecentRooms,
+                                    enabled = !isLoadingRecentRooms,
+                                ) {
+                                    Text(if (isLoadingRecentRooms) "同步中…" else "刷新")
+                                }
+                            }
+                        }
+
+                        if (recentRooms.isEmpty() && isLoadingRecentRooms) {
+                            item(key = "recent_rooms_loading") {
+                                Text(
+                                    text = "正在同步最近房间与战绩…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            items(items = recentRooms, key = { "recent_room:${it.roomId}" }) { room ->
+                                RecentRoomCard(
+                                    room = room,
+                                    nativeGames = nativeGames,
+                                    onRejoin = onJoinPublicRoom,
+                                )
+                            }
+                        }
+                    } else if (recentRoomsError != null) {
+                        item(key = "recent_rooms_error") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = recentRoomsError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = onRefreshRecentRooms) {
+                                    Text("重试")
+                                }
+                            }
+                        }
+                    }
+
                     item(key = "public_rooms_header") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -366,38 +437,11 @@ internal fun GamesScreen(
                         }
                     } else {
                         items(items = publicRooms, key = { "room:${it.inviteCode}" }) { room ->
-                            Surface(
-                                shape = MaterialTheme.shapes.large,
-                                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${room.gameName(nativeGames)} · #${room.inviteCode}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Text(
-                                            text = "${room.status.label} · ${room.memberCount}/${room.capacity} 人",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    FilledTonalButton(
-                                        onClick = { onJoinPublicRoom(room.intent()) },
-                                    ) {
-                                        Text(room.actionTitle)
-                                    }
-                                }
-                            }
+                            PublicRoomCard(
+                                room = room,
+                                nativeGames = nativeGames,
+                                onJoin = { onJoinPublicRoom(room.intent()) },
+                            )
                         }
                     }
 
@@ -470,6 +514,277 @@ internal fun GamesScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeatOccupancyDots(
+    occupied: Int,
+    capacity: Int,
+    activeColor: Color,
+) {
+    val total = capacity.coerceIn(1, 8)
+    val filled = occupied.coerceIn(0, total)
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        repeat(total) { index ->
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(if (index < filled) activeColor else Color.Transparent)
+                    .border(
+                        width = 1.dp,
+                        color = if (index < filled) activeColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                        shape = CircleShape,
+                    ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoomStatusPill(
+    label: String,
+    isPlaying: Boolean,
+    isExpired: Boolean = false,
+) {
+    val container = when {
+        isPlaying -> Color(0xFF16A34A).copy(alpha = 0.14f)
+        isExpired -> MaterialTheme.colorScheme.surfaceContainerHighest
+        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+    }
+    val content = when {
+        isPlaying -> Color(0xFF15803D)
+        isExpired -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Surface(shape = CircleShape, color = container) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (isPlaying) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(content),
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = content,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PublicRoomCard(
+    room: NativePublicRoom,
+    nativeGames: List<NativeGame>,
+    onJoin: () -> Unit,
+) {
+    val isPlaying = room.isSpectating
+    val accent = if (isPlaying) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = room.gameName(nativeGames),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    RoomStatusPill(label = room.status.label, isPlaying = isPlaying)
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SeatOccupancyDots(occupied = room.memberCount, capacity = room.capacity, activeColor = accent)
+                    Text(
+                        text = "${room.memberCount}/${room.capacity} 人 · #${room.inviteCode}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            FilledTonalButton(onClick = onJoin) {
+                Text(room.actionTitle)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentRoomCard(
+    room: NativeRecentRoom,
+    nativeGames: List<NativeGame>,
+    onRejoin: (NativeGameRoomIntent) -> Unit,
+) {
+    val intent = room.rejoinIntent()
+    val isPlaying = room.status == NativeRecentRoom.Status.PLAYING
+    val isExpired = room.status == NativeRecentRoom.Status.EXPIRED
+    val accent = if (isPlaying) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
+    val metaParts = buildList {
+        val rel = room.relativeTimeText()
+        if (rel.isNotEmpty()) add(rel)
+        if (room.totalGames > 0) add("已玩 ${room.totalGames} 局")
+        room.inviteCode?.let { add("#$it") }
+    }.joinToString(" · ")
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = room.gameName(nativeGames),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (metaParts.isNotEmpty()) {
+                        Text(
+                            text = metaParts,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                RoomStatusPill(label = room.status.label, isPlaying = isPlaying, isExpired = isExpired)
+            }
+
+            if (room.players.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val visible = room.players.take(4)
+                    visible.forEach { player ->
+                        Box(contentAlignment = Alignment.BottomEnd) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = player.displayName.trim().firstOrNull()?.toString() ?: "云",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                            if (player.online) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF16A34A))
+                                        .border(1.dp, MaterialTheme.colorScheme.surfaceContainerLow, CircleShape),
+                                )
+                            }
+                        }
+                    }
+                    val namesText = visible.joinToString("、") { it.displayName } +
+                        if (room.players.size > visible.size) " 等 ${room.players.size} 人" else ""
+                    Text(
+                        text = namesText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            room.latestResultSummary?.let { summary ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "🏆 $summary",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SeatOccupancyDots(occupied = room.memberCount, capacity = room.capacity, activeColor = accent)
+                    Text(
+                        text = "${room.memberCount}/${room.capacity} 人",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (intent != null) {
+                    FilledTonalButton(onClick = { onRejoin(intent) }) {
+                        Text(room.actionTitle)
+                    }
+                } else {
+                    Text(
+                        text = "已结束",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }

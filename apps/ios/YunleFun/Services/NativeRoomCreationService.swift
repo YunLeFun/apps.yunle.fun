@@ -1,13 +1,31 @@
 import Foundation
 
+struct NativeRoomCapacityStatus: Equatable, Sendable {
+    let maxCapacity: Int
+    let isUnavailable: Bool
+
+    static let standard = Self(maxCapacity: 4, isUnavailable: false)
+}
+
 protocol NativeRoomCreating: Sendable {
     func create(_ draft: NativeRoomCreationDraft, key: UUID, identity: AuthorizedAccount, consent: Bool,
                 isCurrent: @escaping @Sendable () async -> Bool) async throws -> NativeGameRoomIntent
+    func roomCapacityStatus(identity: AuthorizedAccount) async throws -> NativeRoomCapacityStatus
+}
+
+extension NativeRoomCreating {
+    func roomCapacityStatus(identity: AuthorizedAccount) async throws -> NativeRoomCapacityStatus {
+        .standard
+    }
+}
+
+protocol NativeRecentRoomServing: Sendable {
+    func recentRooms(limit: Int, identity: AuthorizedAccount) async throws -> [NativeRecentRoom]
 }
 
 /// Exchanges the active native OIDC token for a scoped Play session. App
 /// credentials never enter a URL, browser cookie store, or the room journal.
-struct NativeRoomCreationService: NativeRoomCreating {
+struct NativeRoomCreationService: NativeRoomCreating, NativeRecentRoomServing {
     static let origin = URL(string: "https://play.yunle.fun")!
     static let api = URL(string: "https://api.play.yunle.fun")!
     private let session: URLSession
@@ -45,7 +63,19 @@ struct NativeRoomCreationService: NativeRoomCreating {
     /// Each caller owns a separate session. Never revoke the browser's cookie
     /// when cleaning up the short-lived room creation request.
     func exchangeSession(_ identity: AuthorizedAccount) async throws -> HTTPCookie {
-        struct Connected: Decodable { struct User: Decodable { let userId: String }; let ok: Bool; let user: User }
+        try await exchangeSessionWithAccess(identity).cookie
+    }
+
+    private func exchangeSessionWithAccess(_ identity: AuthorizedAccount) async throws -> (cookie: HTTPCookie, capacity: NativeRoomCapacityStatus) {
+        struct Connected: Decodable {
+            struct User: Decodable {
+                let userId: String
+                let entitlements: [String]?
+            }
+            let ok: Bool
+            let user: User
+            let roomCapacityUnavailable: Bool?
+        }
         let connected: (Connected, HTTPURLResponse) = try await send(
             Self.api.appendingPathComponent("v1/session/exchange"),
             fields: ["accessToken": identity.accessToken]
@@ -57,7 +87,41 @@ struct NativeRoomCreationService: NativeRoomCreating {
         guard connected.0.ok, connected.0.user.userId == identity.userID, cookies.count == 1 else {
             throw NativeRoomCreationError.invalidResponse
         }
-        return cookies[0]
+        let isUnavailable = connected.0.roomCapacityUnavailable == true
+        let hasEightPlayer = !isUnavailable && (connected.0.user.entitlements?.contains("room.capacity.8") == true)
+        return (cookies[0], NativeRoomCapacityStatus(maxCapacity: hasEightPlayer ? 8 : 4, isUnavailable: isUnavailable))
+    }
+
+    func roomCapacityStatus(identity: AuthorizedAccount) async throws -> NativeRoomCapacityStatus {
+        let access = try await exchangeSessionWithAccess(identity)
+        let cookie = HTTPCookie.requestHeaderFields(with: [access.cookie])["Cookie"]
+        defer { Task { let _: (Acknowledgement, HTTPURLResponse)? = try? await send(Self.api.appendingPathComponent("v1/session"), method: "DELETE", cookie: cookie) } }
+        return access.capacity
+    }
+
+    func recentRooms(limit: Int = 10, identity: AuthorizedAccount) async throws -> [NativeRecentRoom] {
+        let bounded = min(max(limit, 1), 10)
+        let sessionCookie = try await exchangeSession(identity)
+        let cookie = HTTPCookie.requestHeaderFields(with: [sessionCookie])["Cookie"]
+        defer { Task { let _: (Acknowledgement, HTTPURLResponse)? = try? await send(Self.api.appendingPathComponent("v1/session"), method: "DELETE", cookie: cookie) } }
+        var components = URLComponents(url: Self.api.appendingPathComponent("v1/rooms/recent"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "limit", value: String(bounded))]
+        guard let url = components.url else { throw NativeRecentRoomError.invalidResponse }
+        try Task.checkCancellation()
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(Self.origin.absoluteString, forHTTPHeaderField: "Origin")
+        if let cookie { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.url == url,
+              http.mimeType?.lowercased() == "application/json" else { throw NativeRecentRoomError.invalidResponse }
+        switch http.statusCode {
+        case 401: throw NativeRecentRoomError.unauthorized
+        case 200..<300: return try NativeRecentRoom.decodeList(data)
+        default: throw NativeRecentRoomError.unavailable
+        }
     }
 
     func available(_ room: NativeGameRoomIntent, identity: AuthorizedAccount) async throws -> Bool {

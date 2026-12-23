@@ -29,7 +29,7 @@ struct NativeRoomCreationView: View {
                         gameSelection
                         if draft.gameID == "chaos-athletics" {
                             Picker("参赛人数", selection: Binding(
-                                get: { draft.raceLimit ?? .four },
+                                get: { draft.raceLimit ?? (draft.automaticCapacity == 8 ? .eight : .four) },
                                 set: { draft.raceLimit = $0 }
                             )) {
                                 ForEach(NativeRoomCreationDraft.RaceLimit.allCases, id: \.self) { limit in
@@ -37,10 +37,16 @@ struct NativeRoomCreationView: View {
                                 }
                             }.pickerStyle(.segmented).accessibilityIdentifier("games.create.raceLimit")
                         }
-                        LabeledContent("房间容量", value: "\(draft.roomCapacity) 人")
+                        capacityRow
                     } footer: {
                         if draft.gameID == "chaos-athletics" {
                             Text("超过 4 人需房主开通八人房会员权益。进房后可关闭 AI 补位，按实际人数开赛。")
+                        } else if draft.roomCapacity == 8 {
+                            Text("已自动开启 8 人大房权益，进房后可随时切换游戏与桌型。")
+                        } else if model.capacityStatus?.isUnavailable == true {
+                            Text("会员权益核验暂时失败，当前默认创建标准 4 人房。")
+                        } else {
+                            Text("最多 4 人同房；会员自动解锁 8 人大房。")
                         }
                     }.disabled(model.operation != nil || model.isCreating)
                     Section {
@@ -49,9 +55,25 @@ struct NativeRoomCreationView: View {
                                 .foregroundStyle(.primary)
                         }
                         .accessibilityIdentifier("games.create.public")
+                        if !draft.isPublic {
+                            Toggle(isOn: $draft.allowGuestJoin) {
+                                Label("好友免登录", systemImage: "person.badge.key")
+                                    .foregroundStyle(.primary)
+                            }
+                            .accessibilityIdentifier("games.create.guestJoin")
+                        }
                     } footer: {
-                        Text(draft.isPublic ? "房间会显示在公开房间列表，其他玩家可以直接加入。" : "仅凭房间号或邀请链接加入，不显示在公开房间列表。")
+                        if draft.isPublic {
+                            Text("房间会显示在公开房间列表，其他玩家可以直接加入。")
+                        } else if draft.allowGuestJoin {
+                            Text("仅凭房间号或邀请链接加入；开启免登录后，好友扫码或点链接可直接进房。")
+                        } else {
+                            Text("仅凭房间号或邀请链接加入，不显示在公开房间列表。")
+                        }
                     }.disabled(model.operation != nil || model.isCreating)
+                    .onChange(of: draft.isPublic) { isPublic in
+                        if isPublic { draft.allowGuestJoin = false }
+                    }
                     creationActions
                 }
             }
@@ -63,8 +85,35 @@ struct NativeRoomCreationView: View {
                 }
             }
             .interactiveDismissDisabled(model.isCreating)
+            .task { await probeCapacity() }
             .onDisappear { request?.cancel() }
         }
+    }
+
+    private var capacityRow: some View {
+        LabeledContent("房间规格") {
+            HStack(spacing: 6) {
+                if model.isCheckingCapacity {
+                    ProgressView().scaleEffect(0.75)
+                }
+                if draft.roomCapacity == 8 {
+                    Label("8 人大房", systemImage: "sparkles")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                } else {
+                    Text("标准 4 人房")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func probeCapacity() async {
+        guard accounts.user?.isUsable == true, model.operation == nil else { return }
+        await model.refreshCapacity()
+        guard model.operation == nil, let status = model.capacityStatus else { return }
+        draft.automaticCapacity = status.maxCapacity == 8 ? 8 : 4
     }
 
     private var selectedGame: NativeGame? {

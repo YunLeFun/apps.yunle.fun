@@ -23,6 +23,9 @@ import `fun`.yunle.apps.games.NativeGameRoomIntent
 import `fun`.yunle.apps.games.NativePublicRoom
 import `fun`.yunle.apps.games.NativePublicRoomError
 import `fun`.yunle.apps.games.NativePublicRoomException
+import `fun`.yunle.apps.games.NativeRecentRoom
+import `fun`.yunle.apps.games.NativeRecentRoomError
+import `fun`.yunle.apps.games.NativeRecentRoomException
 import `fun`.yunle.apps.games.NativeRoomCreationDraft
 import `fun`.yunle.apps.games.NativeRoomCreationError
 import `fun`.yunle.apps.games.NativeRoomCreationException
@@ -442,6 +445,145 @@ class NativeGamesAndCacheTest {
             }
         } finally {
             tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun recentRoomsDecodeValidationAndRoomCreationEightPlayerAndGuestJoin() = runBlocking {
+        val validJson = """
+            {
+              "ok": true,
+              "rooms": [
+                {
+                  "roomId": "room-1",
+                  "inviteCode": "ABC234",
+                  "gameId": "chaos-athletics",
+                  "rulesetId": "grand-prix-4",
+                  "status": "playing",
+                  "visibility": "private",
+                  "capacity": 8,
+                  "memberCount": 3,
+                  "isCurrentMember": false,
+                  "canRejoin": true,
+                  "updatedAt": "2026-12-23T08:00:00.000Z",
+                  "players": [
+                    {
+                      "userId": "u1",
+                      "displayName": "小明",
+                      "avatarUrl": "https://cdn.yunle.fun/a.png",
+                      "online": true,
+                      "isCurrentMember": true,
+                      "isOwner": true,
+                      "isGuest": false
+                    },
+                    {
+                      "userId": "u2",
+                      "displayName": "游客乙",
+                      "avatarUrl": "javascript:alert(1)",
+                      "online": false,
+                      "isCurrentMember": false,
+                      "isOwner": false,
+                      "isGuest": true
+                    }
+                  ],
+                  "totalGames": 2,
+                  "recentGames": [
+                    {
+                      "gameSessionId": "gs-1",
+                      "sequence": 2,
+                      "gameId": "chaos-athletics",
+                      "rulesetId": "grand-prix-4",
+                      "status": "completed",
+                      "completedAt": "2026-12-23T07:55:00.000Z",
+                      "winnerUserIds": ["u1"],
+                      "winnerNames": ["小明"],
+                      "standings": [
+                        { "rank": 1, "userId": "u1", "displayName": "小明", "score": 18 },
+                        { "rank": 2, "userId": "u2", "displayName": "游客乙", "score": 12.5 }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "roomId": "room-2",
+                  "inviteCode": null,
+                  "gameId": null,
+                  "rulesetId": null,
+                  "status": "expired",
+                  "visibility": "public",
+                  "capacity": 4,
+                  "memberCount": 0,
+                  "isCurrentMember": false,
+                  "canRejoin": false,
+                  "updatedAt": "2026-12-22T08:00:00Z",
+                  "players": [],
+                  "totalGames": 0,
+                  "recentGames": []
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = NativeRecentRoom.decodeList(validJson)
+        assertEquals(2, decoded.size)
+        assertEquals("ABC234", decoded[0].inviteCode)
+        assertEquals("https://cdn.yunle.fun/a.png", decoded[0].players[0].avatarUrl)
+        assertNull(decoded[0].players[1].avatarUrl)
+        assertEquals(NativeGameRoomIntent.Role.SPECTATOR, decoded[0].rejoinIntent()?.role)
+        assertEquals("观战", decoded[0].actionTitle)
+        assertEquals("🥇 小明(18) · 🥈 游客乙(12.5)", decoded[0].latestResultSummary)
+        assertNull(decoded[1].rejoinIntent())
+        assertEquals("好友自由房", decoded[1].gameName(emptyList()))
+
+        val badJson = """{"ok":true,"rooms":[{"roomId":"r1","inviteCode":"bad","gameId":null,"rulesetId":null,"status":"waiting","visibility":"private","capacity":4,"memberCount":1,"isCurrentMember":true,"canRejoin":true,"updatedAt":"2026-12-23T08:00:00Z","players":[],"totalGames":0,"recentGames":[]}]}"""
+        try {
+            NativeRecentRoom.decodeList(badJson)
+            fail("Expected invalid invite code rejection")
+        } catch (e: NativeRecentRoomException) {
+            assertEquals(NativeRecentRoomError.INVALID_RESPONSE, e.error)
+        }
+
+        // Draft serialization: 8-player + allowGuestJoin + expanded rulesets
+        val privateEight = JSONObject(
+            NativeRoomCreationDraft(gameId = "chaos-athletics", isPublic = false, roomCapacity = 8, allowGuestJoin = true).payloadJson(),
+        )
+        assertEquals(8, privateEight.getInt("roomCapacity"))
+        assertEquals(true, privateEight.getBoolean("allowGuestJoin"))
+        assertEquals("grand-prix-8", privateEight.getJSONObject("game").getString("rulesetId"))
+
+        val publicGuest = JSONObject(
+            NativeRoomCreationDraft(gameId = "gem-duel", isPublic = true, roomCapacity = 8, allowGuestJoin = true).payloadJson(),
+        )
+        assertFalse(publicGuest.has("allowGuestJoin"))
+        assertEquals("duel-standard", publicGuest.getJSONObject("game").getString("rulesetId"))
+
+        val stormDraft = JSONObject(
+            NativeRoomCreationDraft(gameId = "storm-cloud", isPublic = false, roomCapacity = 4).payloadJson(),
+        )
+        assertEquals("cloud-4", stormDraft.getJSONObject("game").getString("rulesetId"))
+
+        // Service capacity check + recent rooms endpoint with session cleanup
+        val identity = AuthorizedAccount("user_8", "access_tok_8")
+        StubHttpServer { req ->
+            when {
+                req.method == "POST" && req.path == "/v1/session/exchange" -> Res(
+                    extraHeaders = listOf("Set-Cookie" to "__Host-ylf_play_session=sess_8; Path=/; HttpOnly; Secure; SameSite=Lax"),
+                    bodyBytes = """{"ok":true,"user":{"userId":"user_8","entitlements":["room.capacity.8"]}}""".toByteArray(Charsets.UTF_8),
+                )
+                req.method == "GET" && req.path.startsWith("/v1/rooms/recent") -> {
+                    assertEquals("__Host-ylf_play_session=sess_8", req.headers["cookie"])
+                    Res(bodyBytes = validJson.toByteArray(Charsets.UTF_8))
+                }
+                req.method == "DELETE" && req.path == "/v1/session" -> Res(bodyBytes = """{"ok":true}""".toByteArray(Charsets.UTF_8))
+                else -> Res(status = 404)
+            }
+        }.use { server ->
+            val service = NativeRoomCreationService(apiOrigin = server.origin)
+            val status = service.roomCapacityStatus(identity)
+            assertEquals(8, status.maxCapacity)
+            assertFalse(status.isUnavailable)
+            val rooms = service.recentRooms(limit = 10, identity = identity)
+            assertEquals(2, rooms.size)
+            assertEquals(2, server.requests.count { it.method == "DELETE" && it.path == "/v1/session" })
         }
     }
 }

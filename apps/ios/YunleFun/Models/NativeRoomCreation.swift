@@ -6,7 +6,37 @@ struct NativeRoomCreationDraft: Codable, Equatable {
     enum RaceLimit: Int, Codable, CaseIterable { case four = 4, six = 6, eight = 8 }
     // Older creation journals must retry the original four-seat request.
     var raceLimit: RaceLimit?
-    var roomCapacity: Int { gameID == "chaos-athletics" && (raceLimit ?? .four) != .four ? 8 : 4 }
+    var automaticCapacity: Int? = nil
+    var allowGuestJoin = false
+
+    var roomCapacity: Int {
+        if let raceLimit {
+            return gameID == "chaos-athletics" && raceLimit != .four ? 8 : 4
+        }
+        return automaticCapacity == 8 ? 8 : 4
+    }
+
+    init(gameID: String? = nil, isPublic: Bool = false, raceLimit: RaceLimit? = nil,
+         automaticCapacity: Int? = nil, allowGuestJoin: Bool = false) {
+        self.gameID = gameID
+        self.isPublic = isPublic
+        self.raceLimit = raceLimit
+        self.automaticCapacity = automaticCapacity
+        self.allowGuestJoin = allowGuestJoin
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case gameID, isPublic, raceLimit, automaticCapacity, allowGuestJoin
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        gameID = try container.decodeIfPresent(String.self, forKey: .gameID)
+        isPublic = try container.decodeIfPresent(Bool.self, forKey: .isPublic) ?? false
+        raceLimit = try container.decodeIfPresent(RaceLimit.self, forKey: .raceLimit)
+        automaticCapacity = try container.decodeIfPresent(Int.self, forKey: .automaticCapacity)
+        allowGuestJoin = try container.decodeIfPresent(Bool.self, forKey: .allowGuestJoin) ?? false
+    }
 
     static let rulesets = ["gomoku": "freestyle-15", "stone-chess": "erdingyi-4", "animal-chess": "classic-7x9",
                            "dark-animal-chess": "basic-4x4", "gem-duel": "duel-standard", "flight-chess": "classic-4",
@@ -14,9 +44,18 @@ struct NativeRoomCreationDraft: Codable, Equatable {
                            "snake": "arena-24-v1"]
     func payload() throws -> Data {
         var fields: [String: Any] = ["roomCapacity": roomCapacity, "visibility": isPublic ? "public" : "private"]
+        if !isPublic && allowGuestJoin {
+            fields["allowGuestJoin"] = true
+        }
         if let gameID {
             guard var ruleset = Self.rulesets[gameID] else { throw NativeRoomCreationError.invalidInput }
-            if gameID == "chaos-athletics", let raceLimit { ruleset = "grand-prix-\(raceLimit.rawValue)" }
+            if gameID == "chaos-athletics" {
+                if let raceLimit {
+                    ruleset = "grand-prix-\(raceLimit.rawValue)"
+                } else if roomCapacity == 8 {
+                    ruleset = "grand-prix-8"
+                }
+            }
             fields["game"] = ["gameId": gameID, "rulesetId": ruleset, "rulesetVersion": 1]
         } else { fields["game"] = NSNull() }
         return try JSONSerialization.data(withJSONObject: fields)

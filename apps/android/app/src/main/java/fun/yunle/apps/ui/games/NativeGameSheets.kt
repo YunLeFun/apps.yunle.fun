@@ -28,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import `fun`.yunle.apps.cache.NativeGameResourceCacheStore
 import `fun`.yunle.apps.games.NativeGame
 import `fun`.yunle.apps.games.NativeGameError
 import `fun`.yunle.apps.games.NativeGameRoomIntent
+import `fun`.yunle.apps.games.NativeRoomCapacityStatus
 import `fun`.yunle.apps.games.NativeRoomCreating
 import `fun`.yunle.apps.games.NativeRoomCreationDraft
 import `fun`.yunle.apps.games.NativeRoomCreationError
@@ -72,6 +74,24 @@ internal fun NativeRoomCreationSheet(
     var needsConsent by remember { mutableStateOf(false) }
     var isBusy by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var capacityStatus by remember { mutableStateOf<NativeRoomCapacityStatus?>(null) }
+    var isCheckingCapacity by remember { mutableStateOf(false) }
+
+    LaunchedEffect(overview.activeUser?.id, identityGeneration) {
+        val activeUser = accounts.user?.takeIf { it.isUsable } ?: return@LaunchedEffect
+        val gen = identityGeneration
+        isCheckingCapacity = true
+        val status = runCatching {
+            val identity = accounts.authorization(forceRefresh = false)
+            service.roomCapacityStatus(identity)
+        }.getOrNull()
+        isCheckingCapacity = false
+        if (accounts.identityGeneration.value != gen || accounts.user?.id != activeUser.id) return@LaunchedEffect
+        capacityStatus = status
+        if (status?.maxCapacity == 8 && draft.roomCapacity != 8) {
+            draft = draft.copy(roomCapacity = 8)
+        }
+    }
 
     val selectableGames = remember(games) {
         games.filter { it.gameId in NativeRoomCreationDraft.RULESETS && it.isPlayable }
@@ -184,23 +204,96 @@ internal fun NativeRoomCreationSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("公开房间", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = if (draft.isPublic) "显示在寻乐公开房间列表中，任何人可加入" else "仅限持有 6 位房间号或邀请链接的好友加入",
+                            text = if (draft.roomCapacity == 8) "8 人大房" else "标准 4 人房",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (draft.roomCapacity == 8) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = when {
+                                draft.roomCapacity == 8 -> "已自动开启 8 人大房权益，进房后可随时切换游戏与桌型"
+                                isCheckingCapacity -> "正在核验会员权益…"
+                                capacityStatus?.isUnavailable == true -> "会员权益核验暂时失败，当前默认创建标准 4 人房"
+                                else -> "最多 4 人同房 · 会员自动解锁 8 人大房"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(
-                        checked = draft.isPublic,
-                        onCheckedChange = { draft = draft.copy(isPublic = it) },
-                        enabled = !isBusy,
-                    )
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = if (draft.roomCapacity == 8) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ) {
+                        Text(
+                            text = "${draft.roomCapacity} 人",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (draft.roomCapacity == 8) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("公开房间", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (draft.isPublic) "显示在寻乐公开房间列表中，任何人可加入" else "仅限持有 6 位房间号或邀请链接的好友加入",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = draft.isPublic,
+                            onCheckedChange = { isPublic ->
+                                draft = draft.copy(isPublic = isPublic, allowGuestJoin = if (isPublic) false else draft.allowGuestJoin)
+                            },
+                            enabled = !isBusy,
+                        )
+                    }
+                    if (!draft.isPublic) {
+                        HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("好友免登录", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "开启后，好友扫码或点链接可直接免登录加入该私密房",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = draft.allowGuestJoin,
+                                onCheckedChange = { draft = draft.copy(allowGuestJoin = it) },
+                                enabled = !isBusy,
+                            )
+                        }
+                    }
                 }
             }
 

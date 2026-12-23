@@ -310,7 +310,39 @@ final class NativeRoomCreationServiceTests: XCTestCase {
         let data = try NativeRoomCreationDraft(gameID: nil).payload()
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(body["visibility"] as? String, "private"); XCTAssertTrue(body["game"] is NSNull)
+        XCTAssertNil(body["allowGuestJoin"])
         XCTAssertThrowsError(try NativeRoomCreationDraft(gameID: "paper-star").payload())
+    }
+
+    func testAutomaticEightPlayerCapacityAndGuestJoinSerialization() throws {
+        let autoGomoku = NativeRoomCreationDraft(gameID: "gomoku", isPublic: false, automaticCapacity: 8, allowGuestJoin: true)
+        XCTAssertEqual(autoGomoku.roomCapacity, 8)
+        let gomokuBody = try XCTUnwrap(JSONSerialization.jsonObject(with: try autoGomoku.payload()) as? [String: Any])
+        XCTAssertEqual(gomokuBody["roomCapacity"] as? Int, 8)
+        XCTAssertEqual(gomokuBody["allowGuestJoin"] as? Bool, true)
+
+        let publicGuest = NativeRoomCreationDraft(gameID: "gomoku", isPublic: true, automaticCapacity: 8, allowGuestJoin: true)
+        let publicBody = try XCTUnwrap(JSONSerialization.jsonObject(with: try publicGuest.payload()) as? [String: Any])
+        XCTAssertNil(publicBody["allowGuestJoin"])
+
+        let autoChaos = NativeRoomCreationDraft(gameID: "chaos-athletics", automaticCapacity: 8)
+        let chaosBody = try XCTUnwrap(JSONSerialization.jsonObject(with: try autoChaos.payload()) as? [String: Any])
+        XCTAssertEqual(chaosBody["roomCapacity"] as? Int, 8)
+        XCTAssertEqual((chaosBody["game"] as? [String: Any])?["rulesetId"] as? String, "grand-prix-8")
+    }
+
+    func testRoomCapacityStatusDetectsEightPlayerEntitlementAndUnavailableState() async throws {
+        let eightFixture = CreationHTTPFixture(mode: "entitled-8")
+        let eightStatus = try await makeService(eightFixture).roomCapacityStatus(
+            identity: .init(userID: "create-user", accessToken: "synthetic-access")
+        )
+        XCTAssertEqual(eightStatus, .init(maxCapacity: 8, isUnavailable: false))
+
+        let unavailableFixture = CreationHTTPFixture(mode: "capacity-unavailable")
+        let unavailableStatus = try await makeService(unavailableFixture).roomCapacityStatus(
+            identity: .init(userID: "create-user", accessToken: "synthetic-access")
+        )
+        XCTAssertEqual(unavailableStatus, .init(maxCapacity: 4, isUnavailable: true))
     }
 
     func testIdentityChangeStopsBeforeRoomWrite() async throws {
@@ -482,7 +514,15 @@ private final class CreationHTTPFixture: @unchecked Sendable {
         switch request.url!.path {
         case "/v1/session/exchange":
             headers["Set-Cookie"] = "__Host-ylf_play_session=synthetic-session; Path=/; Secure; HttpOnly; SameSite=Lax"
-            return (["ok": true, "user": ["userId": mode == "wrong-user" ? "other" : "create-user"]], headers)
+            var user: [String: Any] = ["userId": mode == "wrong-user" ? "other" : "create-user"]
+            if mode == "entitled-8" || mode == "capacity-unavailable" {
+                user["entitlements"] = ["room.capacity.8"]
+            }
+            var reply: [String: Any] = ["ok": true, "user": user]
+            if mode == "capacity-unavailable" {
+                reply["roomCapacityUnavailable"] = true
+            }
+            return (reply, headers)
         case "/v1/rooms/invite-push": return (["ok": true, "enabled": false], headers)
         case "/v1/rooms/availability": return (["ok": mode != "unknown", "available": mode == "valid",
             "playmates": [["userId": "guest", "nickname": "客人", "gameId": "gomoku"]]], headers)

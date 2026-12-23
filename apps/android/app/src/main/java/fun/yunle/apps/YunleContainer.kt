@@ -24,6 +24,7 @@ import `fun`.yunle.apps.games.NativeGameCatalogStore
 import `fun`.yunle.apps.games.NativeGameHistoryStore
 import `fun`.yunle.apps.games.NativePublicRoomService
 import `fun`.yunle.apps.games.NativePublicRoomServing
+import `fun`.yunle.apps.games.NativeRecentRoomServing
 import `fun`.yunle.apps.games.NativeRoomCreating
 import `fun`.yunle.apps.games.NativeRoomCreationService
 import `fun`.yunle.apps.home.HomeLibrary
@@ -177,7 +178,9 @@ object YunleContainer {
     internal val acquisitionService: ApplicationAcquisitionServing = ApplicationAcquisitionService()
     internal val discoveryService: WorkshopDiscoveryServing = WorkshopDiscoveryService()
     internal val publicRoomService: NativePublicRoomServing = NativePublicRoomService()
-    internal val roomCreationService: NativeRoomCreating = NativeRoomCreationService()
+    private val playRoomClient = NativeRoomCreationService()
+    internal val roomCreationService: NativeRoomCreating = playRoomClient
+    internal val recentRoomService: NativeRecentRoomServing = playRoomClient
     internal val assistantService: AssistantServing = AssistantService()
     internal val walletService: WalletServing = WalletService()
     internal val publishingService: PublishingServing = PublishingService()

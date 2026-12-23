@@ -28,23 +28,62 @@ struct NativePublicRoomsView: View {
                 } else {
                     Section {
                         ForEach(store.rooms) { room in
+                            let matchedGame = room.gameId.flatMap { id in games.first { $0.gameId == id } }
                             Button {
                                 guard let intent = try? room.intent() else { return }
                                 onJoin(intent)
                                 dismiss()
                             } label: {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(room.gameName(in: games)).font(.headline).foregroundStyle(.primary)
-                                    Text("\(room.statusTitle) · \(room.memberCount)/\(room.capacity) 人")
-                                        .font(.subheadline).foregroundStyle(.secondary)
-                                    HStack {
-                                        Text(room.inviteCode).font(.caption.monospaced()).foregroundStyle(.secondary)
-                                        Spacer()
-                                        Label(room.actionTitle, systemImage: room.isSpectating ? "eye" : "arrow.right.circle")
-                                            .font(.subheadline)
+                                HStack(spacing: 12) {
+                                    if let matchedGame {
+                                        GameArtworkIcon(game: matchedGame, size: 46)
+                                    } else {
+                                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                            .fill(Color(uiColor: .tertiarySystemFill))
+                                            .frame(width: 46, height: 46)
+                                            .overlay {
+                                                Image(systemName: "person.2.fill")
+                                                    .font(.system(size: 18, weight: .semibold))
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                            .accessibilityHidden(true)
                                     }
+
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack(spacing: 6) {
+                                            Text(room.gameName(in: games))
+                                                .font(.headline)
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            RoomStatusBadge(status: room.status)
+                                        }
+                                        HStack(spacing: 8) {
+                                            SeatOccupancyDots(
+                                                occupied: room.memberCount,
+                                                capacity: room.capacity,
+                                                tint: room.isSpectating ? .green : .accentColor,
+                                                dotSize: 6.5
+                                            )
+                                            Text("\(room.memberCount)/\(room.capacity) 人")
+                                                .font(.caption.monospacedDigit())
+                                                .foregroundStyle(.secondary)
+                                            Text("#\(room.inviteCode)")
+                                                .font(.caption.monospaced())
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    }
+
+                                    Spacer(minLength: 4)
+
+                                    Label(room.actionTitle, systemImage: room.isSpectating ? "eye.fill" : "arrow.right.circle.fill")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(room.isSpectating ? Color.green : Color.accentColor)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background((room.isSpectating ? Color.green : Color.accentColor).opacity(0.12), in: Capsule())
+                                        .fixedSize()
                                 }
-                                .padding(.vertical, 5)
+                                .padding(.vertical, 6)
                             }
                             .accessibilityIdentifier("games.public-room.\(room.inviteCode)")
                         }

@@ -304,15 +304,27 @@ internal interface NativeRoomCreating {
         consent: Boolean,
         isCurrent: suspend () -> Boolean = { true },
     ): NativeGameRoomIntent
+
+    suspend fun roomCapacityStatus(identity: AuthorizedAccount): NativeRoomCapacityStatus =
+        NativeRoomCapacityStatus.STANDARD
+}
+
+internal interface NativeRecentRoomServing {
+    suspend fun recentRooms(limit: Int = 10, identity: AuthorizedAccount): List<NativeRecentRoom>
 }
 
 internal class NativeRoomCreationService(
     private val origin: String = "https://play.yunle.fun",
     private val apiOrigin: String = "https://api.play.yunle.fun",
-) : NativeRoomCreating {
+) : NativeRoomCreating, NativeRecentRoomServing {
     // The WebView needs the full, validated Set-Cookie header. Native requests
     // use only the name/value pair and revoke their own session after creation.
-    suspend fun exchangeSession(identity: AuthorizedAccount): String {
+    suspend fun exchangeSession(identity: AuthorizedAccount): String =
+        exchangeSessionWithAccess(identity).first
+
+    private suspend fun exchangeSessionWithAccess(
+        identity: AuthorizedAccount,
+    ): Pair<String, NativeRoomCapacityStatus> {
         val sessionExchangeBody = JSONObject()
             .put("accessToken", identity.accessToken)
             .toString()
@@ -321,12 +333,78 @@ internal class NativeRoomCreationService(
             method = "POST",
             body = sessionExchangeBody,
         )
-        val connectedUserId = connectedJson.optJSONObject("user")?.readString("userId")
+        val userObj = connectedJson.optJSONObject("user")
+        val connectedUserId = userObj?.readString("userId")
         val sessionCookie = extractPlaySessionCookie(sessionHeaders)
         if (connectedJson.opt("ok") != true || connectedUserId != identity.userID || sessionCookie == null) {
             throw NativeRoomCreationException(NativeRoomCreationError.INVALID_RESPONSE)
         }
-        return sessionCookie
+        val isUnavailable = connectedJson.optBoolean("roomCapacityUnavailable", false)
+        val entitlements = userObj.optJSONArray("entitlements")
+        var hasEightPlayer = false
+        if (entitlements != null) {
+            for (i in 0 until entitlements.length()) {
+                if (entitlements.optString(i) == "room.capacity.8") {
+                    hasEightPlayer = true
+                    break
+                }
+            }
+        }
+        val status = NativeRoomCapacityStatus(
+            maxCapacity = if (!isUnavailable && hasEightPlayer) 8 else 4,
+            isUnavailable = isUnavailable,
+        )
+        return sessionCookie to status
+    }
+
+    override suspend fun roomCapacityStatus(identity: AuthorizedAccount): NativeRoomCapacityStatus {
+        val (fullCookie, status) = exchangeSessionWithAccess(identity)
+        val sessionCookie = fullCookie.substringBefore(';')
+        try {
+            return status
+        } finally {
+            withContext(NonCancellable) {
+                runCatching {
+                    sendJson(
+                        urlString = "${apiOrigin.trimEnd('/')}/v1/session",
+                        method = "DELETE",
+                        body = null,
+                        cookie = sessionCookie,
+                    )
+                }
+            }
+        }
+    }
+
+    override suspend fun recentRooms(limit: Int, identity: AuthorizedAccount): List<NativeRecentRoom> {
+        val bounded = limit.coerceIn(1, 10)
+        val sessionCookie = exchangeSession(identity).substringBefore(';')
+        try {
+            val (json, _) = sendJson(
+                urlString = "${apiOrigin.trimEnd('/')}/v1/rooms/recent?limit=$bounded",
+                method = "GET",
+                body = null,
+                cookie = sessionCookie,
+            )
+            return NativeRecentRoom.decodeList(json.toString())
+        } catch (e: NativeRoomCreationException) {
+            when (e.error) {
+                NativeRoomCreationError.UNAUTHORIZED -> throw NativeRecentRoomException(NativeRecentRoomError.UNAUTHORIZED, e)
+                NativeRoomCreationError.INVALID_RESPONSE -> throw NativeRecentRoomException(NativeRecentRoomError.INVALID_RESPONSE, e)
+                else -> throw NativeRecentRoomException(NativeRecentRoomError.UNAVAILABLE, e)
+            }
+        } finally {
+            withContext(NonCancellable) {
+                runCatching {
+                    sendJson(
+                        urlString = "${apiOrigin.trimEnd('/')}/v1/session",
+                        method = "DELETE",
+                        body = null,
+                        cookie = sessionCookie,
+                    )
+                }
+            }
+        }
     }
 
     override suspend fun create(
@@ -351,7 +429,7 @@ internal class NativeRoomCreationService(
             val roomObj = createdJson.optJSONObject("room")
             val inviteCode = roomObj?.readString("inviteCode")
             val capacity = roomObj?.optInt("roomCapacity", -1) ?: -1
-            if (createdJson.opt("ok") != true || capacity != 4 || inviteCode == null) {
+            if (createdJson.opt("ok") != true || capacity != draft.roomCapacity || inviteCode == null) {
                 throw NativeRoomCreationException(NativeRoomCreationError.INVALID_RESPONSE)
             }
             val intent = NativeGameRoomIntent.parseInput(inviteCode)

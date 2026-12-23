@@ -48,6 +48,7 @@ struct GamesView: View {
     @State private var pendingRoom: NativeGameRoomIntent?
     @State private var pendingRoomIdentity: UUID?
     @State private var pendingCreation: UUID?
+    @StateObject private var recentRooms = NativeRecentRoomStore()
 
     private struct JoinSheet: Identifiable { let id = UUID(); let identity: UUID; var publicRooms = false }
     enum GameFilter: String, CaseIterable, Identifiable {
@@ -181,6 +182,14 @@ struct GamesView: View {
             }
             if isBrowsing {
                 runningSection
+                NativeRecentRoomsSection(
+                    store: recentRooms,
+                    games: store.games,
+                    isDisabled: accounts.isRestoring,
+                    onEnter: { intent in onRoom(intent) },
+                    onShare: { intent in sharingRoom = intent },
+                    onRefresh: { Task { await recentRooms.refresh(accounts: accounts, force: true) } }
+                )
                 roomSection
                 publicRoomsSection
                 featuredSection
@@ -232,7 +241,12 @@ struct GamesView: View {
         .sheet(item: $sharingRoom) { room in
             RoomShareView(room: room, gameName: rooms.gameID.flatMap { store.game(id: $0)?.name })
         }
-        .onChange(of: rooms.continuation) { if $0 != sharingRoom { sharingRoom = nil } }
+        .onChange(of: rooms.continuation) {
+            if $0 != sharingRoom { sharingRoom = nil }
+            if $0 != nil {
+                Task { await recentRooms.refresh(accounts: accounts, force: true) }
+            }
+        }
         .sheet(item: $joinSheet, onDismiss: continueRequestedRoom) { sheet in
             if sheet.publicRooms {
                 NativePublicRoomsView(games: store.games, onCreate: {
@@ -249,11 +263,20 @@ struct GamesView: View {
         }
         .task(id: accounts.identityGeneration) {
             history.activate(accountID: accounts.user?.id)
+            recentRooms.activate(accountID: accounts.user?.id)
             await store.load()
+            if accounts.user?.isUsable == true {
+                await recentRooms.refresh(accounts: accounts)
+            }
         }
         .onChange(of: scenePhase) { phase in
             if phase == .active {
-                Task { await store.refreshIfNeeded() }
+                Task {
+                    await store.refreshIfNeeded()
+                    if accounts.user?.isUsable == true {
+                        await recentRooms.refresh(accounts: accounts)
+                    }
+                }
             }
         }
         .onChange(of: accounts.identityGeneration) { _ in
@@ -373,7 +396,8 @@ struct GamesView: View {
     }
 
     @ViewBuilder private var roomSection: some View {
-        if let room = rooms.continuation {
+        if let room = rooms.continuation,
+           !recentRooms.rooms.contains(where: { $0.inviteCode == room.inviteCode && $0.canRejoin }) {
             let game = rooms.gameID.flatMap { store.game(id: $0) }
             let isRestoring = accounts.isRestoring
             let identity = accounts.identityGeneration

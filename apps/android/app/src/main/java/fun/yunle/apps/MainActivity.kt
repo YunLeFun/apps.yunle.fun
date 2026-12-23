@@ -84,6 +84,7 @@ import `fun`.yunle.apps.games.NativeGameLaunchUrl
 import `fun`.yunle.apps.games.NativeGameMode
 import `fun`.yunle.apps.games.NativeGameRoomIntent
 import `fun`.yunle.apps.games.NativePublicRoom
+import `fun`.yunle.apps.games.NativeRecentRoom
 import `fun`.yunle.apps.ui.cache.ApplicationCacheSettingsSheet
 import `fun`.yunle.apps.ui.community.ApplicationReviewsSheet
 import `fun`.yunle.apps.ui.community.MyReportsSheet
@@ -216,6 +217,9 @@ class MainActivity : ComponentActivity() {
                 var publicRooms by remember { mutableStateOf<List<NativePublicRoom>>(emptyList()) }
                 var isLoadingRooms by remember { mutableStateOf(false) }
                 var roomsError by remember { mutableStateOf<String?>(null) }
+                var recentRooms by remember { mutableStateOf<List<NativeRecentRoom>>(emptyList()) }
+                var isLoadingRecentRooms by remember { mutableStateOf(false) }
+                var recentRoomsError by remember { mutableStateOf<String?>(null) }
                 var pendingGameLaunch by remember { mutableStateOf<Pair<NativeGame, NativeGameMode>?>(null) }
                 var activePublicWorkshopId by rememberSaveable { mutableStateOf<String?>(null) }
                 var activeDeveloperLogin by rememberSaveable { mutableStateOf<String?>(null) }
@@ -275,6 +279,34 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                suspend fun refreshRecentRooms() {
+                    val activeUser = YunleContainer.accounts.user?.takeIf { it.isUsable }
+                    if (activeUser == null) {
+                        recentRooms = emptyList()
+                        recentRoomsError = null
+                        return
+                    }
+                    val gen = YunleContainer.accounts.identityGeneration.value
+                    val uid = activeUser.id
+                    isLoadingRecentRooms = true
+                    recentRoomsError = null
+                    val res = runCatching {
+                        val identity = YunleContainer.accounts.authorization(forceRefresh = false)
+                        YunleContainer.recentRoomService.recentRooms(limit = 10, identity = identity)
+                    }
+                    if (YunleContainer.accounts.identityGeneration.value != gen || YunleContainer.accounts.user?.id != uid) {
+                        isLoadingRecentRooms = false
+                        return
+                    }
+                    isLoadingRecentRooms = false
+                    res.fold(
+                        onSuccess = { recentRooms = it },
+                        onFailure = {
+                            if (recentRooms.isEmpty()) recentRoomsError = NativeGameError.message(it)
+                        },
+                    )
+                }
+
                 fun openNativeGame(game: NativeGame, mode: NativeGameMode) {
                     if (mode.requiresLogin && accountOverview.activeUser?.isUsable != true) {
                         pendingGameLaunch = game to mode
@@ -323,10 +355,22 @@ class MainActivity : ComponentActivity() {
                     HostSession.openRaw(this@MainActivity, "play-room-${intent.inviteCode}", options.toString())
                 }
 
-                LaunchedEffect(selectedTab) {
+                LaunchedEffect(selectedTab, accountOverview.activeID) {
                     if (selectedTab == AppTab.GAMES) {
                         launch { YunleContainer.nativeGameCatalogStore.load() }
                         launch { refreshPublicRooms() }
+                        launch { refreshRecentRooms() }
+                    }
+                }
+
+                LaunchedEffect(accountOverview.activeID) {
+                    if (accountOverview.activeID == null) {
+                        recentRooms = emptyList()
+                        recentRoomsError = null
+                        isLoadingRecentRooms = false
+                    } else {
+                        recentRooms = emptyList()
+                        recentRoomsError = null
                     }
                 }
 
@@ -527,9 +571,13 @@ class MainActivity : ComponentActivity() {
                                 publicRooms = publicRooms,
                                 isLoadingRooms = isLoadingRooms,
                                 roomsError = roomsError,
+                                recentRooms = recentRooms,
+                                isLoadingRecentRooms = isLoadingRecentRooms,
+                                recentRoomsError = recentRoomsError,
                                 onLaunchNativeGame = ::openNativeGame,
                                 onJoinPublicRoom = ::openGameRoom,
                                 onRefreshRooms = { scope.launch { refreshPublicRooms() } },
+                                onRefreshRecentRooms = { scope.launch { refreshRecentRooms() } },
                                 onCreateRoom = { showCreateRoom = true },
                                 onJoinByCode = { showJoinRoom = true },
                                 onManageGameResources = { showGameResources = true },

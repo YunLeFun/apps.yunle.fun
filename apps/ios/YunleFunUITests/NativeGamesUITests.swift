@@ -9,8 +9,14 @@ final class NativeGamesUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    func testGamesTabShowsNativeGamesAndRejectsInvalidRoomInput() {
+    private func gamesApplication() -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment["YUNLEFUN_UI_DISABLE_ANIMATIONS"] = "1"
+        return app
+    }
+
+    func testGamesTabShowsNativeGamesAndRejectsInvalidRoomInput() {
+        let app = gamesApplication()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
         app.launch()
         let tab = app.tabBars.buttons["寻乐"]
@@ -38,7 +44,7 @@ final class NativeGamesUITests: XCTestCase {
     }
 
     func testFeaturedGameDetailAndCategoryReset() {
-        let app = XCUIApplication()
+        let app = gamesApplication()
         app.launch()
         let tab = app.tabBars.buttons["寻乐"]
         XCTAssertTrue(tab.waitForExistence(timeout: 10))
@@ -172,7 +178,7 @@ final class NativeGamesUITests: XCTestCase {
     }
 
     func testWorkshopContainsAIFinderAndSearchFocusesOnResults() {
-        let app = XCUIApplication()
+        let app = gamesApplication()
         app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"]
         app.launch()
         let tab = app.tabBars.buttons["工坊"]
@@ -192,7 +198,7 @@ final class NativeGamesUITests: XCTestCase {
     }
 
     func testPublicRoomsCanBeBrowsedAndClosedWithoutChangingTheAccount() {
-        let app = XCUIApplication()
+        let app = gamesApplication()
         app.launch()
         let tab = app.tabBars.buttons["寻乐"]
         XCTAssertTrue(tab.waitForExistence(timeout: 10)); tab.tap()
@@ -208,7 +214,7 @@ final class NativeGamesUITests: XCTestCase {
     }
 
     func testRunningGameHasAContinueEntryAndAnActionableConflictAlert() {
-        let app = XCUIApplication()
+        let app = gamesApplication()
         app.launch()
         let tab = app.tabBars.buttons["寻乐"]
         XCTAssertTrue(tab.waitForExistence(timeout: 10)); tab.tap()
@@ -240,7 +246,7 @@ final class NativeGamesUITests: XCTestCase {
     }
 
     func testGuestCanCancelNativeRoomCreationLogin() throws {
-        let app = XCUIApplication()
+        let app = gamesApplication()
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["我"].waitForExistence(timeout: 10)); app.tabBars.buttons["我"].tap()
         guard app.buttons["me.login"].waitForExistence(timeout: 5) else { throw XCTSkip("Requires a guest; preserves existing accounts") }
@@ -262,7 +268,7 @@ final class NativeGamesUITests: XCTestCase {
     }
 
     func testGuestCanCancelRoomLoginAndReturnToGames() throws {
-        let app = XCUIApplication()
+        let app = gamesApplication()
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["我"].waitForExistence(timeout: 10))
         app.tabBars.buttons["我"].tap()
@@ -286,7 +292,7 @@ final class NativeGamesUITests: XCTestCase {
 
     func testRoomInvitationShowsGameAndInviterBeforeGuestLogin() throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("Opening a Universal Link requires iOS 16.4") }
-        let app = XCUIApplication()
+        let app = gamesApplication()
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["我"].waitForExistence(timeout: 10))
         app.tabBars.buttons["我"].tap()

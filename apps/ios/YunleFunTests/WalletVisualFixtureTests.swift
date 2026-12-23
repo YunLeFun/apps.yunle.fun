@@ -45,7 +45,20 @@ final class WalletVisualFixtureTests: XCTestCase {
         let controller = UIHostingController(rootView: content)
         window.rootViewController = controller; window.makeKeyAndVisible()
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKey() }
-        try await Task.sleep(nanoseconds: 350_000_000)
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let operations = await log.values
+            let ready: Bool
+            switch screen {
+            case .wallet: ready = wallet.snapshot != nil
+            case .membership: ready = wallet.snapshot != nil && operations.contains("products")
+            case .ledger: ready = operations.contains("transactions")
+            case .recharge: ready = operations.contains("products")
+            }
+            if ready { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        try await Task.sleep(nanoseconds: 100_000_000)
         controller.view.layoutIfNeeded()
         let image = UIGraphicsImageRenderer(bounds: controller.view.bounds).image { _ in controller.view.drawHierarchy(in: controller.view.bounds, afterScreenUpdates: true) }
         let attachment = XCTAttachment(image: image)

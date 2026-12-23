@@ -8,6 +8,7 @@ final class AssistantComposerUITests: XCTestCase {
     private func openAssistant() throws -> (XCUIApplication, XCUIElement) {
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchEnvironment["YUNLEFUN_UI_DISABLE_ANIMATIONS"] = "1"
         // The entry is members-only by default; open it to guests for this run only.
         app.launchArguments += ["-assistantRolloutAudience", "everyone", "-assistantRolloutPercent", "100"]
         app.launch()
@@ -47,9 +48,9 @@ final class AssistantComposerUITests: XCTestCase {
         welcome.name = "assistant-native-welcome"; welcome.lifetime = .keepAlways; add(welcome)
 
         input.tap()
-        input.typeText("notes")
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        input.typeText("notes")
         XCTAssertLessThanOrEqual(input.frame.maxY, keyboard.frame.minY + 1)
         XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 1)
         let dismiss = app.buttons["assistant.dismiss-keyboard"]

@@ -4,8 +4,14 @@ import XCTest
 final class NativeSupportUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    func testSocialLinksAndOfficialAccountCopyInAbout() {
+    private func supportApplication() -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment["YUNLEFUN_UI_DISABLE_ANIMATIONS"] = "1"
+        return app
+    }
+
+    func testSocialLinksAndOfficialAccountCopyInAbout() {
+        let app = supportApplication()
         app.launch()
         openMe(app)
         let about = app.buttons["me.about"]
@@ -22,7 +28,7 @@ final class NativeSupportUITests: XCTestCase {
     }
 
     func testScreenshotPickerCancellationPreservesTheDescription() {
-        let app = XCUIApplication(); app.launch()
+        let app = supportApplication(); app.launch()
         openFeedback(app)
         let field = app.textViews["feedback.description"]
         field.tap(); field.typeText("Keep this screenshot feedback draft")
@@ -37,7 +43,7 @@ final class NativeSupportUITests: XCTestCase {
     }
 
     func testSupportHubShowsDestinationsAndHidesAccountReportsForGuests() {
-        let app = XCUIApplication()
+        let app = supportApplication()
         app.launch()
         openSupportHub(app)
         for id in ["support.compose", "support.tickets", "support.tools", "support.board", "feedback.support-website"] {
@@ -54,7 +60,7 @@ final class NativeSupportUITests: XCTestCase {
     }
 
     func testCompleteSupportWebsiteOpensInsideTheApp() {
-        let app = XCUIApplication(); app.launch()
+        let app = supportApplication(); app.launch()
         openSupportHub(app)
         let entry = app.buttons["feedback.support-website"]
         reveal(entry, in: app); entry.tap()
@@ -68,7 +74,7 @@ final class NativeSupportUITests: XCTestCase {
     }
 
     func testOnlineFeedbackUsesNativeEditorAndPreservesExistingDraft() {
-        let app = XCUIApplication(); app.launch()
+        let app = supportApplication(); app.launch()
         openFeedback(app)
         let field = app.textViews["feedback.description"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -95,7 +101,7 @@ final class NativeSupportUITests: XCTestCase {
     }
 
     func testHelpExplainsRuntimeAndNavigatesToDiscovery() {
-        let app = XCUIApplication(); app.launch()
+        let app = supportApplication(); app.launch()
         openMe(app)
         reveal(app.buttons["me.help"], in: app); app.buttons["me.help"].tap()
         XCTAssertTrue(app.navigationBars["帮助"].waitForExistence(timeout: 5))
@@ -114,7 +120,7 @@ final class NativeSupportUITests: XCTestCase {
     }
 
     func testHelpAnimatedGuideSearchAndTipsReset() {
-        let app = XCUIApplication(); app.launch()
+        let app = supportApplication(); app.launch()
         openMe(app)
         reveal(app.buttons["me.help"], in: app); app.buttons["me.help"].tap()
         XCTAssertTrue(app.navigationBars["帮助"].waitForExistence(timeout: 5))
@@ -172,7 +178,7 @@ final class NativeSupportUITests: XCTestCase {
     }
 
     func testGuestFeedbackCanDismissKeyboardAndCancelLoginWithoutLosingDraft() {
-        let app = XCUIApplication(); app.launch()
+        let app = supportApplication(); app.launch()
         openFeedback(app)
         let field = app.textViews["feedback.description"]
         XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("Native support draft")
@@ -199,7 +205,7 @@ final class NativeSupportUITests: XCTestCase {
     }
 
     func testFeedbackEmptyLogsAndMailFallbackAtLargestTextSize() {
-        let app = XCUIApplication()
+        let app = supportApplication()
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch(); openFeedback(app)
         openTools(app)

@@ -22,11 +22,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Native iOS · Xcode 27
+  unit-and-release:
+    name: Native iOS · Unit & Release
     # GitHub's standard Xcode 27 image is currently a public preview.
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 35
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
     steps:
@@ -57,7 +57,7 @@ jobs:
           import subprocess
 
           simulator = subprocess.check_output([
-              "xcrun", "simctl", "create", "YunleFun CI",
+              "xcrun", "simctl", "create", "YunleFun CI Unit",
               "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro",
               "com.apple.CoreSimulator.SimRuntime.iOS-27-0",
           ], text=True).strip()
@@ -67,7 +67,7 @@ jobs:
           subprocess.run(["xcrun", "simctl", "bootstatus", simulator, "-b"], check=True)
           PY
 
-      - name: Native unit, integration and guest UI tests
+      - name: Native unit and integration tests
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
           TEST_RUNNER_YUNLEFUN_FIXTURE_CLEANUP_RUN: ${{ env.YLF_FIXTURE_RUN }}
@@ -80,7 +80,8 @@ jobs:
             -derivedDataPath "$YLF_CI_OUTPUT/debug" \
             -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages" \
             -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
-            -resultBundlePath "$YLF_CI_OUTPUT/native-tests.xcresult" \
+            -only-testing:YunleFunTests \
+            -resultBundlePath "$YLF_CI_OUTPUT/native-unit-tests.xcresult" \
             -collect-test-diagnostics never \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 300 \
@@ -138,14 +139,14 @@ jobs:
           YLF_CI_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          if [[ ! -d "$YLF_CI_OUTPUT/native-tests.xcresult" ]]; then
+          if [[ ! -d "$YLF_CI_OUTPUT/native-unit-tests.xcresult" ]]; then
             echo "No result bundle was produced; build logs remain in failure diagnostics."
             exit 0
           fi
           mkdir -p "$YLF_CI_OUTPUT/test-report"
-          xcrun xcresulttool get test-results summary --path "$YLF_CI_OUTPUT/native-tests.xcresult" \
+          xcrun xcresulttool get test-results summary --path "$YLF_CI_OUTPUT/native-unit-tests.xcresult" \
             > "$YLF_CI_OUTPUT/test-report/summary.json"
-          xcrun xcresulttool get test-results tests --path "$YLF_CI_OUTPUT/native-tests.xcresult" \
+          xcrun xcresulttool get test-results tests --path "$YLF_CI_OUTPUT/native-unit-tests.xcresult" \
             > "$YLF_CI_OUTPUT/test-report/tests.json"
           python3 - <<'PY'
           import hashlib
@@ -177,7 +178,7 @@ jobs:
         if: always() && steps.test-report.outputs.available == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: native-ios-test-report-${{ github.sha }}-${{ github.run_attempt }}
+          name: native-ios-unit-report-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/yunlefun-ios-ci/test-report/*.json
           if-no-files-found: error
           retention-days: 7
@@ -197,11 +198,150 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: native-ios-failure-${{ github.sha }}
+          name: native-ios-unit-failure-${{ github.sha }}
           path: |
             ${{ runner.temp }}/yunlefun-ios-ci/*.log
-            ${{ runner.temp }}/yunlefun-ios-ci/native-tests.xcresult
+            ${{ runner.temp }}/yunlefun-ios-ci/native-unit-tests.xcresult
             ${{ runner.temp }}/yunlefun-ios-ci/fixture-cleanup.xcresult
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Remove isolated simulator
+        if: always() && steps.simulator.outputs.id != ''
+        env:
+          YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
+        run: |
+          xcrun simctl shutdown "$YLF_CI_SIMULATOR" || true
+          xcrun simctl delete "$YLF_CI_SIMULATOR"
+
+  ui-tests:
+    name: Native iOS · UI (${{ matrix.shard }})
+    runs-on: xcode-27
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: core
+            only_testing: -only-testing:YunleFunUITests/NativeNavigationUITests -only-testing:YunleFunUITests/NativeGamesUITests
+          - shard: support-and-flows
+            only_testing: -only-testing:YunleFunUITests/NativeSupportUITests -only-testing:YunleFunUITests/ApplicationShareUITests -only-testing:YunleFunUITests/AssistantComposerUITests
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+      YLF_UI_SHARD: ${{ matrix.shard }}
+      YLF_UI_ONLY_TESTING: ${{ matrix.only_testing }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Verify Xcode and locked package versions
+        env:
+          YLF_CI_OUTPUT: ${{ runner.temp }}/yunlefun-ios-ui-ci
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          mkdir -p "$YLF_CI_OUTPUT"
+          echo "YLF_CI_OUTPUT=$YLF_CI_OUTPUT" >> "$GITHUB_ENV"
+          xcodebuild -resolvePackageDependencies \
+            -project apps/ios/YunleFun.xcodeproj -scheme YunleFun \
+            -onlyUsePackageVersionsFromResolvedFile \
+            -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages"
+          git diff --exit-code -- apps/ios/YunleFun.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+
+      - name: Create isolated iOS 27 simulator
+        id: simulator
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+
+          simulator = subprocess.check_output([
+              "xcrun", "simctl", "create", f"YunleFun CI UI {os.environ['YLF_UI_SHARD']}",
+              "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro",
+              "com.apple.CoreSimulator.SimRuntime.iOS-27-0",
+          ], text=True).strip()
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("id=" + simulator + "\n")
+          print("Created isolated iOS 27 UI test simulator: " + simulator)
+          subprocess.run(["xcrun", "simctl", "bootstatus", simulator, "-b"], check=True)
+          PY
+
+      - name: Native guest UI tests
+        env:
+          YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
+        run: |
+          set -o pipefail
+          read -r -a only_testing <<< "$YLF_UI_ONLY_TESTING"
+          xcodebuild -project apps/ios/YunleFun.xcodeproj -scheme YunleFun \
+            -configuration Debug -destination "platform=iOS Simulator,id=$YLF_CI_SIMULATOR" \
+            -derivedDataPath "$YLF_CI_OUTPUT/debug" \
+            -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages" \
+            -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+            "${only_testing[@]}" \
+            -resultBundlePath "$YLF_CI_OUTPUT/native-ui-tests.xcresult" \
+            -collect-test-diagnostics never \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 300 \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test \
+            2>&1 | tee "$YLF_CI_OUTPUT/tests.log"
+
+      - name: Export structured test results
+        if: always() && steps.simulator.outputs.id != ''
+        id: test-report
+        env:
+          YLF_CI_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! -d "$YLF_CI_OUTPUT/native-ui-tests.xcresult" ]]; then
+            echo "No result bundle was produced; build logs remain in failure diagnostics."
+            exit 0
+          fi
+          mkdir -p "$YLF_CI_OUTPUT/test-report"
+          xcrun xcresulttool get test-results summary --path "$YLF_CI_OUTPUT/native-ui-tests.xcresult" \
+            > "$YLF_CI_OUTPUT/test-report/summary.json"
+          xcrun xcresulttool get test-results tests --path "$YLF_CI_OUTPUT/native-ui-tests.xcresult" \
+            > "$YLF_CI_OUTPUT/test-report/tests.json"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          directory = Path(os.environ["YLF_CI_OUTPUT"]) / "test-report"
+          files = [directory / name for name in ["summary.json", "tests.json"]]
+          for file in files:
+              json.loads(file.read_text())
+          receipt = {
+              "sourceHead": os.environ["YLF_CI_SOURCE_HEAD"],
+              "checkout": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+              "runID": os.environ["GITHUB_RUN_ID"],
+              "runAttempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "shard": os.environ["YLF_UI_SHARD"],
+              "sha256": {file.name: hashlib.sha256(file.read_bytes()).hexdigest() for file in files},
+          }
+          (directory / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+          PY
+          echo "available=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload structured test results
+        if: always() && steps.test-report.outputs.available == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: native-ios-ui-${{ matrix.shard }}-report-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/yunlefun-ios-ui-ci/test-report/*.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: native-ios-ui-${{ matrix.shard }}-failure-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/yunlefun-ios-ui-ci/*.log
+            ${{ runner.temp }}/yunlefun-ios-ui-ci/native-ui-tests.xcresult
           if-no-files-found: ignore
           retention-days: 3
 

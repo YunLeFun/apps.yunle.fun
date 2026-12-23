@@ -195,9 +195,17 @@ final class NativeNavigationUITests: XCTestCase {
         verifyManualEntry(in: app)
     }
 
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication, maxSwipes: Int = 10) {
+        for _ in 0..<maxSwipes {
+            if element.exists && element.isHittable { return }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "Could not reach \(element)")
+    }
+
     func testScannerManualInput() {
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = navigationApplication()
         app.launch()
         XCTAssertTrue(app.buttons["home.options"].waitForExistence(timeout: 12))
         app.buttons["home.options"].tap()
@@ -250,7 +258,11 @@ final class NativeNavigationUITests: XCTestCase {
         let app = navigationApplication(); app.launch()
         XCTAssertTrue(app.tabBars.buttons["云居"].waitForExistence(timeout: 10))
         let installed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "打开")).allElementsBoundByIndex.map(\.label)
-        app.buttons["我"].firstMatch.tap(); app.buttons["设置"].tap(); app.buttons["云居备份"].tap()
+        app.buttons["我"].firstMatch.tap(); app.buttons["设置"].tap()
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        let backups = app.buttons["云居备份"]
+        reveal(backups, in: app)
+        backups.tap()
         XCTAssertTrue(app.navigationBars["云居备份"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["还没有云居备份"].waitForExistence(timeout: 5))
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = "native-home-backups-empty"; attachment.lifetime = .keepAlways; add(attachment)
@@ -264,7 +276,10 @@ final class NativeNavigationUITests: XCTestCase {
         XCTAssertTrue(app.tabBars.buttons["云居"].waitForExistence(timeout: 10))
         let installed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "打开")).allElementsBoundByIndex.map(\.label)
         app.buttons["我"].firstMatch.tap(); app.buttons["设置"].tap()
-        app.buttons["旧版数据导入"].tap()
+        XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 5))
+        let legacyImport = app.buttons["旧版数据导入"]
+        reveal(legacyImport, in: app)
+        legacyImport.tap()
         XCTAssertTrue(app.navigationBars["旧版数据导入"].waitForExistence(timeout: 5))
         let timeoutMessage = "读取旧版记录用时较长，请重新读取。"
         let state = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["未发现旧版记录", timeoutMessage])).firstMatch

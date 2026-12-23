@@ -2,11 +2,17 @@ import XCTest
 
 @MainActor
 final class ApplicationShareUITests: XCTestCase {
+    private func shareApplication() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["YUNLEFUN_UI_DISABLE_ANIMATIONS"] = "1"
+        return app
+    }
+
     func testSlugPreviewAndDirectoryGenerationReachTheSystemFilePicker() throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("URL launch requires iOS 16.4") }
         continueAfterFailure = false
         executionTimeAllowance = 300
-        let app = XCUIApplication(); app.launch()
+        let app = shareApplication(); app.launch()
         openPublicApplication("dayun-kicker", in: app)
         let directory = app.buttons["application.share.catalog"]
         XCTAssertTrue(directory.waitForExistence(timeout: 10)); directory.tap()
@@ -145,7 +151,7 @@ final class ApplicationShareUITests: XCTestCase {
     func testLongPressOnSharedCardRecognizesTheCodeWithoutCamera() throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("Requires URL launching") }
         continueAfterFailure = false
-        let app = XCUIApplication()
+        let app = shareApplication()
         app.launch()
         openPublicApplication("air-conditioner", in: app)
         let preview = app.images["application.share.preview"]
@@ -165,7 +171,7 @@ final class ApplicationShareUITests: XCTestCase {
         guard #available(iOS 16.4, *) else { throw XCTSkip("URL launch requires iOS 16.4") }
         continueAfterFailure = false
         executionTimeAllowance = 180
-        let app = XCUIApplication(); app.launch()
+        let app = shareApplication(); app.launch()
         openPublicApplication("air-conditioner", in: app)
         let export = app.buttons["application.share.image"]
         XCTAssertTrue(export.waitForExistence(timeout: 20))

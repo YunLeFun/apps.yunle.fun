@@ -96,6 +96,7 @@ import `fun`.yunle.apps.ui.games.GamesScreen
 import `fun`.yunle.apps.ui.games.JoinRoomByCodeDialog
 import `fun`.yunle.apps.ui.games.NativeGameResourcesSheet
 import `fun`.yunle.apps.ui.games.NativeRoomCreationSheet
+import `fun`.yunle.apps.ui.games.RoomShareSheet
 import `fun`.yunle.apps.support.SupportDestination
 import `fun`.yunle.apps.support.SupportLink
 import `fun`.yunle.apps.ui.social.FriendDirectorySheet
@@ -220,6 +221,7 @@ class MainActivity : ComponentActivity() {
                 var showCreateRoom by rememberSaveable { mutableStateOf(false) }
                 var createRoomInitialGameId by rememberSaveable { mutableStateOf<String?>(null) }
                 var showJoinRoom by rememberSaveable { mutableStateOf(false) }
+                var sharingRoom by remember { mutableStateOf<Pair<NativeGameRoomIntent, String>?>(null) }
                 var showGameResources by rememberSaveable { mutableStateOf(false) }
                 var showFriends by rememberSaveable { mutableStateOf(false) }
                 var activeUserProfileId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -563,6 +565,7 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(accountOverview.activeID) {
                     transientDetailApps = emptyMap()
+                    sharingRoom = null
                     activeWorkspaceId = null
                     activeWorkspaceName = null
                     activeWorkshopApps = null
@@ -785,6 +788,7 @@ class MainActivity : ComponentActivity() {
                                 recentRoomsError = recentRoomsError,
                                 onLaunchNativeGame = ::openNativeGame,
                                 onJoinPublicRoom = ::openGameRoom,
+                                onShareRoom = { intent, name -> sharingRoom = intent to name },
                                 onRefreshRooms = { scope.launch { refreshPublicRooms() } },
                                 onRefreshRecentRooms = { scope.launch { refreshRecentRooms() } },
                                 onCreateRoom = {
@@ -1119,7 +1123,10 @@ class MainActivity : ComponentActivity() {
                             accounts = YunleContainer.accounts,
                             service = YunleContainer.roomCreationService,
                             initialGameId = createRoomInitialGameId,
-                            onRoomCreated = ::openGameRoom,
+                            onRoomCreated = { intent ->
+                                openGameRoom(intent)
+                                scope.launch { refreshRecentRooms() }
+                            },
                             onNavigateToMe = {
                                 showCreateRoom = false
                                 createRoomInitialGameId = null
@@ -1136,6 +1143,16 @@ class MainActivity : ComponentActivity() {
                         JoinRoomByCodeDialog(
                             onJoinRoom = ::openGameRoom,
                             onDismiss = { showJoinRoom = false },
+                        )
+                    }
+
+                    sharingRoom?.let { (room, gameName) ->
+                        RoomShareSheet(
+                            room = room,
+                            gameName = gameName,
+                            accounts = YunleContainer.accounts,
+                            roomInviteService = YunleContainer.roomInviteService,
+                            onDismiss = { sharingRoom = null },
                         )
                     }
 

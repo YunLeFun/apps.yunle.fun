@@ -43,7 +43,7 @@ struct GamesView: View {
     @Namespace private var featuredTransition
     @State private var detailGame: NativeGame?
     @State private var openedFromFeatured = false
-    @State private var sharingRoom: NativeGameRoomIntent?
+    @State private var sharingRoom: RoomShareRequest?
     @State private var joinSheet: JoinSheet?
     @State private var pendingRoom: NativeGameRoomIntent?
     @State private var pendingRoomIdentity: UUID?
@@ -51,6 +51,12 @@ struct GamesView: View {
     @StateObject private var recentRooms = NativeRecentRoomStore()
 
     private struct JoinSheet: Identifiable { let id = UUID(); let identity: UUID; var publicRooms = false }
+    private struct RoomShareRequest: Identifiable, Equatable {
+        let id = UUID()
+        let room: NativeGameRoomIntent
+        let gameName: String?
+        let isContinuationRoom: Bool
+    }
     enum GameFilter: String, CaseIterable, Identifiable {
         case all = "全部", solo = "单人", local = "同屏", online = "联机", board = "棋类", party = "派对", arcade = "街机"
         var id: Self { self }
@@ -187,7 +193,9 @@ struct GamesView: View {
                     games: store.games,
                     isDisabled: accounts.isRestoring,
                     onEnter: { intent in onRoom(intent) },
-                    onShare: { intent in sharingRoom = intent },
+                    onShare: { intent, gameName in
+                        sharingRoom = RoomShareRequest(room: intent, gameName: gameName, isContinuationRoom: false)
+                    },
                     onRefresh: { Task { await recentRooms.refresh(accounts: accounts, force: true) } }
                 )
                 roomSection
@@ -238,11 +246,24 @@ struct GamesView: View {
             )
             .zoomDestination(id: game.id, in: featuredTransition, reduceMotion: reduceMotion || !openedFromFeatured)
         }
-        .sheet(item: $sharingRoom) { room in
-            RoomShareView(room: room, gameName: rooms.gameID.flatMap { store.game(id: $0)?.name })
+        .sheet(item: $sharingRoom) { request in
+            if accounts.user?.isUsable == true {
+                RoomInvitePicker(
+                    accounts: accounts,
+                    service: RoomInviteService(),
+                    room: request.room,
+                    gameName: request.gameName
+                ) {
+                    request.isContinuationRoom ? rooms.continuation : request.room
+                }
+            } else {
+                RoomShareView(room: request.room, gameName: request.gameName)
+            }
         }
         .onChange(of: rooms.continuation) {
-            if $0 != sharingRoom { sharingRoom = nil }
+            if sharingRoom?.isContinuationRoom == true, $0 != sharingRoom?.room {
+                sharingRoom = nil
+            }
             if $0 != nil {
                 Task { await recentRooms.refresh(accounts: accounts, force: true) }
             }
@@ -287,7 +308,13 @@ struct GamesView: View {
             joinSheet = nil
         }
         .loadingOverlay(store.isLoading, hasContent: !store.games.isEmpty, label: "正在寻找好玩的游戏") {
-            await store.load(force: true)
+            async let catalogRefresh: Void = store.load(force: true)
+            if accounts.user?.isUsable == true {
+                async let roomsRefresh: Void = recentRooms.refresh(accounts: accounts, force: true)
+                _ = await (catalogRefresh, roomsRefresh)
+            } else {
+                await catalogRefresh
+            }
         }
     }
 
@@ -412,7 +439,7 @@ struct GamesView: View {
                     },
                     share: {
                         guard !accounts.isRestoring, accounts.identityGeneration == identity, rooms.continuation == room else { return }
-                        sharingRoom = room
+                        sharingRoom = RoomShareRequest(room: room, gameName: game?.name, isContinuationRoom: true)
                     },
                     remove: {
                         guard !accounts.isRestoring, accounts.identityGeneration == identity, rooms.continuation == room else { return }

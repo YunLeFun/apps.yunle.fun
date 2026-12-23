@@ -1,6 +1,13 @@
 package `fun`.yunle.apps.ui.games
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,11 +17,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -37,13 +47,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import `fun`.yunle.apps.account.AccountStore
 import `fun`.yunle.apps.cache.NativeGameResourceCacheStore
+import `fun`.yunle.apps.catalog.ApplicationShareCardRenderer
 import `fun`.yunle.apps.games.NativeGame
 import `fun`.yunle.apps.games.NativeGameError
 import `fun`.yunle.apps.games.NativeGameRoomIntent
@@ -52,7 +67,13 @@ import `fun`.yunle.apps.games.NativeRoomCreating
 import `fun`.yunle.apps.games.NativeRoomCreationDraft
 import `fun`.yunle.apps.games.NativeRoomCreationError
 import `fun`.yunle.apps.games.NativeRoomCreationException
+import `fun`.yunle.apps.social.RoomInviteException
+import `fun`.yunle.apps.social.RoomInviteFriend
+import `fun`.yunle.apps.social.RoomInviteServing
+import `fun`.yunle.apps.ui.account.AccountAvatar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 
@@ -722,6 +743,301 @@ internal fun NativeGameResourcesSheet(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(if (isClearing) "正在清理…" else "清理全部游戏资源")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun RoomShareSheet(
+    room: NativeGameRoomIntent,
+    gameName: String,
+    accounts: AccountStore,
+    roomInviteService: RoomInviteServing,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val overview by accounts.overview.collectAsStateWithLifecycle()
+    val identityGeneration by accounts.identityGeneration.collectAsStateWithLifecycle()
+    val activeUser = overview.activeUser?.takeIf { it.isUsable }
+    val clipboard = remember(context) { context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager }
+
+    var qrBitmap by remember(room.url) { mutableStateOf<Bitmap?>(null) }
+    var qrFailed by remember(room.url) { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    var friends by remember(overview.activeID, room.inviteCode) { mutableStateOf<List<RoomInviteFriend>>(emptyList()) }
+    var loadingFriends by remember(overview.activeID, room.inviteCode) { mutableStateOf(false) }
+    var friendsError by remember(overview.activeID, room.inviteCode) { mutableStateOf<String?>(null) }
+    var sendingFriendId by remember(overview.activeID, room.inviteCode) { mutableStateOf<String?>(null) }
+    var sentFriendIds by remember(overview.activeID, room.inviteCode) { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(room.url) {
+        qrBitmap = null
+        qrFailed = false
+        val generated = withContext(Dispatchers.Default) {
+            runCatching {
+                val matrix = ApplicationShareCardRenderer.qrCode(room.url)
+                val width = matrix.width
+                val height = matrix.height
+                val pixels = IntArray(width * height) { index ->
+                    val x = index % width
+                    val y = index / width
+                    if (matrix[x, y]) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
+                }
+                Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
+            }.getOrNull()
+        }
+        if (generated != null) qrBitmap = generated else qrFailed = true
+    }
+
+    LaunchedEffect(overview.activeID, identityGeneration, room.inviteCode) {
+        val user = activeUser ?: return@LaunchedEffect
+        val gen = identityGeneration
+        loadingFriends = true
+        friendsError = null
+        val res = runCatching {
+            val identity = accounts.authorization(forceRefresh = false)
+            roomInviteService.friends(skip = 0, identity = identity)
+        }
+        if (accounts.identityGeneration.value != gen || accounts.user?.id != user.id) return@LaunchedEffect
+        loadingFriends = false
+        res.fold(
+            onSuccess = { friends = it.items },
+            onFailure = { friendsError = (it as? RoomInviteException)?.message ?: "暂时无法加载好友列表。" },
+        )
+    }
+
+    fun copyValue(label: String, value: String, message: String) {
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, value))
+        notice = message
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "邀请好友加入",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { heading() },
+            )
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = gameName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "房间号 #${room.inviteCode}",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    val bitmap = qrBitmap
+                    when {
+                        bitmap != null -> {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color.White,
+                            ) {
+                                Image(
+                                    bitmap = bitmap.asImageBitmap(),
+                                    contentDescription = "房间邀请二维码",
+                                    modifier = Modifier
+                                        .size(188.dp)
+                                        .padding(10.dp),
+                                )
+                            }
+                        }
+                        qrFailed -> Text(
+                            text = "二维码生成失败，可直接分享链接或房间号。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        else -> Box(
+                            modifier = Modifier.size(188.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    Text(
+                        text = "扫码或打开链接即可加入房间",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Button(
+                onClick = {
+                    val shareText = "来一起玩《$gameName》吧！房间号：${room.inviteCode}\n${room.url}"
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, shareText)
+                    }
+                    context.startActivity(Intent.createChooser(sendIntent, "分享房间邀请"))
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("分享邀请链接")
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { copyValue("房间号", room.inviteCode, "已复制房间号 #${room.inviteCode}") },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("复制房间号")
+                }
+                OutlinedButton(
+                    onClick = { copyValue("邀请链接", room.url, "已复制邀请链接") },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("复制邀请链接")
+                }
+            }
+
+            notice?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (activeUser != null) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Text(
+                    text = "邀请互关好友",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { heading() },
+                )
+                when {
+                    loadingFriends -> Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Text(
+                            text = "正在加载互关好友…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    friendsError != null -> Text(
+                        text = friendsError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    friends.isEmpty() -> Text(
+                        text = "暂无互关好友，可以先分享二维码或链接给朋友。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    else -> Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        friends.forEach { friend ->
+                            val sent = friend.id in sentFriendIds
+                            val sending = sendingFriendId == friend.id
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    AccountAvatar(user = friend.toAccountUser(), size = 36.dp)
+                                    Text(
+                                        text = friend.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    FilledTonalButton(
+                                        enabled = !sent && sendingFriendId == null,
+                                        onClick = {
+                                            val gen = identityGeneration
+                                            val uid = activeUser.id
+                                            scope.launch {
+                                                sendingFriendId = friend.id
+                                                notice = null
+                                                val res = runCatching {
+                                                    val identity = accounts.authorization(forceRefresh = false)
+                                                    roomInviteService.send(room = room, to = friend, identity = identity)
+                                                }
+                                                if (accounts.identityGeneration.value != gen || accounts.user?.id != uid) {
+                                                    return@launch
+                                                }
+                                                sendingFriendId = null
+                                                res.fold(
+                                                    onSuccess = {
+                                                        sentFriendIds = sentFriendIds + friend.id
+                                                        notice = "已向 ${friend.displayName} 发送房间邀请"
+                                                    },
+                                                    onFailure = {
+                                                        notice = (it as? RoomInviteException)?.message ?: "发送邀请失败，请稍后重试。"
+                                                    },
+                                                )
+                                            }
+                                        },
+                                    ) {
+                                        Text(
+                                            when {
+                                                sent -> "已发送"
+                                                sending -> "发送中…"
+                                                else -> "发送邀请"
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

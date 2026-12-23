@@ -89,7 +89,7 @@ struct NativeRecentRoomsSection: View {
     let games: [NativeGame]
     let isDisabled: Bool
     let onEnter: (NativeGameRoomIntent) -> Void
-    let onShare: (NativeGameRoomIntent) -> Void
+    let onShare: (NativeGameRoomIntent, String) -> Void
     let onRefresh: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -172,7 +172,7 @@ private struct NativeRecentRoomCard: View {
     let games: [NativeGame]
     let isDisabled: Bool
     let onEnter: (NativeGameRoomIntent) -> Void
-    let onShare: (NativeGameRoomIntent) -> Void
+    let onShare: (NativeGameRoomIntent, String) -> Void
 
     private var metaText: String {
         var parts: [String] = []
@@ -250,7 +250,7 @@ private struct NativeRecentRoomCard: View {
 
                 if let intent {
                     Button {
-                        onShare(intent)
+                        onShare(intent, room.gameName(in: games))
                     } label: {
                         Image(systemName: "qrcode")
                             .font(.system(size: 13, weight: .medium))

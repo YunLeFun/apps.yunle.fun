@@ -91,6 +91,7 @@ internal fun GamesScreen(
     recentRoomsError: String? = null,
     onLaunchNativeGame: (NativeGame, NativeGameMode) -> Unit = { _, _ -> },
     onJoinPublicRoom: (NativeGameRoomIntent) -> Unit = {},
+    onShareRoom: (NativeGameRoomIntent, String) -> Unit = { _, _ -> },
     onRefreshRooms: () -> Unit = {},
     onRefreshRecentRooms: () -> Unit = {},
     onCreateRoom: () -> Unit = {},
@@ -241,6 +242,66 @@ internal fun GamesScreen(
                         }
                     }
 
+                    if (recentRooms.isNotEmpty() || isLoadingRecentRooms) {
+                        item(key = "recent_rooms_header") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "最近一起玩",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                TextButton(
+                                    onClick = onRefreshRecentRooms,
+                                    enabled = !isLoadingRecentRooms,
+                                ) {
+                                    Text(if (isLoadingRecentRooms) "同步中…" else "刷新")
+                                }
+                            }
+                        }
+
+                        if (recentRooms.isEmpty() && isLoadingRecentRooms) {
+                            item(key = "recent_rooms_loading") {
+                                Text(
+                                    text = "正在同步最近房间与战绩…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        } else {
+                            items(items = recentRooms, key = { "recent_room:${it.roomId}" }) { room ->
+                                RecentRoomCard(
+                                    room = room,
+                                    nativeGames = nativeGames,
+                                    onRejoin = onJoinPublicRoom,
+                                    onShare = onShareRoom,
+                                )
+                            }
+                        }
+                    } else if (recentRoomsError != null) {
+                        item(key = "recent_rooms_error") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = recentRoomsError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = onRefreshRecentRooms) {
+                                    Text("重试")
+                                }
+                            }
+                        }
+                    }
+
                     val recentPairs = recentHistory.mapNotNull { entry ->
                         val g = nativeGames.firstOrNull { it.gameId == entry.gameId } ?: return@mapNotNull null
                         val m = g.mode(entry.modeId)?.takeIf { g.isPlayable && it.available } ?: return@mapNotNull null
@@ -362,65 +423,6 @@ internal fun GamesScreen(
                                             }
                                         }
                                     }
-                                }
-                            }
-                        }
-                    }
-
-                    if (recentRooms.isNotEmpty() || isLoadingRecentRooms) {
-                        item(key = "recent_rooms_header") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "最近一起玩",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.semantics { heading() },
-                                )
-                                TextButton(
-                                    onClick = onRefreshRecentRooms,
-                                    enabled = !isLoadingRecentRooms,
-                                ) {
-                                    Text(if (isLoadingRecentRooms) "同步中…" else "刷新")
-                                }
-                            }
-                        }
-
-                        if (recentRooms.isEmpty() && isLoadingRecentRooms) {
-                            item(key = "recent_rooms_loading") {
-                                Text(
-                                    text = "正在同步最近房间与战绩…",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        } else {
-                            items(items = recentRooms, key = { "recent_room:${it.roomId}" }) { room ->
-                                RecentRoomCard(
-                                    room = room,
-                                    nativeGames = nativeGames,
-                                    onRejoin = onJoinPublicRoom,
-                                )
-                            }
-                        }
-                    } else if (recentRoomsError != null) {
-                        item(key = "recent_rooms_error") {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = recentRoomsError,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(onClick = onRefreshRecentRooms) {
-                                    Text("重试")
                                 }
                             }
                         }
@@ -693,6 +695,7 @@ private fun RecentRoomCard(
     room: NativeRecentRoom,
     nativeGames: List<NativeGame>,
     onRejoin: (NativeGameRoomIntent) -> Unit,
+    onShare: (NativeGameRoomIntent, String) -> Unit,
 ) {
     val intent = room.rejoinIntent()
     val isPlaying = room.status == NativeRecentRoom.Status.PLAYING
@@ -822,8 +825,13 @@ private fun RecentRoomCard(
                     )
                 }
                 if (intent != null) {
-                    FilledTonalButton(onClick = { onRejoin(intent) }) {
-                        Text(room.actionTitle)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onShare(intent, room.gameName(nativeGames)) }) {
+                            Text("邀请")
+                        }
+                        FilledTonalButton(onClick = { onRejoin(intent) }) {
+                            Text(room.actionTitle)
+                        }
                     }
                 } else {
                     Text(

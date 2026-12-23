@@ -215,9 +215,13 @@ object YunleContainer {
                     }.getOrNull()
                 },
             )
+            val offlineBundles = `fun`.yunle.apps.cache.NativeGameOfflineStore(
+                rootDirectory = File(appContext.noBackupFilesDir, "OfflineGameBundles"),
+            )
             val gameResources = NativeGameResourceCacheStore(
                 rootDir = File(appContext.cacheDir, "GameResources"),
                 prefs = prefs.rawPreferences(),
+                offlineStore = offlineBundles,
             )
             val appCacheRepo = ApplicationCacheRepository(
                 directory = File(appContext.cacheDir, "CloudApplicationDownloads"),

@@ -20,6 +20,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
@@ -54,6 +55,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
 import `fun`.yunle.apps.account.AccountRequestBoundary
 import `fun`.yunle.apps.diagnostics.DiagnosticLogLevel
+import `fun`.yunle.apps.games.LocalGameServer
 import `fun`.yunle.apps.games.NativeGameLaunchContext
 import `fun`.yunle.apps.games.NativeGameLaunchUrl
 import `fun`.yunle.apps.games.NativeGameLifecycleEvent
@@ -100,6 +102,7 @@ class HostWebViewActivity : AppCompatActivity() {
     private var localPageLaunchPending = false
     private var activeProfileKey = "guest"
     private var gameContext: NativeGameLaunchContext? = null
+    private var usesLocalGameServer = false
     private var requestedOrientationMode: String? = null
     private var lastBackPressMillis = 0L
     private var screenCaptureCallback: Any? = null
@@ -170,6 +173,11 @@ class HostWebViewActivity : AppCompatActivity() {
             return
         }
 
+        if (usesLocalGameServer) {
+            LocalGameServer.shared.stop()
+            usesLocalGameServer = false
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         cancelPendingAuthorizations("switched active application")
         // An unfinished exchange is tied to this launch. Never pool a blank page.
         if (preparingPlaySession) teardownWebView()
@@ -274,6 +282,12 @@ class HostWebViewActivity : AppCompatActivity() {
         toolbarColor = options.readString("toolbarColor")
         options.optJSONObject("app")?.let { appInfo = it } ?: run { appInfo = JSONObject() }
         requestedOrientationMode = options.readString("orientation")
+        usesLocalGameServer = options.optBoolean("usesLocalGameServer", false)
+        if (usesLocalGameServer) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         gameContext = NativeGameLaunchUrl.extractContext(url)
 
         val hosts = mutableSetOf<String>()
@@ -981,7 +995,9 @@ class HostWebViewActivity : AppCompatActivity() {
                         expectedLaunchId = ctx.launchId,
                         expectedGameId = ctx.gameId,
                         expectedModeId = ctx.modeId,
-                        expectedOrigin = if (isDebuggable() && sourceOrigin.host == "127.0.0.1") {
+                        expectedOrigin = if ((isDebuggable() && sourceOrigin.host == "127.0.0.1") ||
+                            exactOrigin(sourceOrigin).equals(LocalGameServer.activeLoopbackOrigin, ignoreCase = true)
+                        ) {
                             exactOrigin(sourceOrigin)
                         } else {
                             "https://play.yunle.fun"
@@ -1046,6 +1062,11 @@ class HostWebViewActivity : AppCompatActivity() {
     }
 
     private fun isTrustedOrigin(origin: Uri): Boolean {
+        val exact = exactOrigin(origin)
+        val activeLocal = LocalGameServer.activeLoopbackOrigin
+        if (activeLocal != null && exact.equals(activeLocal, ignoreCase = true)) {
+            return true
+        }
         val host = origin.host?.lowercase() ?: return false
         val local = host == "localhost" || host == "127.0.0.1"
         if (origin.scheme?.lowercase() != "https" && !local) return false
@@ -1227,6 +1248,10 @@ class HostWebViewActivity : AppCompatActivity() {
         cancelPendingAuthorizations("browser is gone")
         HostSession.detach(this)
         teardownWebView()
+        if (usesLocalGameServer) {
+            LocalGameServer.shared.stop()
+            usesLocalGameServer = false
+        }
         super.onDestroy()
     }
 

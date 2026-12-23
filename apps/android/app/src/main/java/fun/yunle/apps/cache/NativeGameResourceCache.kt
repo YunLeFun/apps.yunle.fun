@@ -146,6 +146,7 @@ internal data class NativeGameResourceManifest(
     val generatedAt: String,
     val totalBytes: Int,
     val resources: List<Resource>,
+    val offlineShell: OfflineShell? = null,
 ) {
     data class Resource(
         val url: String,
@@ -154,6 +155,27 @@ internal data class NativeGameResourceManifest(
         val contentType: String,
         val required: Boolean,
     )
+
+    data class OfflineShell(
+        val entryScript: String,
+        val entryStyles: List<String>,
+    ) {
+        fun toJson(): JSONObject = JSONObject()
+            .put("entryScript", entryScript)
+            .put("entryStyles", JSONArray().apply { entryStyles.forEach { put(it) } })
+
+        companion object {
+            fun fromJson(json: JSONObject): OfflineShell? {
+                val entryScript = json.readString("entryScript") ?: return null
+                val stylesArr = json.optJSONArray("entryStyles") ?: return null
+                val styles = (0 until stylesArr.length()).mapNotNull { i ->
+                    stylesArr.optString(i).takeIf { it.isNotEmpty() }
+                }
+                if (styles.size != stylesArr.length()) return null
+                return OfflineShell(entryScript = entryScript, entryStyles = styles)
+            }
+        }
+    }
 
     fun validate(gameId: String, allowLocalHttp: Boolean = false) {
         val validDate = runCatching { Instant.parse(generatedAt) }.isSuccess
@@ -192,6 +214,21 @@ internal data class NativeGameResourceManifest(
         if (sum != totalBytes) {
             throw NativeGameResourceCacheException(NativeGameResourceCacheError.INVALID_MANIFEST)
         }
+        if (offlineShell != null) {
+            val seenPaths = seen.mapNotNullTo(mutableSetOf()) { runCatching { URI(it).rawPath }.getOrNull() }
+            val entryOk = NativeGameOfflineStore.isSafeRequestPath(offlineShell.entryScript) &&
+                offlineShell.entryScript.startsWith("/_nuxt/") &&
+                offlineShell.entryScript in seenPaths
+            val stylesOk = offlineShell.entryStyles.size <= 32 &&
+                offlineShell.entryStyles.all { style ->
+                    NativeGameOfflineStore.isSafeRequestPath(style) &&
+                        style.startsWith("/_nuxt/") &&
+                        style in seenPaths
+                }
+            if (!entryOk || !stylesOk) {
+                throw NativeGameResourceCacheException(NativeGameResourceCacheError.INVALID_MANIFEST)
+            }
+        }
     }
 
     companion object {
@@ -225,6 +262,10 @@ internal data class NativeGameResourceManifest(
                         ?: throw NativeGameResourceCacheException(NativeGameResourceCacheError.INVALID_MANIFEST),
                 )
             }
+            val offlineShell = root.optJSONObject("offlineShell")?.let { shellObj ->
+                OfflineShell.fromJson(shellObj)
+                    ?: throw NativeGameResourceCacheException(NativeGameResourceCacheError.INVALID_MANIFEST)
+            }
             return NativeGameResourceManifest(
                 schemaVersion = root.optInt("schemaVersion", -1),
                 gameId = root.readString("gameId")
@@ -235,6 +276,7 @@ internal data class NativeGameResourceManifest(
                     ?: throw NativeGameResourceCacheException(NativeGameResourceCacheError.INVALID_MANIFEST),
                 totalBytes = root.optInt("totalBytes", -1),
                 resources = resources,
+                offlineShell = offlineShell,
             ).also { it.validate(gameId, allowLocalHttp) }
         }
     }
@@ -289,13 +331,20 @@ internal class NativeGameResourceCacheStore(
     private val rootDir: File,
     private val prefs: SharedPreferences? = null,
     private val allowLocalHttpForTesting: Boolean = false,
+    val offlineStore: NativeGameOfflineStore = NativeGameOfflineStore(File(rootDir, "offline-bundles")),
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val lock = Any()
     private var activeJob: Job? = null
 
     private val _entries = MutableStateFlow<List<NativeGameResourceCacheEntry>>(emptyList())
     val entries: StateFlow<List<NativeGameResourceCacheEntry>> = _entries.asStateFlow()
+
+    private val _offlineReadyGameIds = MutableStateFlow<Set<String>>(emptySet())
+    val offlineReadyGameIds: StateFlow<Set<String>> = _offlineReadyGameIds.asStateFlow()
+
+    private val _offlineVersions = MutableStateFlow<Map<String, String>>(emptyMap())
+    val offlineVersions: StateFlow<Map<String, String>> = _offlineVersions.asStateFlow()
 
     private val _downloadingGameId = MutableStateFlow<String?>(null)
     val downloadingGameId: StateFlow<String?> = _downloadingGameId.asStateFlow()
@@ -314,6 +363,22 @@ internal class NativeGameResourceCacheStore(
 
     init {
         loadEntriesFromDisk()
+        refreshOfflineStatus()
+    }
+
+    fun hasOfflineBundle(gameId: String): Boolean = gameId in _offlineReadyGameIds.value
+
+    fun offlineBundleVersion(gameId: String): String? = _offlineVersions.value[gameId]
+
+    fun refreshOfflineStatus() {
+        val ready = offlineStore.readyGameIds()
+        val versions = buildMap {
+            for (gameId in ready) {
+                offlineStore.metadata(gameId)?.let { put(gameId, it.version) }
+            }
+        }
+        _offlineReadyGameIds.value = ready
+        _offlineVersions.value = versions
     }
 
     fun setWifiOnly(enabled: Boolean) {
@@ -384,13 +449,18 @@ internal class NativeGameResourceCacheStore(
                     }
                     if (gameId != null && profileKey != null) {
                         gameFilesDir(profileKey, gameId).deleteRecursively()
+                        offlineStore.remove(gameId)
                     } else if (profileKey != null) {
+                        val removedGames = _entries.value.filter { it.profileKey == profileKey }.map { it.gameId }.toSet()
                         File(rootDir, "files/$profileKey").deleteRecursively()
+                        removedGames.forEach { offlineStore.remove(it) }
                     } else {
                         File(rootDir, "files").deleteRecursively()
+                        offlineStore.removeAll()
                     }
                     persistEntriesLocked(remaining)
                 }
+                refreshOfflineStatus()
             }
             _isClearing.value = false
         }
@@ -426,6 +496,8 @@ internal class NativeGameResourceCacheStore(
         stageDir.mkdirs()
         try {
             val map = JSONObject()
+            val offlineFiles = linkedMapOf<String, ByteArray>()
+            val shouldPersistOffline = manifest.offlineShell != null
             manifest.resources.forEachIndexed { idx, res ->
                 val (bytes, contentType, headersPublic) = fetchPublicBytes(
                     urlString = res.url,
@@ -439,11 +511,22 @@ internal class NativeGameResourceCacheStore(
                 if (bytes.size != res.byteCount || sha256Hex(bytes) != res.sha256) {
                     throw NativeGameResourceCacheException(NativeGameResourceCacheError.INTEGRITY)
                 }
+                if (shouldPersistOffline) {
+                    val host = runCatching { URI(res.url).host?.lowercase(Locale.ROOT) }.getOrNull()
+                    if (host == "play.yunle.fun" || (allowLocalHttpForTesting && host == "127.0.0.1")) {
+                        val relPath = NativeGameOfflineStore.validatedRelativeAssetPath(res.url, gameId)
+                        offlineFiles[relPath] = bytes
+                    }
+                }
                 val fileName = "${res.sha256}.res"
                 File(stageDir, fileName).writeBytes(bytes)
                 val mime = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
                 map.put(res.url, JSONObject().put("file", fileName).put("mime", mime))
                 onProgress((idx + 1).toFloat() / manifest.resources.size.toFloat())
+            }
+            if (shouldPersistOffline) {
+                offlineStore.save(manifest, offlineFiles, allowLocalHttp = allowLocalHttpForTesting)
+                refreshOfflineStatus()
             }
             writeAtomicUtf8(File(stageDir, "manifest-map.json"), map.toString())
 

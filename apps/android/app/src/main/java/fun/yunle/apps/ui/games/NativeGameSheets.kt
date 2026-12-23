@@ -1,6 +1,7 @@
 package `fun`.yunle.apps.ui.games
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +62,7 @@ internal fun NativeRoomCreationSheet(
     games: List<NativeGame>,
     accounts: AccountStore,
     service: NativeRoomCreating,
+    initialGameId: String? = null,
     onRoomCreated: (NativeGameRoomIntent) -> Unit,
     onNavigateToMe: () -> Unit,
     onDismiss: () -> Unit,
@@ -69,7 +71,20 @@ internal fun NativeRoomCreationSheet(
     val identityGeneration by accounts.identityGeneration.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    var draft by remember { mutableStateOf(NativeRoomCreationDraft()) }
+    val selectableGames = remember(games) {
+        games.filter {
+            it.isPlayable &&
+                it.mode("online")?.available == true &&
+                it.gameId in NativeRoomCreationDraft.RULESETS
+        }
+    }
+    val resolvedInitialGameId = remember(initialGameId, selectableGames) {
+        selectableGames.firstOrNull { it.gameId == initialGameId }?.gameId
+    }
+    var draft by remember(resolvedInitialGameId) {
+        mutableStateOf(NativeRoomCreationDraft(gameId = resolvedInitialGameId))
+    }
+    var showGamePicker by remember { mutableStateOf(false) }
     var idempotencyKey by remember(draft) { mutableStateOf(UUID.randomUUID()) }
     var needsConsent by remember { mutableStateOf(false) }
     var isBusy by remember { mutableStateOf(false) }
@@ -91,10 +106,6 @@ internal fun NativeRoomCreationSheet(
         if (status?.maxCapacity == 8 && draft.roomCapacity != 8) {
             draft = draft.copy(roomCapacity = 8)
         }
-    }
-
-    val selectableGames = remember(games) {
-        games.filter { it.gameId in NativeRoomCreationDraft.RULESETS && it.isPlayable }
     }
 
     fun submit(consent: Boolean) {
@@ -171,29 +182,151 @@ internal fun NativeRoomCreationSheet(
                 return@Column
             }
 
-            Text(
-                text = "选择游戏（可稍后在房间内决定）",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            val selectedGame = selectableGames.firstOrNull { it.gameId == draft.gameId }
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !isBusy) { showGamePicker = true },
             ) {
-                FilterChip(
-                    selected = draft.gameId == null,
-                    onClick = { draft = draft.copy(gameId = null); needsConsent = false },
-                    enabled = !isBusy,
-                    label = { Text("一起选游戏") },
-                )
-                selectableGames.forEach { game ->
-                    FilterChip(
-                        selected = draft.gameId == game.gameId,
-                        onClick = { draft = draft.copy(gameId = game.gameId); needsConsent = false },
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "游戏",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = selectedGame?.name ?: "先开房，再选游戏",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        selectedGame?.players?.let { players ->
+                            Text(
+                                text = players.label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = { showGamePicker = true },
                         enabled = !isBusy,
-                        label = { Text(game.name) },
-                    )
+                    ) {
+                        Text("切换")
+                    }
                 }
+            }
+
+            if (showGamePicker) {
+                AlertDialog(
+                    onDismissRequest = { showGamePicker = false },
+                    title = { Text("选择联机游戏") },
+                    text = {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Surface(
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (draft.gameId == null) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        draft = draft.copy(gameId = null)
+                                        needsConsent = false
+                                        showGamePicker = false
+                                    },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "先开房，再选游戏",
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (draft.gameId == null) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
+                                    if (draft.gameId == null) {
+                                        Text(
+                                            text = "已选",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        )
+                                    }
+                                }
+                            }
+                            selectableGames.forEach { game ->
+                                val isSelected = draft.gameId == game.gameId
+                                Surface(
+                                    shape = MaterialTheme.shapes.medium,
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerLow
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            draft = draft.copy(gameId = game.gameId)
+                                            needsConsent = false
+                                            showGamePicker = false
+                                        },
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = game.name,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            )
+                                            game.players?.let { p ->
+                                                Text(
+                                                    text = p.label,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        if (isSelected) {
+                                            Text(
+                                                text = "已选",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showGamePicker = false }) {
+                            Text("关闭")
+                        }
+                    },
+                )
             }
 
             Surface(
@@ -415,9 +548,11 @@ internal fun NativeGameResourcesSheet(
     games: List<NativeGame>,
     profileKey: String,
     cacheStore: NativeGameResourceCacheStore,
+    onStartLanHost: ((NativeGame) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val entries by cacheStore.entries.collectAsStateWithLifecycle()
+    val offlineReadyGameIds by cacheStore.offlineReadyGameIds.collectAsStateWithLifecycle()
     val downloadingGameId by cacheStore.downloadingGameId.collectAsStateWithLifecycle()
     val progress by cacheStore.progress.collectAsStateWithLifecycle()
     val isClearing by cacheStore.isClearing.collectAsStateWithLifecycle()
@@ -489,6 +624,7 @@ internal fun NativeGameResourcesSheet(
             } else {
                 gamesWithManifest.forEach { game ->
                     val existing = profileEntries.firstOrNull { it.gameId == game.gameId }
+                    val isOfflineReady = game.gameId in offlineReadyGameIds
                     val isThisDownloading = downloadingGameId == game.gameId
                     Surface(
                         shape = MaterialTheme.shapes.large,
@@ -511,11 +647,18 @@ internal fun NativeGameResourcesSheet(
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                     )
+                                    if (isOfflineReady) {
+                                        Text(
+                                            text = "已离线缓存 · 断网可玩",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
                                     Text(
                                         text = if (existing != null) {
                                             "已准备 · ${existing.resourceCount} 个文件 · ${formatBytesLabel(existing.byteCount.toLong())}"
                                         } else {
-                                            "尚未准备离线资源"
+                                            "下载离线游戏包后，断网冷启动与局域网派对都能直接开玩"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -543,9 +686,20 @@ internal fun NativeGameResourcesSheet(
                                             },
                                             enabled = !isClearing && downloadingGameId == null,
                                         ) {
-                                            Text(if (existing == null) "准备资源" else "更新")
+                                            Text(if (isOfflineReady || existing != null) "更新离线包" else "下载离线包")
                                         }
                                     }
+                                }
+                            }
+                            if (isOfflineReady && game.gameId == "chaos-athletics" && onStartLanHost != null) {
+                                Button(
+                                    onClick = {
+                                        onDismiss()
+                                        onStartLanHost(game)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("启动离线局域网大屏（手机扫码）")
                                 }
                             }
                             if (isThisDownloading) {

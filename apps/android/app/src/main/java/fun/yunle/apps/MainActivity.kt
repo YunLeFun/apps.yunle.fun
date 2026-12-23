@@ -2,7 +2,10 @@ package `fun`.yunle.apps
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.widget.Toast
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -78,6 +81,7 @@ import `fun`.yunle.apps.ui.catalog.DetailScreen
 import `fun`.yunle.apps.ui.catalog.DeveloperApplicationsSheet
 import `fun`.yunle.apps.ui.catalog.ListDetailSceneStrategy
 import `fun`.yunle.apps.diagnostics.DiagnosticLogLevel
+import `fun`.yunle.apps.games.LocalGameServer
 import `fun`.yunle.apps.games.NativeGame
 import `fun`.yunle.apps.games.NativeGameError
 import `fun`.yunle.apps.games.NativeGameLaunchUrl
@@ -109,9 +113,12 @@ import `fun`.yunle.apps.ui.workshop.MyWorkshopsSheet
 import `fun`.yunle.apps.ui.workshop.PublicWorkshopSheet
 import `fun`.yunle.apps.ui.workshop.WorkshopLookupDialog
 import `fun`.yunle.apps.wallet.OnlineWebBillingProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.UUID
 
 /** Android renders its 4-tab Material 3 shell and cloud application runtime host. */
@@ -193,6 +200,7 @@ class MainActivity : ComponentActivity() {
                 val runningSessions by HostSession.runningSessions.collectAsStateWithLifecycle()
                 val nativeGames by YunleContainer.nativeGameCatalogStore.games.collectAsStateWithLifecycle()
                 val recentGameHistory by YunleContainer.nativeGameHistoryStore.entries.collectAsStateWithLifecycle()
+                val offlineReadyGameIds by YunleContainer.gameResourceCache.offlineReadyGameIds.collectAsStateWithLifecycle()
                 val scope = rememberCoroutineScope()
 
                 var selectedTab by rememberSaveable {
@@ -208,6 +216,7 @@ class MainActivity : ComponentActivity() {
                 var showScanOrLink by rememberSaveable { mutableStateOf(false) }
                 var showShareCatalog by remember { mutableStateOf(false) }
                 var showCreateRoom by rememberSaveable { mutableStateOf(false) }
+                var createRoomInitialGameId by rememberSaveable { mutableStateOf<String?>(null) }
                 var showJoinRoom by rememberSaveable { mutableStateOf(false) }
                 var showGameResources by rememberSaveable { mutableStateOf(false) }
                 var showAppCacheSettings by rememberSaveable { mutableStateOf(false) }
@@ -342,13 +351,71 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                fun openNativeGame(game: NativeGame, mode: NativeGameMode) {
+                fun isNetworkConnected(): Boolean {
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+                    val active = cm.activeNetwork ?: return false
+                    val caps = cm.getNetworkCapabilities(active) ?: return false
+                    return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                }
+
+                fun openNativeGame(game: NativeGame, mode: NativeGameMode, pathOverride: String? = null) {
                     if (mode.requiresLogin && accountOverview.activeUser?.isUsable != true) {
                         pendingGameLaunch = game to mode
                         selectedTab = AppTab.ME
                         return
                     }
-                    val base = runCatching { game.launchUrl(mode) }.getOrNull() ?: return
+                    val base = pathOverride?.let { "https://play.yunle.fun$it" }
+                        ?: runCatching { game.launchUrl(mode) }.getOrNull()
+                        ?: return
+                    val canRunOffline = !mode.requiresNetwork &&
+                        YunleContainer.gameResourceCache.hasOfflineBundle(game.gameId)
+                    if (canRunOffline && !isNetworkConnected()) {
+                        scope.launch {
+                            val serverRes = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    LocalGameServer.shared.startLoopback(
+                                        gameId = game.gameId,
+                                        store = YunleContainer.gameResourceCache.offlineStore,
+                                    )
+                                }
+                            }
+                            serverRes.fold(
+                                onSuccess = { server ->
+                                    val path = pathOverride
+                                        ?: runCatching { Uri.parse(base).encodedPath }.getOrNull()
+                                        ?: "/games/${game.gameId}/${mode.id}"
+                                    val launchId = UUID.randomUUID()
+                                    val url = "${server.loopbackOrigin}$path" +
+                                        "?ylfLaunchId=$launchId&ylfGameId=${game.gameId}&ylfMode=${mode.id}"
+                                    val options = JSONObject()
+                                        .put("url", url)
+                                        .put("title", game.name)
+                                        .put("orientation", mode.orientation ?: "system")
+                                        .put("displayMode", "immersive")
+                                        .put("usesLocalGameServer", true)
+                                        .put("trustedHosts", JSONArray().put("play.yunle.fun"))
+                                        .put(
+                                            "app",
+                                            JSONObject()
+                                                .put("id", game.appId)
+                                                .put("slug", game.gameId)
+                                                .put("name", game.name)
+                                                .put("emoji", "🎮")
+                                                .put("description", game.description),
+                                        )
+                                    HostSession.openRaw(this@MainActivity, game.appId, options.toString())
+                                },
+                                onFailure = { err ->
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        err.message ?: "无法启动离线游戏服务",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                },
+                            )
+                        }
+                        return
+                    }
                     val launchUrl = NativeGameLaunchUrl.addingContext(
                         raw = base,
                         launchId = UUID.randomUUID(),
@@ -371,6 +438,79 @@ class MainActivity : ComponentActivity() {
                                 .put("description", game.description),
                         )
                     HostSession.openRaw(this@MainActivity, game.appId, options.toString())
+                }
+
+                fun openChaosParty(game: NativeGame) {
+                    val localMode = game.mode("local") ?: return
+                    openNativeGame(game, localMode, pathOverride = "/games/chaos-athletics/party")
+                }
+
+                fun openChaosLanHost(game: NativeGame) {
+                    if (game.gameId != "chaos-athletics") return
+                    if (!YunleContainer.gameResourceCache.hasOfflineBundle(game.gameId)) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "请先下载《胡闹云动会》离线游戏包，即可开启局域网扫码大屏",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        showGameResources = true
+                        return
+                    }
+                    scope.launch {
+                        val serverRes = withContext(Dispatchers.IO) {
+                            runCatching {
+                                LocalGameServer.shared.startLanParty(
+                                    gameId = game.gameId,
+                                    store = YunleContainer.gameResourceCache.offlineStore,
+                                )
+                            }
+                        }
+                        serverRes.fold(
+                            onSuccess = { server ->
+                                val joinUrl = server.controllerJoinUrl
+                                val hostToken = server.hostToken
+                                if (joinUrl == null || hostToken == null) {
+                                    LocalGameServer.shared.stop()
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        "未能生成局域网扫码地址，请检查 Wi-Fi 或个人热点。",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                    return@launch
+                                }
+                                val launchId = UUID.randomUUID()
+                                val encodedJoin = URLEncoder.encode(joinUrl, "UTF-8")
+                                val encodedToken = URLEncoder.encode(hostToken, "UTF-8")
+                                val url = "${server.loopbackOrigin}/games/chaos-athletics/lan" +
+                                    "?ylfLaunchId=$launchId&ylfGameId=${game.gameId}&ylfMode=local" +
+                                    "&lanJoin=$encodedJoin&lanToken=$encodedToken"
+                                val options = JSONObject()
+                                    .put("url", url)
+                                    .put("title", "${game.name} · 局域网主机")
+                                    .put("orientation", "landscape")
+                                    .put("displayMode", "immersive")
+                                    .put("usesLocalGameServer", true)
+                                    .put("trustedHosts", JSONArray().put("play.yunle.fun"))
+                                    .put(
+                                        "app",
+                                        JSONObject()
+                                            .put("id", game.appId)
+                                            .put("slug", game.gameId)
+                                            .put("name", "${game.name} · 局域网主机")
+                                            .put("emoji", "🎮")
+                                            .put("description", game.description),
+                                    )
+                                HostSession.openRaw(this@MainActivity, game.appId, options.toString())
+                            },
+                            onFailure = { err ->
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    err.message ?: "无法启动局域网主机",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            },
+                        )
+                    }
                 }
 
                 fun openGameRoom(intent: NativeGameRoomIntent) {
@@ -613,9 +753,16 @@ class MainActivity : ComponentActivity() {
                                 onJoinPublicRoom = ::openGameRoom,
                                 onRefreshRooms = { scope.launch { refreshPublicRooms() } },
                                 onRefreshRecentRooms = { scope.launch { refreshRecentRooms() } },
-                                onCreateRoom = { showCreateRoom = true },
+                                onCreateRoom = {
+                                    createRoomInitialGameId = null
+                                    showCreateRoom = true
+                                },
                                 onJoinByCode = { showJoinRoom = true },
                                 onManageGameResources = { showGameResources = true },
+                                offlineReadyGameIds = offlineReadyGameIds,
+                                onScanJoin = { showScanOrLink = true },
+                                onOpenChaosParty = ::openChaosParty,
+                                onStartChaosLanHost = ::openChaosLanHost,
                             )
 
                             AppTab.WORKSHOP -> WorkshopTabContent(
@@ -906,12 +1053,17 @@ class MainActivity : ComponentActivity() {
                             games = nativeGames,
                             accounts = YunleContainer.accounts,
                             service = YunleContainer.roomCreationService,
+                            initialGameId = createRoomInitialGameId,
                             onRoomCreated = ::openGameRoom,
                             onNavigateToMe = {
                                 showCreateRoom = false
+                                createRoomInitialGameId = null
                                 selectedTab = AppTab.ME
                             },
-                            onDismiss = { showCreateRoom = false },
+                            onDismiss = {
+                                showCreateRoom = false
+                                createRoomInitialGameId = null
+                            },
                         )
                     }
 
@@ -930,6 +1082,7 @@ class MainActivity : ComponentActivity() {
                             games = nativeGames,
                             profileKey = playProfileKey,
                             cacheStore = YunleContainer.gameResourceCache,
+                            onStartLanHost = ::openChaosLanHost,
                             onDismiss = { showGameResources = false },
                         )
                     }

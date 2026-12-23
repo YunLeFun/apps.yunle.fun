@@ -96,6 +96,10 @@ internal fun GamesScreen(
     onCreateRoom: () -> Unit = {},
     onJoinByCode: () -> Unit = {},
     onManageGameResources: () -> Unit = {},
+    offlineReadyGameIds: Set<String> = emptySet(),
+    onScanJoin: () -> Unit = {},
+    onOpenChaosParty: (NativeGame) -> Unit = {},
+    onStartChaosLanHost: (NativeGame) -> Unit = {},
 ) {
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -218,6 +222,9 @@ internal fun GamesScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            FilledTonalButton(onClick = onScanJoin) {
+                                Text("扫码入房")
+                            }
                             FilledTonalButton(onClick = onCreateRoom) {
                                 Text("创建房间")
                             }
@@ -284,11 +291,30 @@ internal fun GamesScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            text = game.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text(
+                                                text = game.name,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            if (game.gameId in offlineReadyGameIds) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                ) {
+                                                    Text(
+                                                        text = "离线可玩",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
                                         game.players?.let { players ->
                                             Text(
                                                 text = players.label,
@@ -308,11 +334,27 @@ internal fun GamesScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
+                                        if (game.gameId == "chaos-athletics" && game.isPlayable) {
+                                            Button(onClick = { onStartChaosLanHost(game) }) {
+                                                Text("扫码大屏")
+                                            }
+                                            FilledTonalButton(onClick = { onOpenChaosParty(game) }) {
+                                                Text("同屏派对")
+                                            }
+                                        }
                                         game.availableModes.forEach { mode ->
-                                            FilledTonalButton(
-                                                onClick = { onLaunchNativeGame(game, mode) },
-                                            ) {
-                                                Text(mode.title)
+                                            if (game.gameId == "chaos-athletics") {
+                                                OutlinedButton(
+                                                    onClick = { onLaunchNativeGame(game, mode) },
+                                                ) {
+                                                    Text(mode.title)
+                                                }
+                                            } else {
+                                                FilledTonalButton(
+                                                    onClick = { onLaunchNativeGame(game, mode) },
+                                                ) {
+                                                    Text(mode.title)
+                                                }
                                             }
                                         }
                                     }

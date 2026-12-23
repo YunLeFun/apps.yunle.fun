@@ -1,5 +1,6 @@
 package `fun`.yunle.apps
 
+import `fun`.yunle.apps.games.LocalGameServer
 import java.net.URI
 
 /** Security policy shared by Android host navigation and message-channel setup. */
@@ -8,9 +9,18 @@ internal object HostNavigationPolicy {
         val uri = parse(raw) ?: return false
         return when (uri.scheme.lowercase()) {
             "https" -> true
-            "http" -> allowLocalHttp && isLoopback(uri.host)
+            "http" -> (allowLocalHttp && isLoopback(uri.host)) || matchesActiveLocalServer(uri)
             else -> false
         }
+    }
+
+    internal fun matchesActiveLocalServer(uri: URI): Boolean {
+        val active = LocalGameServer.activeLoopbackOrigin ?: return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "http" || !isLoopback(uri.host.orEmpty())) return false
+        val port = if (uri.port != -1) uri.port else 80
+        val exact = "$scheme://${uri.host.lowercase()}:$port"
+        return exact.equals(active, ignoreCase = true)
     }
 
     fun allowedOriginRules(raw: String, allowLocalHttp: Boolean): Set<String> {

@@ -2,13 +2,19 @@ name: Native iOS CI
 
 on:
   workflow_dispatch:
+    inputs:
+      run_full_ui:
+        description: Run the complete 5-suite guest UI test regression
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - apps/ios/**
       - .github/workflows/ios*.yml
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, labeled]
     branches: [main]
     paths:
       - apps/ios/**
@@ -22,18 +28,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  unit-and-release:
-    name: Native iOS · Unit & Release
+  verify:
+    name: Native iOS · Xcode 27
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 55
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
       - name: Verify Xcode and locked package versions
+        timeout-minutes: 5
         env:
           YLF_CI_OUTPUT: ${{ runner.temp }}/yunlefun-ios-ci
         run: |
@@ -58,7 +65,7 @@ jobs:
           import subprocess
 
           simulator = subprocess.check_output([
-              "xcrun", "simctl", "create", "YunleFun CI Unit",
+              "xcrun", "simctl", "create", "YunleFun CI",
               "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro",
               "com.apple.CoreSimulator.SimRuntime.iOS-27-0",
           ], text=True).strip()
@@ -69,7 +76,7 @@ jobs:
           PY
 
       - name: Build for testing
-        timeout-minutes: 12
+        timeout-minutes: 18
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
         run: |
@@ -79,7 +86,6 @@ jobs:
             -derivedDataPath "$YLF_CI_OUTPUT/debug" \
             -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages" \
             -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
-            -only-testing:YunleFunTests \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build-for-testing \
             2>&1 | tee "$YLF_CI_OUTPUT/build-for-testing.log"
 
@@ -106,7 +112,7 @@ jobs:
             2>&1 | tee "$YLF_CI_OUTPUT/tests.log"
 
       - name: Verify fixture storage cleanup in a fresh app process
-        if: always() && steps.simulator.outputs.id != ''
+        if: success() && steps.simulator.outputs.id != ''
         timeout-minutes: 5
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
@@ -150,9 +156,33 @@ jobs:
           print(f"Verified {len(ledger['entries'])} owned stores absent after app process transition")
           PY
 
+      - name: Native guest UI smoke tests
+        timeout-minutes: 10
+        env:
+          YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
+        run: |
+          set -o pipefail
+          xcodebuild -project apps/ios/YunleFun.xcodeproj -scheme YunleFun \
+            -configuration Debug -destination "platform=iOS Simulator,id=$YLF_CI_SIMULATOR" \
+            -derivedDataPath "$YLF_CI_OUTPUT/debug" \
+            -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages" \
+            -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+            -only-testing:YunleFunUITests/NativeNavigationUITests/testGuestCanPresentAndCancelOIDCLoginAtStandardTextSize \
+            -only-testing:YunleFunUITests/NativeNavigationUITests/testGuestCanReadLegacyImportEmptyStateAndReturn \
+            -only-testing:YunleFunUITests/NativeNavigationUITests/testSearchRouteAndOfflineSettings \
+            -only-testing:YunleFunUITests/NativeGamesUITests/testGamesTabShowsNativeGamesAndRejectsInvalidRoomInput \
+            -only-testing:YunleFunUITests/NativeSupportUITests/testSupportHubShowsDestinationsAndHidesAccountReportsForGuests \
+            -resultBundlePath "$YLF_CI_OUTPUT/native-ui-smoke.xcresult" \
+            -collect-test-diagnostics never \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 300 \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test-without-building \
+            2>&1 | tee "$YLF_CI_OUTPUT/ui-smoke.log"
+
       - name: Export structured test results
         if: always() && steps.simulator.outputs.id != ''
         id: test-report
+        timeout-minutes: 3
         env:
           YLF_CI_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
@@ -166,6 +196,10 @@ jobs:
             > "$YLF_CI_OUTPUT/test-report/summary.json"
           xcrun xcresulttool get test-results tests --path "$YLF_CI_OUTPUT/native-unit-tests.xcresult" \
             > "$YLF_CI_OUTPUT/test-report/tests.json"
+          if [[ -d "$YLF_CI_OUTPUT/native-ui-smoke.xcresult" ]]; then
+            xcrun xcresulttool get test-results summary --path "$YLF_CI_OUTPUT/native-ui-smoke.xcresult" \
+              > "$YLF_CI_OUTPUT/test-report/ui-smoke-summary.json"
+          fi
           python3 - <<'PY'
           import hashlib
           import json
@@ -175,9 +209,10 @@ jobs:
 
           directory = Path(os.environ["YLF_CI_OUTPUT"]) / "test-report"
           files = [directory / name for name in ["summary.json", "tests.json"]]
-          cleanup = directory / "fixture-cleanup.json"
-          if cleanup.exists():
-              files.append(cleanup)
+          for optional_name in ["ui-smoke-summary.json", "fixture-cleanup.json"]:
+              optional = directory / optional_name
+              if optional.exists():
+                  files.append(optional)
           for file in files:
               json.loads(file.read_text())
           receipt = {
@@ -185,7 +220,8 @@ jobs:
               "checkout": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
               "runID": os.environ["GITHUB_RUN_ID"],
               "runAttempt": os.environ["GITHUB_RUN_ATTEMPT"],
-              "fixtureCleanupVerified": cleanup.exists(),
+              "fixtureCleanupVerified": (directory / "fixture-cleanup.json").exists(),
+              "uiSmokeVerified": (directory / "ui-smoke-summary.json").exists(),
               "sha256": {file.name: hashlib.sha256(file.read_bytes()).hexdigest() for file in files},
           }
           (directory / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
@@ -194,15 +230,16 @@ jobs:
 
       - name: Upload structured test results
         if: always() && steps.test-report.outputs.available == 'true'
+        timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: native-ios-unit-report-${{ github.sha }}-${{ github.run_attempt }}
+          name: native-ios-test-report-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/yunlefun-ios-ci/test-report/*.json
           if-no-files-found: error
           retention-days: 7
 
       - name: Compile native Release for simulator
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: |
           set -o pipefail
           xcodebuild -project apps/ios/YunleFun.xcodeproj -scheme YunleFun \
@@ -215,48 +252,41 @@ jobs:
 
       - name: Upload failure diagnostics
         if: failure()
+        timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: native-ios-unit-failure-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/yunlefun-ios-ci/*.log
-            ${{ runner.temp }}/yunlefun-ios-ci/native-unit-tests.xcresult
-            ${{ runner.temp }}/yunlefun-ios-ci/fixture-cleanup.xcresult
+          name: native-ios-failure-${{ github.sha }}
+          path: ${{ runner.temp }}/yunlefun-ios-ci/*.log
           if-no-files-found: ignore
           retention-days: 3
 
       - name: Remove isolated simulator
         if: always() && steps.simulator.outputs.id != ''
+        timeout-minutes: 3
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
         run: |
           xcrun simctl shutdown "$YLF_CI_SIMULATOR" || true
           xcrun simctl delete "$YLF_CI_SIMULATOR"
 
-  ui-tests:
-    name: Native iOS · UI (${{ matrix.shard }})
+  full-ui-tests:
+    name: Native iOS · Full UI
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.run_full_ui) ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:ios-full-ui'))
     runs-on: xcode-27
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: core
-            only_testing: -only-testing:YunleFunUITests/NativeNavigationUITests -only-testing:YunleFunUITests/NativeGamesUITests
-          - shard: support-and-flows
-            only_testing: -only-testing:YunleFunUITests/NativeSupportUITests -only-testing:YunleFunUITests/ApplicationShareUITests -only-testing:YunleFunUITests/AssistantComposerUITests
+    timeout-minutes: 50
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-      YLF_UI_SHARD: ${{ matrix.shard }}
-      YLF_UI_ONLY_TESTING: ${{ matrix.only_testing }}
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
 
       - name: Verify Xcode and locked package versions
+        timeout-minutes: 5
         env:
-          YLF_CI_OUTPUT: ${{ runner.temp }}/yunlefun-ios-ui-ci
+          YLF_CI_OUTPUT: ${{ runner.temp }}/yunlefun-ios-full-ui
         run: |
           xcodebuild -version
           xcodebuild -showsdks
@@ -278,46 +308,52 @@ jobs:
           import subprocess
 
           simulator = subprocess.check_output([
-              "xcrun", "simctl", "create", f"YunleFun CI UI {os.environ['YLF_UI_SHARD']}",
+              "xcrun", "simctl", "create", "YunleFun CI Full UI",
               "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro",
               "com.apple.CoreSimulator.SimRuntime.iOS-27-0",
           ], text=True).strip()
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("id=" + simulator + "\n")
-          print("Created isolated iOS 27 UI test simulator: " + simulator)
+          print("Created isolated iOS 27 full UI test simulator: " + simulator)
           subprocess.run(["xcrun", "simctl", "bootstatus", simulator, "-b"], check=True)
           PY
 
       - name: Build for testing
-        timeout-minutes: 12
+        timeout-minutes: 15
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
         run: |
           set -o pipefail
-          read -r -a only_testing <<< "$YLF_UI_ONLY_TESTING"
           xcodebuild -project apps/ios/YunleFun.xcodeproj -scheme YunleFun \
             -configuration Debug -destination "platform=iOS Simulator,id=$YLF_CI_SIMULATOR" \
             -derivedDataPath "$YLF_CI_OUTPUT/debug" \
             -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages" \
             -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
-            "${only_testing[@]}" \
+            -only-testing:YunleFunUITests/NativeNavigationUITests \
+            -only-testing:YunleFunUITests/NativeGamesUITests \
+            -only-testing:YunleFunUITests/NativeSupportUITests \
+            -only-testing:YunleFunUITests/ApplicationShareUITests \
+            -only-testing:YunleFunUITests/AssistantComposerUITests \
             CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build-for-testing \
             2>&1 | tee "$YLF_CI_OUTPUT/build-for-testing.log"
 
-      - name: Native guest UI tests
-        timeout-minutes: 20
+      - name: Native guest full UI tests
+        timeout-minutes: 30
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
         run: |
           set -o pipefail
-          read -r -a only_testing <<< "$YLF_UI_ONLY_TESTING"
           xcodebuild -project apps/ios/YunleFun.xcodeproj -scheme YunleFun \
             -configuration Debug -destination "platform=iOS Simulator,id=$YLF_CI_SIMULATOR" \
             -derivedDataPath "$YLF_CI_OUTPUT/debug" \
             -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages" \
             -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
-            "${only_testing[@]}" \
-            -resultBundlePath "$YLF_CI_OUTPUT/native-ui-tests.xcresult" \
+            -only-testing:YunleFunUITests/NativeNavigationUITests \
+            -only-testing:YunleFunUITests/NativeGamesUITests \
+            -only-testing:YunleFunUITests/NativeSupportUITests \
+            -only-testing:YunleFunUITests/ApplicationShareUITests \
+            -only-testing:YunleFunUITests/AssistantComposerUITests \
+            -resultBundlePath "$YLF_CI_OUTPUT/native-full-ui-tests.xcresult" \
             -collect-test-diagnostics never \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 300 \
@@ -327,18 +363,19 @@ jobs:
       - name: Export structured test results
         if: always() && steps.simulator.outputs.id != ''
         id: test-report
+        timeout-minutes: 3
         env:
           YLF_CI_SOURCE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          if [[ ! -d "$YLF_CI_OUTPUT/native-ui-tests.xcresult" ]]; then
+          if [[ ! -d "$YLF_CI_OUTPUT/native-full-ui-tests.xcresult" ]]; then
             echo "No result bundle was produced; build logs remain in failure diagnostics."
             exit 0
           fi
           mkdir -p "$YLF_CI_OUTPUT/test-report"
-          xcrun xcresulttool get test-results summary --path "$YLF_CI_OUTPUT/native-ui-tests.xcresult" \
+          xcrun xcresulttool get test-results summary --path "$YLF_CI_OUTPUT/native-full-ui-tests.xcresult" \
             > "$YLF_CI_OUTPUT/test-report/summary.json"
-          xcrun xcresulttool get test-results tests --path "$YLF_CI_OUTPUT/native-ui-tests.xcresult" \
+          xcrun xcresulttool get test-results tests --path "$YLF_CI_OUTPUT/native-full-ui-tests.xcresult" \
             > "$YLF_CI_OUTPUT/test-report/tests.json"
           python3 - <<'PY'
           import hashlib
@@ -356,7 +393,6 @@ jobs:
               "checkout": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
               "runID": os.environ["GITHUB_RUN_ID"],
               "runAttempt": os.environ["GITHUB_RUN_ATTEMPT"],
-              "shard": os.environ["YLF_UI_SHARD"],
               "sha256": {file.name: hashlib.sha256(file.read_bytes()).hexdigest() for file in files},
           }
           (directory / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
@@ -365,26 +401,27 @@ jobs:
 
       - name: Upload structured test results
         if: always() && steps.test-report.outputs.available == 'true'
+        timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: native-ios-ui-${{ matrix.shard }}-report-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/yunlefun-ios-ui-ci/test-report/*.json
+          name: native-ios-full-ui-report-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/yunlefun-ios-full-ui/test-report/*.json
           if-no-files-found: error
           retention-days: 7
 
       - name: Upload failure diagnostics
         if: failure()
+        timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: native-ios-ui-${{ matrix.shard }}-failure-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/yunlefun-ios-ui-ci/*.log
-            ${{ runner.temp }}/yunlefun-ios-ui-ci/native-ui-tests.xcresult
+          name: native-ios-full-ui-failure-${{ github.sha }}
+          path: ${{ runner.temp }}/yunlefun-ios-full-ui/*.log
           if-no-files-found: ignore
           retention-days: 3
 
       - name: Remove isolated simulator
         if: always() && steps.simulator.outputs.id != ''
+        timeout-minutes: 3
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
         run: |

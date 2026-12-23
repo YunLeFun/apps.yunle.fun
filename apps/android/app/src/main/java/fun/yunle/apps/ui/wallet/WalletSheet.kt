@@ -42,6 +42,8 @@ import `fun`.yunle.apps.wallet.BillingProvider
 import `fun`.yunle.apps.wallet.WalletError
 import `fun`.yunle.apps.wallet.WalletServing
 import `fun`.yunle.apps.wallet.WalletSnapshot
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -71,6 +73,7 @@ internal fun WalletModalSheet(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     suspend fun loadInitial() {
+        if (isLoading) return
         val activeUser = accounts.user?.takeIf { it.isUsable } ?: run {
             snapshot = null
             entries = emptyList()
@@ -82,9 +85,11 @@ internal fun WalletModalSheet(
         errorMessage = null
         val outcome = runCatching {
             val identity = accounts.authorization(forceRefresh = false)
-            val snap = service.account(identity)
-            val page = service.transactions(skip = 0, limit = 20, identity = identity)
-            snap to page
+            coroutineScope {
+                val accountDeferred = async { service.account(identity) }
+                val transactionsDeferred = async { service.transactions(skip = 0, limit = 20, identity = identity) }
+                accountDeferred.await() to transactionsDeferred.await()
+            }
         }
         isLoading = false
         if (accounts.identityGeneration.value != gen || accounts.user?.id != activeUser.id) return

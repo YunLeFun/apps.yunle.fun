@@ -127,13 +127,34 @@ internal interface DeveloperProfileServing {
 
 internal class DeveloperProfileService(
     private val origin: String = YunleAuthService.PLATFORM_API_ORIGIN,
+    private val nowMillis: () -> Long = System::currentTimeMillis,
 ) : DeveloperProfileServing {
     private val baseUrl = origin.trimEnd('/')
+    private val cacheLock = Any()
+    private val cache = object : LinkedHashMap<String, Pair<Long, DeveloperProfile>>(MAX_CACHE_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, DeveloperProfile>>?): Boolean =
+            size > MAX_CACHE_ENTRIES
+    }
 
-    override suspend fun profile(login: String): DeveloperProfile {
+    /** Fresh uncached fetch required by launch re-authorization. */
+    override suspend fun profile(login: String): DeveloperProfile = fetchProfile(login, useCache = false)
+
+    /** Short-TTL cached fetch for browsing author pages without redundant round-trips. */
+    suspend fun cachedProfile(login: String): DeveloperProfile = fetchProfile(login, useCache = true)
+
+    private suspend fun fetchProfile(login: String, useCache: Boolean): DeveloperProfile {
         val normalized = login.trim()
         if (!DeveloperProfile.isValidLogin(normalized)) {
             throw DeveloperProfileException(DeveloperProfileError.INVALID_INPUT)
+        }
+        val now = nowMillis()
+        if (useCache) {
+            synchronized(cacheLock) {
+                val cached = cache[normalized]
+                if (cached != null && now - cached.first in 0L until CACHE_TTL_MILLIS) {
+                    return cached.second
+                }
+            }
         }
         val segment = URLEncoder.encode(normalized, Charsets.UTF_8.name()).replace("+", "%20")
         val json = withContext(Dispatchers.IO) {
@@ -164,7 +185,18 @@ internal class DeveloperProfileService(
                 conn.disconnect()
             }
         }
-        return DeveloperProfile.fromJson(json, normalized)
+        return DeveloperProfile.fromJson(json, normalized).also { parsed ->
+            if (useCache) {
+                synchronized(cacheLock) {
+                    cache[normalized] = nowMillis() to parsed
+                }
+            }
+        }
+    }
+
+    companion object {
+        const val CACHE_TTL_MILLIS = 60_000L
+        private const val MAX_CACHE_ENTRIES = 16
     }
 }
 

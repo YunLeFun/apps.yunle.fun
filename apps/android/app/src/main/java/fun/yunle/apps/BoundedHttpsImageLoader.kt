@@ -7,13 +7,17 @@ import android.net.Uri
 import android.util.LruCache
 import android.view.View
 import android.widget.ImageView
+import `fun`.yunle.apps.games.sha256Hex
 import `fun`.yunle.apps.media.SvgIconDecoder
 import `fun`.yunle.apps.media.SvgResourcePolicy
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.HttpsURLConnection
 
 /**
@@ -21,14 +25,52 @@ import javax.net.ssl.HttpsURLConnection
  * downloads, or an oversized compressed image to expand at decode time.
  */
 internal object BoundedHttpsImageLoader {
-    private val bitmapCache = LruCache<String, Bitmap>(32)
+    private const val MEMORY_CACHE_BYTES = 8 * 1024 * 1024
+    private const val DISK_CACHE_MAX_FILES = 200
+    private const val DISK_CACHE_MAX_BYTES = 20L * 1024 * 1024
+
+    private val bitmapCache = object : LruCache<String, Bitmap>(MEMORY_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            value.allocationByteCount.coerceAtLeast(1)
+    }
+    private val inFlight = ConcurrentHashMap<String, CompletableDeferred<Bitmap?>>()
+
+    @Volatile
+    private var diskCacheDir: File? = null
+
+    fun configureDiskCache(dir: File) {
+        diskCacheDir = dir
+        runCatching { dir.mkdirs() }
+    }
+
+    fun trimMemory() {
+        bitmapCache.evictAll()
+    }
 
     suspend fun loadBitmap(source: String?): Bitmap? {
         val safeSource = source?.takeIf(::isHttpsImageUrl) ?: return null
         bitmapCache.get(safeSource)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            bitmapCache.get(safeSource)?.let { return@withContext it }
-            fetch(safeSource)?.also { bitmapCache.put(safeSource, it) }
+        val deferred = CompletableDeferred<Bitmap?>()
+        val existing = inFlight.putIfAbsent(safeSource, deferred)
+        if (existing != null) {
+            return existing.await()
+        }
+        return try {
+            val loaded = withContext(Dispatchers.IO) {
+                bitmapCache.get(safeSource)?.let { return@withContext it }
+                readDiskCache(safeSource)?.let { cached ->
+                    bitmapCache.put(safeSource, cached)
+                    return@withContext cached
+                }
+                fetch(safeSource)?.also { bitmapCache.put(safeSource, it) }
+            }
+            deferred.complete(loaded)
+            loaded
+        } catch (t: Throwable) {
+            deferred.complete(null)
+            throw t
+        } finally {
+            inFlight.remove(safeSource, deferred)
         }
     }
 
@@ -96,15 +138,69 @@ internal object BoundedHttpsImageLoader {
                     readBounded(it, maximumBytes)
                 } ?: return@runCatching null
                 if (mimeType == SVG_MIME_TYPE) {
-                    return@runCatching SvgIconDecoder.decode(bytes, maximumPixelSize = MAXIMUM_DECODED_DIMENSION.toInt())
+                    return@runCatching SvgIconDecoder.decode(bytes, maximumPixelSize = MAXIMUM_DECODED_DIMENSION.toInt())?.also {
+                        writeDiskCache(source, bytes, isSvg = true)
+                    }
                 }
-                return@runCatching decodeBoundedImage(bytes)
+                return@runCatching decodeBoundedImage(bytes)?.also {
+                    writeDiskCache(source, bytes, isSvg = false)
+                }
             } finally {
                 connection.disconnect()
             }
         }
         null
     }.getOrNull()
+
+    private fun readDiskCache(source: String): Bitmap? {
+        val dir = diskCacheDir ?: return null
+        val key = sha256Hex(source.toByteArray(Charsets.UTF_8))
+        val svgFile = File(dir, "$key.svg")
+        if (svgFile.isFile && svgFile.length() in 1L..SvgResourcePolicy.MAXIMUM_BYTES.toLong()) {
+            val bytes = runCatching { svgFile.readBytes() }.getOrNull() ?: return null
+            return runCatching {
+                SvgIconDecoder.decode(bytes, maximumPixelSize = MAXIMUM_DECODED_DIMENSION.toInt())
+            }.getOrNull()
+        }
+        val binFile = File(dir, "$key.bin")
+        if (binFile.isFile && binFile.length() in 1L..MAXIMUM_IMAGE_BYTES.toLong()) {
+            val bytes = runCatching { binFile.readBytes() }.getOrNull() ?: return null
+            return decodeBoundedImage(bytes)
+        }
+        return null
+    }
+
+    private fun writeDiskCache(source: String, bytes: ByteArray, isSvg: Boolean) {
+        val dir = diskCacheDir ?: return
+        runCatching {
+            dir.mkdirs()
+            val key = sha256Hex(source.toByteArray(Charsets.UTF_8))
+            val ext = if (isSvg) "svg" else "bin"
+            val target = File(dir, "$key.$ext")
+            val tmp = File(dir, ".$key.tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(target)) {
+                tmp.delete()
+            }
+            pruneDiskCache(dir)
+        }
+    }
+
+    private fun pruneDiskCache(dir: File) {
+        val files = dir.listFiles()?.filter { it.isFile && !it.name.startsWith('.') } ?: return
+        var totalBytes = files.sumOf { it.length() }
+        if (files.size <= DISK_CACHE_MAX_FILES && totalBytes <= DISK_CACHE_MAX_BYTES) return
+        val sorted = files.sortedBy { it.lastModified() }
+        var remainingCount = files.size
+        for (file in sorted) {
+            if (remainingCount <= DISK_CACHE_MAX_FILES && totalBytes <= DISK_CACHE_MAX_BYTES) break
+            val size = file.length()
+            if (file.delete()) {
+                remainingCount -= 1
+                totalBytes -= size
+            }
+        }
+    }
 
     private fun readBounded(stream: InputStream, maximumBytes: Int): ByteArray? {
         val output = ByteArrayOutputStream()

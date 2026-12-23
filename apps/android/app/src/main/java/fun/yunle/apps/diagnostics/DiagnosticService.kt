@@ -310,6 +310,13 @@ internal class DiagnosticLogStore(
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     private val lock = Any()
+    private val writerExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "yunle-diag-log-writer").apply { isDaemon = true }
+    }
+    private var pendingWrite: Pair<String, List<DiagnosticLogEntry>>? = null
+    private var pendingGeneration: UUID? = null
+    private var writeScheduled = false
+
     private val _entries = MutableStateFlow<List<DiagnosticLogEntry>>(emptyList())
     val entries: StateFlow<List<DiagnosticLogEntry>> = _entries.asStateFlow()
 
@@ -331,6 +338,7 @@ internal class DiagnosticLogStore(
         val nextScope = scopeKeyFor(accountId)
         synchronized(lock) {
             if (activated && this.accountID == accountId) return
+            flushPendingLocked()
             activated = true
             this.accountID = accountId
             scopeGeneration = UUID.randomUUID()
@@ -344,6 +352,7 @@ internal class DiagnosticLogStore(
         val cleaned = DiagnosticText.redact(message, limit = 1500)
         if (cleaned.isBlank()) return
         val now = nowMillis()
+        val shouldSchedule: Boolean
         synchronized(lock) {
             val currentScope = scopeKeyFor(accountID)
             val cutoff = now - DiagnosticUploadRules.RETENTION_MS
@@ -351,8 +360,44 @@ internal class DiagnosticLogStore(
                 DiagnosticLogEntry(level = level, message = cleaned, timestamp = now))
                 .takeLast(DiagnosticUploadRules.MAX_ENTRIES)
             _entries.value = kept
-            writeScopeEntriesLocked(currentScope, kept)
+            pendingWrite = currentScope to kept
+            pendingGeneration = scopeGeneration
+            shouldSchedule = !writeScheduled
+            if (shouldSchedule) writeScheduled = true
         }
+        if (shouldSchedule) {
+            writerExecutor.execute {
+                val snapshot: Pair<String, List<DiagnosticLogEntry>>?
+                val gen: UUID?
+                synchronized(lock) {
+                    snapshot = pendingWrite
+                    gen = pendingGeneration
+                    pendingWrite = null
+                    pendingGeneration = null
+                    writeScheduled = false
+                }
+                if (snapshot != null && gen == scopeGeneration) {
+                    synchronized(lock) {
+                        if (gen == scopeGeneration) {
+                            writeScopeEntriesLocked(snapshot.first, snapshot.second)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    internal fun flush() {
+        synchronized(lock) {
+            flushPendingLocked()
+        }
+    }
+
+    private fun flushPendingLocked() {
+        val pending = pendingWrite ?: return
+        pendingWrite = null
+        pendingGeneration = null
+        writeScopeEntriesLocked(pending.first, pending.second)
     }
 
     fun select(startTime: Long, endTime: Long): List<DiagnosticLogEntry> {
@@ -363,6 +408,8 @@ internal class DiagnosticLogStore(
 
     fun clear() {
         synchronized(lock) {
+            pendingWrite = null
+            pendingGeneration = null
             val currentScope = scopeKeyFor(accountID)
             _entries.value = emptyList()
             _storageError.value = null

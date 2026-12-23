@@ -200,6 +200,7 @@ object YunleContainer {
         synchronized(this) {
             if (initialized) return
             val appContext = context.applicationContext
+            BoundedHttpsImageLoader.configureDiskCache(File(appContext.cacheDir, "AppIcons"))
             val profilesRepo = WebProfileRepository(
                 file = File(appContext.noBackupFilesDir, "WebProfiles/ownership-v1.json"),
             )

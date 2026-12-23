@@ -185,6 +185,7 @@ internal class LocalGameServer {
             Thread(runnable, "yunle-local-game-server").apply { isDaemon = true }
         }
         private var serverSocket: ServerSocket? = null
+        private val wsLock = Any()
         private val hostSocket = AtomicReference<WsConnection?>(null)
         private val clientSockets = ConcurrentHashMap<String, WsConnection>()
         private val allSockets = ConcurrentHashMap.newKeySet<Socket>()
@@ -414,14 +415,30 @@ internal class LocalGameServer {
 
             val peerId = if (isHost) null else "p_${UUID.randomUUID().toString().replace("-", "").take(12).lowercase(Locale.ROOT)}"
             val wsConn = WsConnection(socket, input, output, peerId, isHost)
-            if (isHost) {
-                hostSocket.getAndSet(wsConn)?.close()
-                for (existingPeerId in clientSockets.keys.sorted()) {
-                    notifyHost(JSONObject().put("kind", "peer-open").put("peerId", existingPeerId))
+            val previousHost: WsConnection?
+            val openPeerIds: List<String>
+            synchronized(wsLock) {
+                if (isHost) {
+                    previousHost = hostSocket.getAndSet(wsConn)
+                    openPeerIds = clientSockets.keys.sorted()
+                } else {
+                    previousHost = null
+                    openPeerIds = if (peerId != null) {
+                        clientSockets[peerId] = wsConn
+                        listOf(peerId)
+                    } else {
+                        emptyList()
+                    }
                 }
-            } else if (peerId != null) {
-                clientSockets[peerId] = wsConn
-                notifyHost(JSONObject().put("kind", "peer-open").put("peerId", peerId))
+            }
+            previousHost?.close()
+            for (openId in openPeerIds) {
+                val msg = JSONObject().put("kind", "peer-open").put("peerId", openId)
+                if (isHost) {
+                    wsConn.sendText(msg.toString())
+                } else {
+                    notifyHost(msg)
+                }
             }
 
             executor.execute {

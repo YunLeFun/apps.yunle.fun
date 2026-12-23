@@ -1413,6 +1413,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            BoundedHttpsImageLoader.trimMemory()
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(KEY_LAUNCHED_FROM_APP, launchedFromApp)
         super.onSaveInstanceState(outState)

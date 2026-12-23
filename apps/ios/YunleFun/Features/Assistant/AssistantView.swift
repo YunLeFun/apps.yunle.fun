@@ -138,6 +138,10 @@ struct AssistantView: View {
         }
         .task(id: accounts.identityGeneration) { await chat.refreshAccess() }
         .task(id: accounts.identityGeneration) {
+            guard WebBuildValue.entryEnabled else {
+                webBuildAccess = nil
+                return
+            }
             let boundary = await WebBuildService().availableBoundary(for: accounts)
             guard !Task.isCancelled else { return }
             webBuildAccess = boundary
@@ -163,7 +167,7 @@ struct AssistantView: View {
     }
 
     private var canUseWebBuild: Bool {
-        accounts.user?.isUsable == true && webBuildAccess?.generation == accounts.identityGeneration
+        WebBuildValue.entryEnabled && accounts.user?.isUsable == true && webBuildAccess?.generation == accounts.identityGeneration
     }
 
     @ViewBuilder

@@ -517,6 +517,10 @@ final class WebBuildTransportTests: XCTestCase {
         super.tearDown()
     }
 
+    func testWebBuildClientEntriesStayDisabledDuringFirstPartyFocus() {
+        XCTAssertFalse(WebBuildValue.entryEnabled)
+    }
+
     @MainActor
     func testWebBuildEntryRequiresServerApprovalForTheCurrentAccount() async {
         let (service, fixture) = makeService([

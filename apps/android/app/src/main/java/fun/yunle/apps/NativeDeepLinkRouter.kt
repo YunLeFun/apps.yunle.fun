@@ -1,5 +1,7 @@
 package `fun`.yunle.apps
 
+import `fun`.yunle.apps.games.NativeGame
+import `fun`.yunle.apps.games.NativeGameRoomIntent
 import `fun`.yunle.apps.social.UserLink
 import `fun`.yunle.apps.support.SupportLink
 import java.net.URI
@@ -38,6 +40,8 @@ internal sealed class NativeDestination {
     data class Developer(val login: String) : NativeDestination()
     data class Support(val link: SupportLink) : NativeDestination()
     data class UserProfile(val id: String) : NativeDestination()
+    data class GameRoom(val intent: NativeGameRoomIntent) : NativeDestination()
+    data class Game(val gameId: String, val modeId: String?) : NativeDestination()
 }
 
 internal object NativeDeepLinkRouter {
@@ -48,12 +52,24 @@ internal object NativeDeepLinkRouter {
         val value = rawUrl?.trim()?.takeIf(String::isNotEmpty) ?: return null
         SupportLink.parse(value)?.let { return NativeDestination.Support(it) }
         UserLink.parseProfileUrl(value)?.let { return NativeDestination.UserProfile(it) }
+        NativeGameRoomIntent.parseUrl(value)?.let { return NativeDestination.GameRoom(it) }
         val uri = runCatching { URI(value) }.getOrNull() ?: return null
         if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null
 
         val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return null
         val host = uri.host?.lowercase(Locale.ROOT) ?: return null
         val rawPath = uri.rawPath.orEmpty()
+
+        if (scheme == "https" && host == "play.yunle.fun" && uri.port in listOf(-1, 443)) {
+            val segments = rawPath.removeSuffix("/").split('/')
+            return if (segments.size in 3..4 && segments[0].isEmpty() && segments[1] == "games" &&
+                segments.drop(2).all(NativeGame::validIdentifier)
+            ) {
+                NativeDestination.Game(gameId = segments[2], modeId = segments.getOrNull(3))
+            } else {
+                null
+            }
+        }
 
         val normalizedPath = when {
             scheme == "https" && host == "apps.yunle.fun" && uri.port in listOf(-1, 443) -> rawPath

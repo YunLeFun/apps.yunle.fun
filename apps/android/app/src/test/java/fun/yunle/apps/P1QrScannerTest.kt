@@ -1,5 +1,6 @@
 package `fun`.yunle.apps
 
+import `fun`.yunle.apps.games.NativeGameRoomIntent
 import `fun`.yunle.apps.scanner.QrCodeDecoder
 import `fun`.yunle.apps.scanner.ScanParser
 import `fun`.yunle.apps.scanner.ScanPurpose
@@ -24,6 +25,8 @@ class P1QrScannerTest {
             "https://apps.yunle.fun/w/2345ab/" to NativeDestination.Workshop("2345AB"),
             "yunlefun://workshop/a2b3c4" to NativeDestination.Workshop("A2B3C4"),
             "yunlefun://developer/YunYouJun" to NativeDestination.Developer("YunYouJun"),
+            "https://play.yunle.fun/room/ABC234" to NativeDestination.GameRoom(NativeGameRoomIntent("ABC234", NativeGameRoomIntent.Role.PLAYER)),
+            "https://play.yunle.fun/games/gomoku/online" to NativeDestination.Game("gomoku", "online"),
         )
         for ((url, destination) in destinations) {
             assertEquals(url, ScanResult.Destination(destination), ScanParser.parse(url, ScanPurpose.GENERAL))
@@ -39,6 +42,8 @@ class P1QrScannerTest {
             "https://apps.yunle.fun./app/reader",
             "https://www.yunle.fun/auth/app?client_id=bad",
             "https://www.yunle.fun/auth/app/",
+            "https://play.yunle.fun/room/bad",
+            "https://play.yunle.fun/games/gomoku?extra=1",
             "javascript:alert(1)",
             "file:///sdcard/photo.jpg",
             "intent://example.org/#Intent;end",

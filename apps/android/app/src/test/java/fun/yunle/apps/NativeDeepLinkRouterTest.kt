@@ -1,5 +1,6 @@
 package `fun`.yunle.apps
 
+import `fun`.yunle.apps.games.NativeGameRoomIntent
 import `fun`.yunle.apps.support.SupportLink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,5 +113,34 @@ class NativeDeepLinkRouterTest {
         assertNull(SupportLink.parse("https://user@support.yunle.fun/contact"))
         assertNull(SupportLink.parse("https://support.yunle.fun:8443/contact"))
         assertNull(SupportLink.parse("https://support.yunle.fun/contact?padding=${"a".repeat(2050)}"))
+    }
+
+    @Test
+    fun playRoomAndGameLinksParseAndRejectMalformed() {
+        assertEquals(
+            NativeDestination.GameRoom(NativeGameRoomIntent("ABC234", NativeGameRoomIntent.Role.PLAYER)),
+            NativeDeepLinkRouter.parse("https://play.yunle.fun/room/ABC234"),
+        )
+        assertEquals(
+            NativeDestination.GameRoom(NativeGameRoomIntent("ABC234", NativeGameRoomIntent.Role.SPECTATOR)),
+            NativeDeepLinkRouter.parse("https://play.yunle.fun/room/ABC234?role=spectator"),
+        )
+        assertEquals(
+            NativeDestination.GameRoom(NativeGameRoomIntent("ABC234", NativeGameRoomIntent.Role.PLAYER)),
+            NativeDeepLinkRouter.parse("https://play.yunle.fun/room/ABC234#invite?game=%E4%BA%94%E5%AD%90%E6%A3%8B&from=%E5%B0%8F%E4%BA%91"),
+        )
+        assertEquals(
+            NativeDestination.Game("gomoku", null),
+            NativeDeepLinkRouter.parse("https://play.yunle.fun/games/gomoku"),
+        )
+        assertEquals(
+            NativeDestination.Game("gomoku", "online"),
+            NativeDeepLinkRouter.parse("https://play.yunle.fun/games/gomoku/online"),
+        )
+
+        assertNull(NativeDeepLinkRouter.parse("https://play.yunle.fun/room/ABC234?role=spectator#invite?game=a&from=b"))
+        assertNull(NativeDeepLinkRouter.parse("https://play.yunle.fun/room/ABC234#other"))
+        assertNull(NativeDeepLinkRouter.parse("https://play.yunle.fun/games/gomoku?foo=1"))
+        assertNull(NativeDeepLinkRouter.parse("https://play.yunle.fun/games/gomoku/online/extra"))
     }
 }

@@ -1,5 +1,7 @@
 # 工坊 AI 制作网页
 
+> **2026-12-23 阶段冻结**：暂停 `WebBuild` 及协作房间的新需求扩充，聚焦一方应用；iOS 客户端工坊与 AI 助手入口已通过 `WebBuildValue.entryEnabled = false` 收口（不再主动探测可用性）；底层实现、已有发布链接访问（`build.yunle.app`）和历史作品兼容暂保留，详见 [App 交付计划](../product/native-app-plan.md)。
+
 创作和投稿在 iOS 工坊完成。工坊入口向已验证手机号且账号正常的有效云乐坊会员开放。「我的应用」中的 AI 网页可返回原生编辑器，服务端会先核对会员状态。可用性、项目列表、项目详情、生成、修改、发布、停用和投稿均通过 `account-api` 核对当前账号的会员有效期。发布后的作品可匿名访问。
 
 作者登录并通过会员和手机号验证后，可以在编辑器发布作品并分享 `https://build.yunle.app/site/:id`。访客可以直接打开已发布的作品链接。送审地址为 `https://build.yunle.app/site/:id/:releaseId.html`，市场继续使用获批快照中的固定地址。

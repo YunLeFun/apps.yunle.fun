@@ -620,6 +620,33 @@ class MainActivity : ComponentActivity() {
                         is NativeDestination.UserProfile -> {
                             activeUserProfileId = destination.id
                         }
+                        is NativeDestination.GameRoom -> {
+                            selectedTab = AppTab.GAMES
+                            openGameRoom(destination.intent)
+                        }
+                        is NativeDestination.Game -> {
+                            selectedTab = AppTab.GAMES
+                            val modeId = destination.modeId
+                            if (modeId != null) {
+                                scope.launch {
+                                    var game = YunleContainer.nativeGameCatalogStore.game(destination.gameId)
+                                    if (game == null) {
+                                        YunleContainer.nativeGameCatalogStore.load()
+                                        game = YunleContainer.nativeGameCatalogStore.game(destination.gameId)
+                                    }
+                                    val mode = game?.mode(modeId)?.takeIf { it.available }
+                                    if (game != null && mode != null) {
+                                        openNativeGame(game, mode)
+                                    } else {
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "该玩法暂未开放，请在寻乐页查看当前可用玩法。",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1611,6 +1638,7 @@ private fun IncomingDestinationDialog(
 
         is NativeDestination.Support -> Unit
         is NativeDestination.UserProfile -> Unit
+        is NativeDestination.GameRoom, is NativeDestination.Game -> Unit
 
     }
 }

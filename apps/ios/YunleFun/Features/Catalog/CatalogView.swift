@@ -90,7 +90,7 @@ struct CatalogView: View {
                 Section {
                     shortcut("AI 找应用", systemImage: "sparkles", entry: .assistant) { AssistantView() }
                         .accessibilityIdentifier("catalog.assistant")
-                    if accounts.user?.isUsable == true, webBuildAccess?.generation == accounts.identityGeneration {
+                    if WebBuildValue.entryEnabled, accounts.user?.isUsable == true, webBuildAccess?.generation == accounts.identityGeneration {
                         shortcut("AI 制作网页", systemImage: "sparkle.magnifyingglass", entry: .webBuild) { WebBuildView() }
                             .accessibilityIdentifier("catalog.webBuild")
                     }
@@ -170,6 +170,10 @@ struct CatalogView: View {
     }
 
     private func checkWebBuildAccess() async {
+        guard WebBuildValue.entryEnabled else {
+            webBuildAccess = nil
+            return
+        }
         let boundary = await WebBuildService().availableBoundary(for: accounts)
         guard !Task.isCancelled else { return }
         webBuildAccess = boundary

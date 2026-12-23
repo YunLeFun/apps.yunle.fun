@@ -3,6 +3,7 @@ package `fun`.yunle.apps.scanner
 import `fun`.yunle.apps.NativeDeepLinkRouter
 import `fun`.yunle.apps.NativeDestination
 import `fun`.yunle.apps.WorkshopLink
+import `fun`.yunle.apps.games.NativeGameRoomIntent
 import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
@@ -28,6 +29,12 @@ internal data class ScanCandidate(val payload: String, val result: ScanResult) {
                 is NativeDestination.Developer -> "作者主页"
                 is NativeDestination.Support -> "支持中心"
                 is NativeDestination.UserProfile -> "用户主页"
+                is NativeDestination.GameRoom -> if (result.destination.intent.role == NativeGameRoomIntent.Role.SPECTATOR) {
+                    "观战 ${result.destination.intent.inviteCode}"
+                } else {
+                    "加入房间 ${result.destination.intent.inviteCode}"
+                }
+                is NativeDestination.Game -> "打开游戏"
             }
             is ScanResult.Website -> URI(result.url).host ?: "网址"
             is ScanResult.Text -> "文本"
@@ -46,7 +53,7 @@ internal class ScanImageException(val error: ScanImageError) : Exception(error.m
 
 internal object ScanParser {
     private val schemePrefix = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
-    private val firstPartyHosts = setOf("apps.yunle.fun", "www.yunle.fun")
+    private val firstPartyHosts = setOf("apps.yunle.fun", "www.yunle.fun", "play.yunle.fun")
 
     fun parse(payload: String, purpose: ScanPurpose): ScanResult {
         val value = payload.trim()

@@ -161,6 +161,7 @@ final class ScanRoutingTests: XCTestCase {
             XCTAssertEqual(ScanParser.parse(link.absoluteString, purpose: purpose), .destination(.user("cloud-user")))
         }
         XCTAssertEqual(UserLink.identifier(" @cloud-user "), "cloud-user")
+        XCTAssertEqual(NativeLink.destination(URL(string: "https://apps.yunle.fun/u/cloud-user")!), .user("cloud-user"))
         XCTAssertEqual(ScanParser.parse(link.absoluteString, purpose: .room), .unsupportedLink)
         for text in ["https://yunle.fun.evil.test/u/cloud-user", "https://yunle.fun/u/a%2Fb",
                      "https://yunle.fun/u/a?code=x", "https://yunle.fun/u/a#private", "https://yunle.fun/u/..",

@@ -93,6 +93,14 @@
                     android:host="support.yunle.fun"
                     android:pathPrefix="/tickets/"
                     android:scheme="https" />
+                <data
+                    android:host="play.yunle.fun"
+                    android:pathPrefix="/room/"
+                    android:scheme="https" />
+                <data
+                    android:host="play.yunle.fun"
+                    android:pathPrefix="/games/"
+                    android:scheme="https" />
             </intent-filter>
 
             <intent-filter>

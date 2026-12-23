@@ -356,7 +356,7 @@ internal data class NativeGameRoomIntent(
 
         fun parseUrl(raw: String): NativeGameRoomIntent? {
             val uri = NativeGame.parsePublicHttps(raw) ?: return null
-            if (uri.host?.lowercase(Locale.ROOT) != "play.yunle.fun" || uri.rawFragment != null) {
+            if (uri.host?.lowercase(Locale.ROOT) != "play.yunle.fun") {
                 return null
             }
             val path = uri.rawPath.orEmpty()
@@ -377,6 +377,35 @@ internal data class NativeGameRoomIntent(
                     if (k != "role") return null
                     parsedRole = Role.fromKey(v) ?: return null
                 }
+            }
+            val rawFragment = uri.rawFragment
+            if (rawFragment != null) {
+                if (parsedRole != Role.PLAYER ||
+                    rawFragment.toByteArray(Charsets.UTF_8).size > 1600 ||
+                    !rawFragment.startsWith("invite?")
+                ) {
+                    return null
+                }
+                val metaPairs = rawFragment.removePrefix("invite?").split('&')
+                if (metaPairs.size != 2) return null
+                val meta = mutableMapOf<String, String>()
+                for (pair in metaPairs) {
+                    val idx = pair.indexOf('=')
+                    if (idx <= 0) return null
+                    val k = pair.substring(0, idx)
+                    val v = runCatching {
+                        URLDecoder.decode(pair.substring(idx + 1), Charsets.UTF_8.name())
+                    }.getOrNull() ?: return null
+                    val trimmed = v.trim()
+                    if (trimmed.isEmpty() ||
+                        trimmed.toByteArray(Charsets.UTF_8).size > 240 ||
+                        trimmed.any { it == '\n' || it == '\r' || it.isISOControl() }
+                    ) {
+                        return null
+                    }
+                    if (meta.put(k, trimmed) != null) return null
+                }
+                if (meta.keys != setOf("game", "from")) return null
             }
             return NativeGameRoomIntent(inviteCode = code, role = parsedRole)
         }

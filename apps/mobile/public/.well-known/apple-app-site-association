@@ -3,7 +3,7 @@
     "details": [
       {
         "appIDs": ["QT792GAY4C.fun.yunle.apps"],
-        "components": [{ "/": "/auth/wechat/*" }, { "/": "/boards/*" }, { "/": "/cards/*" }]
+        "components": [{ "/": "/auth/wechat/*" }, { "/": "/boards/*" }, { "/": "/cards/*" }, { "/": "/developer/*" }, { "/": "/u/*" }]
       },
       {
         "appIDs": ["QT792GAY4C.fun.yunle.www"],

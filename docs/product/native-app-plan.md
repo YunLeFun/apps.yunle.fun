@@ -2,6 +2,13 @@
 
 2026-12-16 起执行，基线为 `7e406bf`。iOS 先验证体验，Android 同期跟进。优先处理登录中断、数据丢失和无法启动。每轮选一条用户路径交付，双端可独立开发，共用验收场景。P 级表示本轮优先级，历史上架清单单独维护。
 
+## 阶段边界：聚焦一方应用（2026-12-23）
+
+- 当前阶段专注做厚一方精品应用与原生客户端核心体验（P0–P2）。
+- **冻结内置「AI 制作网页」（`WebBuild`）与多人协作房的功能扩充**：iOS 端工坊首页与 AI 助手入口已通过 `WebBuildValue.entryEnabled = false` 收口隐藏并停止主动探测 `/v1/apps/web-builds/availability`；保留底层代码、已发布作品的公开访问（`apps/web-build-runtime`）及「我的应用」历史作品入口兼容。
+- **暂不开放公开第三方自助投稿与任意托管发布**：继续沿用服务端 `canSubmitFirstParty` / `thirdPartyEnabled` 控制，保留一方应用管理与个人工坊基础能力。
+- **后续节奏**：待一方应用留存与自然流量跑稳后，再评估精选邀请制收录，以及基于可运行小游戏的协作二创能力。
+
 ## 第一轮差异审计
 
 | 用户路径       | iOS 现状                                       | Android 现状                                                         | 下一步                                                     |
@@ -49,6 +56,7 @@
 | 2026-12-16 | 03   | 完成首轮静态对照，见上表。设备验收和差异补齐待做。                                                                                                                                                                                             |
 | 2026-12-16 | 01   | Android 回调先校验地址及唯一 state，再结束当前等待。AccountStoreTest 新增旧成功、旧拒绝、缺失、重复、格式错误与重放场景。修复前 90 项中 1 项失败，修复后 Gradle `:app:testDebugUnitTest` 90 项通过。系统浏览器实际回跳、切后台及进程回收待验。 |
 | 2026-12-16 | 02   | Android 单测覆盖云端恢复、401 刷新、冲突处理。下轮优先按 iOS HomeSyncTests 补测上传中继续编辑、关闭同步后旧读请求返回、切号后迟到响应。                                                                                                        |
+| 2026-12-23 | 08   | 冻结内置 `WebBuild` 扩充并收口 iOS 入口（`WebBuildValue.entryEnabled = false`）；补齐 Android `play.yunle.fun/room/*`、`/games/*` 与 iOS 邀请链接 `#invite?...` 兼容、iOS `apps.yunle.fun/u/*` 与 `apps.yunle.fun` AASA `/developer/*` `/u/*`。验证通过：Android `:app:testDebugUnitTest` 123/123；iOS 模拟器（`iPhone 18 Pro` / iOS 27.0）`WebBuildTransportTests` 7/7、`NativeRecentRoomTests` 3/3、`NativeGameTests` 17/17、`NativeRoomCreationServiceTests` 14/14、`NativeRoomCreationStoreTests` 6/6、`ScanRoutingTests` 13/13、`PhotoQRCodeTests` 8/8、`QRScannerModelTests` 10/10（合计 78/78）。外部依赖：`play.yunle.fun/.well-known/assetlinks.json` 当前线上返回 HTML，需在 `YunLeFun/play` 补静态文件；`www.yunle.fun/.well-known/apple-app-site-association` 若需 `/u/*` Universal Link 需补 `applinks`。 |
 
 ## 2026-12-16 本地验证批次
 

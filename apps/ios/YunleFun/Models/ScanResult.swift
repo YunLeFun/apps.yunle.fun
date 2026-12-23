@@ -96,7 +96,7 @@ enum NativeLink {
     static func destination(_ url: URL) -> NativeDestination? {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else { return nil }
-        if NativeGame.publicHTTPS(url), ["yunle.fun", "www.yunle.fun"].contains(parts.host?.lowercased() ?? ""),
+        if NativeGame.publicHTTPS(url), ["yunle.fun", "www.yunle.fun", "apps.yunle.fun"].contains(parts.host?.lowercased() ?? ""),
            parts.percentEncodedPath.hasPrefix("/u/") {
             let key = String(parts.percentEncodedPath.dropFirst(3))
             return UserLink.valid(key) ? .user(key) : nil

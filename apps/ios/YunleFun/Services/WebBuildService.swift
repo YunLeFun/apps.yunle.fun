@@ -103,6 +103,9 @@ struct WebBuildProject: Decodable, Sendable {
 }
 
 enum WebBuildValue {
+    /// Frozen during the first-party focus phase; hides client entry points and avoids availability probes.
+    static let entryEnabled = false
+
     static func id(_ value: String) -> Bool {
         value.utf8.count == 32 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }

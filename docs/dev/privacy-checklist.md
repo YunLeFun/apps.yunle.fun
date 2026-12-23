@@ -42,6 +42,12 @@
   - 用户在「反馈」页自行选择时间范围并二次确认
   - 上传内容包含所选日志、CloudBase UID、问题描述和 App/设备基本信息
   - 服务端集合为 `ADMINONLY`，诊断记录保留 7 天并由私有定时云函数每小时清理
+- [x] **自愿启用的异常摘要（MetricKit）**：默认关闭，不关联账号
+  - 仅含产品代号、故障类别、版本、构建号、随机事件号（崩溃/卡顿可附主程序构建 UUID 与最多 3 个代码偏移）
+  - 腾讯云 CLS 保留 14 天，随时可关闭并清空待发队列
+- [x] **工坊图标上传与相册写入**
+  - 应用图标由用户在工坊编辑器主动选取并归一化上传，与账号关联
+  - 房间二维码与分享卡片仅申请仅写入相册权限（`NSPhotoLibraryAddUsageDescription`），不读取相册
 
 ### 4. 第三方 SDK 清单（必列）
 
@@ -50,10 +56,10 @@
 - [x] **腾讯云 AI Bot / 模型服务**：AI 对话与工具调用
 - [x] **腾讯云文本内容安全 TMS**：评论、举报等文本审核
 - [x] **Apple StoreKit / App Store Server API**：IAP 购买、恢复与交易核验
-- [x] **Capacitor 8**：iOS 原生壳
-  - `@capacitor/app` `@capacitor/browser` `@capacitor/keyboard` `@capacitor/status-bar` `@capacitor/haptics` `@capacitor/barcode-scanner`
-- [x] **微信 SDK (cordova-plugin-wechat)**：iOS 微信登录
+- [x] **原生 iOS 容器**：Swift / SwiftUI + 系统 `WKWebView`（已退役旧 Capacitor 8 壳）
+- [x] **原生微信 OpenSDK**：仅在用户主动选择微信登录时注册并发起授权
 - [x] **GitHub OAuth**：仅 Web，不在 iOS 端启用
+- [x] **局域网离线大屏主机**：`NSLocalNetworkUsageDescription`，仅同一 Wi-Fi / 热点扫码加入派对游戏，不上传公网
 
 ### 5. 数据存储位置
 
@@ -94,14 +100,16 @@
 
 ## 服务条款核对（<https://www.yunle.fun/docs/terms-of-service>）
 
-- [ ] 用户行为规范（禁止上传违规云应用：色情、赌博、钓鱼、版权侵权）
-- [ ] 工坊应用提交规则（需审核，详见 [cloudbase-rules.md](./cloudbase-rules.md)）
-- [ ] 违规处理：警告 → 下架应用 → 封号
-- [ ] 知识产权（应用作者保留，平台仅展示）
-- [ ] 平台免责（云应用内容由开发者负责，平台不承担连带责任）
-- [ ] 服务变更 / 终止条款
-- [ ] 争议解决（适用法律、管辖法院）
-- [ ] 联系方式
+> 2026-12-23 已在 `www.yunle.fun` 本地提交 `1f5c38e`（v1.1，待审阅后推送上线）补齐下列专项条款。
+
+- [x] 用户行为规范（禁止上传违规云应用：色情、赌博、钓鱼、版权侵权）
+- [x] 工坊应用提交规则（需审核，详见 [cloudbase-rules.md](./cloudbase-rules.md)）
+- [x] 违规处理：警告 → 下架应用 → 封号
+- [x] 知识产权（应用作者保留，平台仅展示与非独占许可）
+- [x] 平台免责（云应用内容由开发者负责，平台不承担连带责任）
+- [x] 服务变更 / 终止条款
+- [x] 争议解决（适用法律、管辖法院）
+- [x] 联系方式（`i@yunle.fun`）
 
 ---
 

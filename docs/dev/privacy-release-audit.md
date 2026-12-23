@@ -125,9 +125,9 @@ RUM 插件当前随生产 App 启动，早于登录页“登录即表示同意�
 - [x] 微信 SDK privacy manifest（UserDefaults reason，随静态 SDK 进入 `CordovaPlugins.framework`）
 - [ ] App Store Connect Privacy Policy URL 填写并核对可访问性
 - [ ] App Store Connect App Privacy 按上表发布
-- [ ] 从 Xcode Archive 生成 Privacy Report，逐项确认合并后的 SDK 声明
-- [x] 线上政策完成 P0 修订并更新生效/最近更新日期（版本 1.2，2026-07-26）
-- [ ] 协议完成云应用、内容、AI 和 IAP 专项条款
+- [x] 从 `0.2.0 (33)` Xcode Archive 核对全部 3 份 `PrivacyInfo.xcprivacy`（主 App 13 类含 CrashData/PerformanceData 非关联、分享扩展 5 类、WeChatOpenSDK UserDefaults `CA92.1`；均 `NSPrivacyTracking = false`）
+- [x] 线上政策完成 P0 修订（2026-07-26），并在 `www.yunle.fun` 本地提交 v1.4（`1f5c38e`，2026-12-23，待审阅发布）去除旧 Capacitor 描述并补齐原生 iOS/图标上传/相册写入/局域网大屏/异常摘要
+- [x] 服务协议已在 `www.yunle.fun` 本地提交 v1.1（`1f5c38e`，2026-12-23，待审阅发布）补齐云应用、内容、AI 和 IAP 专项条款
 
 Apple 要求 iOS App 提供公开隐私政策 URL，并在 App Store Connect 声明本 App 及第三方代码的数据实践：
 

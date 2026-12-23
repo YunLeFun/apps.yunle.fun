@@ -24,11 +24,10 @@ concurrency:
 jobs:
   unit-and-release:
     name: Native iOS · Unit & Release
-    # GitHub's standard Xcode 27 image is currently a public preview.
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 40
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -40,6 +39,7 @@ jobs:
         run: |
           xcodebuild -version
           xcodebuild -showsdks
+          xcrun simctl list runtimes
           mkdir -p "$YLF_CI_OUTPUT"
           echo "YLF_CI_OUTPUT=$YLF_CI_OUTPUT" >> "$GITHUB_ENV"
           echo "YLF_FIXTURE_RUN=$(python3 -c 'import uuid; print(str(uuid.uuid4()).upper())')" >> "$GITHUB_ENV"
@@ -51,6 +51,7 @@ jobs:
 
       - name: Create isolated iOS 27 simulator
         id: simulator
+        timeout-minutes: 5
         run: |
           python3 - <<'PY'
           import os
@@ -67,7 +68,23 @@ jobs:
           subprocess.run(["xcrun", "simctl", "bootstatus", simulator, "-b"], check=True)
           PY
 
+      - name: Build for testing
+        timeout-minutes: 12
+        env:
+          YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
+        run: |
+          set -o pipefail
+          xcodebuild -project apps/ios/YunleFun.xcodeproj -scheme YunleFun \
+            -configuration Debug -destination "platform=iOS Simulator,id=$YLF_CI_SIMULATOR" \
+            -derivedDataPath "$YLF_CI_OUTPUT/debug" \
+            -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages" \
+            -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+            -only-testing:YunleFunTests \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build-for-testing \
+            2>&1 | tee "$YLF_CI_OUTPUT/build-for-testing.log"
+
       - name: Native unit and integration tests
+        timeout-minutes: 20
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
           TEST_RUNNER_YUNLEFUN_FIXTURE_CLEANUP_RUN: ${{ env.YLF_FIXTURE_RUN }}
@@ -85,11 +102,12 @@ jobs:
             -collect-test-diagnostics never \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 300 \
-            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test-without-building \
             2>&1 | tee "$YLF_CI_OUTPUT/tests.log"
 
       - name: Verify fixture storage cleanup in a fresh app process
         if: always() && steps.simulator.outputs.id != ''
+        timeout-minutes: 5
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
           TEST_RUNNER_YUNLEFUN_FIXTURE_CLEANUP_RUN: ${{ env.YLF_FIXTURE_RUN }}
@@ -184,6 +202,7 @@ jobs:
           retention-days: 7
 
       - name: Compile native Release for simulator
+        timeout-minutes: 10
         run: |
           set -o pipefail
           xcodebuild -project apps/ios/YunleFun.xcodeproj -scheme YunleFun \
@@ -217,7 +236,7 @@ jobs:
   ui-tests:
     name: Native iOS · UI (${{ matrix.shard }})
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -227,7 +246,7 @@ jobs:
           - shard: support-and-flows
             only_testing: -only-testing:YunleFunUITests/NativeSupportUITests -only-testing:YunleFunUITests/ApplicationShareUITests -only-testing:YunleFunUITests/AssistantComposerUITests
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
       YLF_UI_SHARD: ${{ matrix.shard }}
       YLF_UI_ONLY_TESTING: ${{ matrix.only_testing }}
     steps:
@@ -241,6 +260,7 @@ jobs:
         run: |
           xcodebuild -version
           xcodebuild -showsdks
+          xcrun simctl list runtimes
           mkdir -p "$YLF_CI_OUTPUT"
           echo "YLF_CI_OUTPUT=$YLF_CI_OUTPUT" >> "$GITHUB_ENV"
           xcodebuild -resolvePackageDependencies \
@@ -251,6 +271,7 @@ jobs:
 
       - name: Create isolated iOS 27 simulator
         id: simulator
+        timeout-minutes: 5
         run: |
           python3 - <<'PY'
           import os
@@ -267,7 +288,24 @@ jobs:
           subprocess.run(["xcrun", "simctl", "bootstatus", simulator, "-b"], check=True)
           PY
 
+      - name: Build for testing
+        timeout-minutes: 12
+        env:
+          YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
+        run: |
+          set -o pipefail
+          read -r -a only_testing <<< "$YLF_UI_ONLY_TESTING"
+          xcodebuild -project apps/ios/YunleFun.xcodeproj -scheme YunleFun \
+            -configuration Debug -destination "platform=iOS Simulator,id=$YLF_CI_SIMULATOR" \
+            -derivedDataPath "$YLF_CI_OUTPUT/debug" \
+            -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages" \
+            -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+            "${only_testing[@]}" \
+            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build-for-testing \
+            2>&1 | tee "$YLF_CI_OUTPUT/build-for-testing.log"
+
       - name: Native guest UI tests
+        timeout-minutes: 20
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
         run: |
@@ -283,7 +321,7 @@ jobs:
             -collect-test-diagnostics never \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
             -maximum-test-execution-time-allowance 300 \
-            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- test-without-building \
             2>&1 | tee "$YLF_CI_OUTPUT/tests.log"
 
       - name: Export structured test results

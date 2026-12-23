@@ -157,9 +157,10 @@ class SocialAndPlaymatesTest {
         assertNotNull(profile)
         assertEquals("小云", profile!!.displayName)
         assertEquals("https://yunle.fun/u/xiaoyun", profile.profileLink)
-        val unlocked = profile.cloudAchievements!!.unlockedItems
+        val achievements = requireNotNull(profile.cloudAchievements)
+        val unlocked = achievements.unlockedItems
         assertEquals(listOf("ach_2", "ach_1"), unlocked.map { it.id })
-        assertEquals("ach_2", profile.cloudAchievements!!.equipped?.id)
+        assertEquals("ach_2", achievements.equipped?.id)
     }
 
     @Test

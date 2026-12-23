@@ -123,7 +123,7 @@ RUM 插件当前随生产 App 启动，早于登录页“登录即表示同意�
 - [x] Universal Links associated domains
 - [x] App target privacy manifest（账号、内容、IAP、RUM；不跟踪）
 - [x] 微信 SDK privacy manifest（UserDefaults reason，随静态 SDK 进入 `CordovaPlugins.framework`）
-- [ ] App Store Connect Privacy Policy URL 填写并核对可访问性
+- [x] App Store Connect Privacy Policy URL 填写并核对可访问性（2026-12-23 已通过 ASC CLI 写入 `https://www.yunle.fun/docs/privacy-policy` 并回读确认）
 - [ ] App Store Connect App Privacy 按上表发布
 - [x] 从 `0.2.0 (33)` Xcode Archive 核对全部 3 份 `PrivacyInfo.xcprivacy`（主 App 13 类含 CrashData/PerformanceData 非关联、分享扩展 5 类、WeChatOpenSDK UserDefaults `CA92.1`；均 `NSPrivacyTracking = false`）
 - [x] 线上政策完成 P0 修订（2026-07-26），并在 `www.yunle.fun` 本地提交 v1.4（`1f5c38e`，2026-12-23，待审阅发布）去除旧 Capacitor 描述并补齐原生 iOS/图标上传/相册写入/局域网大屏/异常摘要

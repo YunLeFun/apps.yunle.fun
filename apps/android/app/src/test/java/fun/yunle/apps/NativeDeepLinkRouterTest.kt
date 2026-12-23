@@ -1,5 +1,6 @@
 package `fun`.yunle.apps
 
+import `fun`.yunle.apps.support.SupportLink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -60,5 +61,56 @@ class NativeDeepLinkRouterTest {
     fun retiredAuthorizationLinksAreNotDestinations() {
         assertNull(NativeDeepLinkRouter.parse("https://www.yunle.fun/auth/app?client_id=legacy"))
         assertNull(NativeDeepLinkRouter.parse("yunlefun://auth/sso"))
+    }
+
+    @Test
+    fun supportLinksParseDirectAndLandingAndRejectMalformed() {
+        assertEquals(
+            NativeDestination.Support(SupportLink.Compose("cook")),
+            NativeDeepLinkRouter.parse("https://support.yunle.fun/contact?product=cook"),
+        )
+        assertEquals(
+            NativeDestination.Support(SupportLink.Board(null)),
+            NativeDeepLinkRouter.parse("https://support.yunle.fun/feedback?product=unknown"),
+        )
+        assertEquals(
+            NativeDestination.Support(SupportLink.Roadmap("https://support.yunle.fun/roadmap?product=cook&item=item_12")),
+            NativeDeepLinkRouter.parse("https://support.yunle.fun/roadmap?product=cook&item=item_12"),
+        )
+        assertEquals(
+            NativeDestination.Support(SupportLink.Tickets(null)),
+            NativeDeepLinkRouter.parse("https://support.yunle.fun/tickets"),
+        )
+        assertEquals(
+            NativeDestination.Support(SupportLink.Tickets("tk_101")),
+            NativeDeepLinkRouter.parse("https://support.yunle.fun/tickets/tk_101"),
+        )
+        assertEquals(
+            NativeDestination.Support(SupportLink.Compose("www")),
+            NativeDeepLinkRouter.parse("https://apps.yunle.fun/ulink/support/contact?product=www"),
+        )
+        assertEquals(
+            NativeDestination.Support(SupportLink.Board("cook")),
+            NativeDeepLinkRouter.parse("https://apps.yunle.fun/ulink/support/feedback?product=cook"),
+        )
+        assertEquals(
+            NativeDestination.Support(SupportLink.Roadmap("https://support.yunle.fun/roadmap?product=www")),
+            NativeDeepLinkRouter.parse("https://apps.yunle.fun/ulink/support/roadmap?product=www&item=item_12"),
+        )
+        assertEquals(
+            NativeDestination.Support(SupportLink.Tickets(null)),
+            NativeDeepLinkRouter.parse("https://apps.yunle.fun/ulink/support/tickets"),
+        )
+
+        // Rejected support URLs
+        assertNull(SupportLink.parse("https://support.yunle.fun/tickets/new"))
+        assertNull(SupportLink.parse("https://support.yunle.fun/tickets/tk_101?tab=messages"))
+        assertNull(SupportLink.parse("https://apps.yunle.fun/ulink/support/tickets/tk_101"))
+        assertNull(SupportLink.parse("https://support.yunle.fun/contact?product=cook&product=www"))
+        assertNull(SupportLink.parse("https://support.yunle.fun/tickets/tk_101#access=secret"))
+        assertNull(SupportLink.parse("http://support.yunle.fun/contact"))
+        assertNull(SupportLink.parse("https://user@support.yunle.fun/contact"))
+        assertNull(SupportLink.parse("https://support.yunle.fun:8443/contact"))
+        assertNull(SupportLink.parse("https://support.yunle.fun/contact?padding=${"a".repeat(2050)}"))
     }
 }

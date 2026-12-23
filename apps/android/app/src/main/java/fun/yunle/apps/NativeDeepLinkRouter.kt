@@ -1,5 +1,6 @@
 package `fun`.yunle.apps
 
+import `fun`.yunle.apps.support.SupportLink
 import java.net.URI
 import java.util.Locale
 
@@ -34,6 +35,7 @@ internal sealed class NativeDestination {
     data class Application(val key: String) : NativeDestination()
     data class Workshop(val id: String) : NativeDestination()
     data class Developer(val login: String) : NativeDestination()
+    data class Support(val link: SupportLink) : NativeDestination()
 }
 
 internal object NativeDeepLinkRouter {
@@ -42,6 +44,7 @@ internal object NativeDeepLinkRouter {
 
     fun parse(rawUrl: String?): NativeDestination? {
         val value = rawUrl?.trim()?.takeIf(String::isNotEmpty) ?: return null
+        SupportLink.parse(value)?.let { return NativeDestination.Support(it) }
         val uri = runCatching { URI(value) }.getOrNull() ?: return null
         if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null
 

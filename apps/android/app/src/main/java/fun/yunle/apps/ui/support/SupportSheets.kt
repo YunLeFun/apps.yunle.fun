@@ -77,8 +77,13 @@ import `fun`.yunle.apps.diagnostics.DiagnosticLogStore
 import `fun`.yunle.apps.diagnostics.DiagnosticUploadConfirmation
 import `fun`.yunle.apps.diagnostics.DiagnosticUploadRules
 import `fun`.yunle.apps.diagnostics.DiagnosticUploadStore
+import `fun`.yunle.apps.support.DiagnosticAttachmentState
+import `fun`.yunle.apps.support.FeedbackDiagnostics
 import `fun`.yunle.apps.support.FeedbackScreenshot
 import `fun`.yunle.apps.support.FeedbackScreenshotNormalizer
+import `fun`.yunle.apps.support.HelpAction
+import `fun`.yunle.apps.support.HelpCatalog
+import `fun`.yunle.apps.support.HelpVisualGuide
 import `fun`.yunle.apps.support.SharedFeedbackHistoryStore
 import `fun`.yunle.apps.support.SharedFeedbackRecord
 import `fun`.yunle.apps.support.SupportBoardItem
@@ -93,6 +98,9 @@ import `fun`.yunle.apps.support.SupportFeedbackSubmission
 import `fun`.yunle.apps.support.SupportHttpCookie
 import `fun`.yunle.apps.support.SupportPrivateItem
 import `fun`.yunle.apps.support.SupportProduct
+import `fun`.yunle.apps.support.SupportTicketDetail
+import `fun`.yunle.apps.support.SupportTicketError
+import `fun`.yunle.apps.support.SupportTicketException
 import `fun`.yunle.apps.support.SupportTicketScreenshot
 import `fun`.yunle.apps.support.SupportTicketServing
 import `fun`.yunle.apps.support.SupportTicketSnapshot
@@ -108,7 +116,8 @@ import java.util.Locale
 import java.util.TimeZone
 
 private data class TicketViewerTarget(
-    val receipt: SupportFeedbackReceipt,
+    val receipt: SupportFeedbackReceipt?,
+    val ticketId: String?,
     val cookies: List<SupportHttpCookie>,
     val externalUrl: String? = null,
 )
@@ -122,8 +131,11 @@ internal fun SupportCenterSheet(
     ticketService: SupportTicketServing,
     shareHistory: SharedFeedbackHistoryStore,
     appVersionName: String,
+    appVersionCode: String = "1",
+    diagnosticLogs: DiagnosticLogStore? = null,
     initialDestination: SupportDestination = SupportDestination.COMPOSE,
     initialProduct: String = "www",
+    initialTicketId: String? = null,
     initialDescription: String = "",
     initialScreenshots: List<FeedbackScreenshot> = emptyList(),
     onOpenUrl: (String) -> Unit,
@@ -144,16 +156,19 @@ internal fun SupportCenterSheet(
 
     val board by controller.board.collectAsStateWithLifecycle()
     val boardCursor by controller.boardCursor.collectAsStateWithLifecycle()
+    val ticketsPage by controller.tickets.collectAsStateWithLifecycle()
     val dashboard by controller.dashboard.collectAsStateWithLifecycle()
     val receipt by controller.receipt.collectAsStateWithLifecycle()
+    val diagnosticAttachmentState by controller.diagnosticAttachmentState.collectAsStateWithLifecycle()
+    val canRetryDiagnosticAttachment by controller.canRetryDiagnosticAttachment.collectAsStateWithLifecycle()
     val connected by controller.connected.collectAsStateWithLifecycle()
     val isLoading by controller.isLoading.collectAsStateWithLifecycle()
     val isSubmitting by controller.isSubmitting.collectAsStateWithLifecycle()
     val error by controller.error.collectAsStateWithLifecycle()
     val needsConsent by controller.needsConsent.collectAsStateWithLifecycle()
 
-    var destination by rememberSaveable { mutableStateOf(initialDestination) }
-    var product by rememberSaveable {
+    var destination by rememberSaveable(initialDestination) { mutableStateOf(initialDestination) }
+    var product by rememberSaveable(initialProduct) {
         mutableStateOf(if (initialProduct in SupportProduct.submissionIDs) initialProduct else "www")
     }
     var category by rememberSaveable { mutableStateOf("problem") }
@@ -162,7 +177,11 @@ internal fun SupportCenterSheet(
     var screenshots by remember { mutableStateOf(initialScreenshots) }
     var screenshotError by remember { mutableStateOf<String?>(null) }
     var importingImages by remember { mutableStateOf(false) }
+    var attachDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var frozenDiagnostics by remember { mutableStateOf<FeedbackDiagnostics?>(null) }
+    var showSubmitConfirm by remember { mutableStateOf(false) }
     var activeTicket by remember { mutableStateOf<TicketViewerTarget?>(null) }
+    var autoOpenedTicketId by rememberSaveable(initialTicketId) { mutableStateOf<String?>(null) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia(FeedbackScreenshot.MAXIMUM_COUNT),
@@ -209,10 +228,27 @@ internal fun SupportCenterSheet(
     LaunchedEffect(overview.activeID, destination, manageProduct) {
         if (lastActiveAccountId != overview.activeID) {
             lastActiveAccountId = overview.activeID
+            attachDiagnostics = false
+            frozenDiagnostics = null
+            showSubmitConfirm = false
+            activeTicket = null
             controller.identityChanged()
         }
         if (destination != SupportDestination.REPORTS) {
             controller.load(destination = destination, product = manageProduct)
+        }
+    }
+
+    LaunchedEffect(destination, initialTicketId, connected?.userID, autoOpenedTicketId) {
+        val targetId = initialTicketId?.takeIf(SupportUrlRules::isValidIdentifier) ?: return@LaunchedEffect
+        val session = connected ?: return@LaunchedEffect
+        if (destination == SupportDestination.TICKETS && session.userID != null && autoOpenedTicketId != targetId) {
+            autoOpenedTicketId = targetId
+            activeTicket = TicketViewerTarget(
+                receipt = null,
+                ticketId = targetId,
+                cookies = session.cookies,
+            )
         }
     }
 
@@ -368,6 +404,7 @@ internal fun SupportCenterSheet(
                                                     }
                                                     activeTicket = TicketViewerTarget(
                                                         receipt = currentReceipt,
+                                                        ticketId = currentReceipt.ticketId,
                                                         cookies = sessionCookies,
                                                         externalUrl = currentReceipt.ticketUrl,
                                                     )
@@ -380,11 +417,44 @@ internal fun SupportCenterSheet(
                                             onClick = {
                                                 description = ""
                                                 screenshots = emptyList()
+                                                attachDiagnostics = false
+                                                frozenDiagnostics = null
                                                 controller.clearReceipt()
                                             },
                                         ) {
                                             Text("继续反馈")
                                         }
+                                    }
+                                    when (diagnosticAttachmentState) {
+                                        DiagnosticAttachmentState.ATTACHING -> Text(
+                                            text = "正在附带诊断事件…",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        DiagnosticAttachmentState.ATTACHED -> Text(
+                                            text = "已附带最近 15 分钟诊断事件。",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        DiagnosticAttachmentState.FAILED -> Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = "诊断事件附带失败，工单已创建。",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (canRetryDiagnosticAttachment) {
+                                                TextButton(
+                                                    onClick = {
+                                                        scope.launch { controller.retryDiagnosticAttachment() }
+                                                    },
+                                                ) {
+                                                    Text("补传诊断")
+                                                }
+                                            }
+                                        }
+                                        DiagnosticAttachmentState.NONE -> Unit
                                     }
                                 }
                             }
@@ -487,24 +557,71 @@ internal fun SupportCenterSheet(
                                 }
                             }
 
+                            if (diagnosticLogs != null && category == "problem") {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "附带最近 15 分钟诊断事件",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                )
+                                                Text(
+                                                    text = "仅包含版本、构建号与脱敏事件代码（最多 64 条），不含账号或日志正文。",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Switch(
+                                                checked = attachDiagnostics,
+                                                enabled = !isSubmitting,
+                                                onCheckedChange = { enabled ->
+                                                    attachDiagnostics = enabled
+                                                    frozenDiagnostics = if (enabled) {
+                                                        FeedbackDiagnostics.freeze(
+                                                            version = appVersionName,
+                                                            build = appVersionCode,
+                                                            events = FeedbackDiagnostics.eventsFromLogs(diagnosticLogs.entries.value),
+                                                        )
+                                                    } else {
+                                                        null
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        if (attachDiagnostics) {
+                                            val count = frozenDiagnostics?.events?.size ?: 0
+                                            Text(
+                                                text = if (count > 0) {
+                                                    "已准备 $count 条近期诊断事件，提交前会再次确认。"
+                                                } else {
+                                                    "最近 15 分钟暂无可附带的诊断事件，本次提交将仅发送文字与截图。"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             val trimmedLen = description.trim().length
                             val canSubmit = connected != null && !isLoading && !isSubmitting && trimmedLen in 5..4000
                             Button(
                                 enabled = canSubmit,
-                                onClick = {
-                                    scope.launch {
-                                        controller.submit(
-                                            product = product,
-                                            category = category,
-                                            description = description,
-                                            screenshots = screenshots,
-                                            context = SupportFeedbackSubmission.Context(
-                                                source = "apps-android",
-                                                version = appVersionName,
-                                            ),
-                                        )
-                                    }
-                                },
+                                onClick = { showSubmitConfirm = true },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
@@ -514,6 +631,92 @@ internal fun SupportCenterSheet(
                                         else -> "提交反馈"
                                     },
                                 )
+                            }
+                        }
+                    }
+                }
+
+                SupportDestination.TICKETS -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 200.dp, max = 460.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (overview.activeUser == null) {
+                            item(key = "tickets_guest") {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "登录后可查看账号下的工单列表与回复进度",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        Text(
+                                            text = "访客提交的反馈请使用提交后生成的私密工单链接查看。",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        FilledTonalButton(onClick = onNavigateToMe) {
+                                            Text("前往登录")
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            val page = ticketsPage
+                            if (page == null && isLoading) {
+                                item(key = "tickets_loading") {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(28.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator()
+                                    }
+                                }
+                            } else if (page != null && page.items.isEmpty()) {
+                                item(key = "tickets_empty") {
+                                    Text(
+                                        text = "暂无关联到当前账号的工单。",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 16.dp),
+                                    )
+                                }
+                            } else if (page != null) {
+                                items(page.items, key = { it.id }) { ticket ->
+                                    SupportAccountTicketCard(
+                                        ticket = ticket,
+                                        onOpen = {
+                                            activeTicket = TicketViewerTarget(
+                                                receipt = null,
+                                                ticketId = ticket.id,
+                                                cookies = connected?.cookies.orEmpty(),
+                                            )
+                                        },
+                                    )
+                                }
+                                if (page.nextCursor != null) {
+                                    item(key = "tickets_more") {
+                                        OutlinedButton(
+                                            enabled = !isLoading,
+                                            onClick = {
+                                                scope.launch {
+                                                    controller.load(destination = SupportDestination.TICKETS, more = true)
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(if (isLoading) "加载中…" else "加载更多")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -645,6 +848,7 @@ internal fun SupportCenterSheet(
                                                         ticketId = ticketId,
                                                         ticketUrl = null,
                                                     ),
+                                                    ticketId = ticketId,
                                                     cookies = connected?.cookies.orEmpty(),
                                                 )
                                             },
@@ -706,6 +910,7 @@ internal fun SupportCenterSheet(
                                     onOpenTicket = {
                                         activeTicket = TicketViewerTarget(
                                             receipt = record.receipt,
+                                            ticketId = record.receipt.ticketId,
                                             cookies = emptyList(),
                                             externalUrl = record.receipt.ticketUrl,
                                         )
@@ -719,9 +924,56 @@ internal fun SupportCenterSheet(
         }
     }
 
+    if (showSubmitConfirm) {
+        val diagCount = if (attachDiagnostics && category == "problem") frozenDiagnostics?.events?.size ?: 0 else 0
+        AlertDialog(
+            onDismissRequest = { showSubmitConfirm = false },
+            title = { Text("确认提交反馈") },
+            text = {
+                Text(
+                    buildString {
+                        append("将向「${SupportProduct.title(product)}」提交这段描述")
+                        if (screenshots.isNotEmpty()) append("与 ${screenshots.size} 张脱敏截图")
+                        if (diagCount > 0) append("，并附带 $diagCount 条近期诊断事件")
+                        append("。")
+                    },
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSubmitConfirm = false
+                        val selectedDiagnostics = if (attachDiagnostics && category == "problem") frozenDiagnostics else null
+                        scope.launch {
+                            controller.submit(
+                                product = product,
+                                category = category,
+                                description = description,
+                                screenshots = screenshots,
+                                context = SupportFeedbackSubmission.Context(
+                                    source = "apps-android",
+                                    version = appVersionName,
+                                ),
+                                diagnostics = selectedDiagnostics,
+                            )
+                        }
+                    },
+                ) {
+                    Text("确认提交")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSubmitConfirm = false }) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
     activeTicket?.let { target ->
         SupportTicketDialog(
             receipt = target.receipt,
+            accountTicketId = target.ticketId,
             cookies = target.cookies,
             externalUrl = target.externalUrl,
             ticketService = ticketService,
@@ -733,7 +985,8 @@ internal fun SupportCenterSheet(
 
 @Composable
 internal fun SupportTicketDialog(
-    receipt: SupportFeedbackReceipt,
+    receipt: SupportFeedbackReceipt? = null,
+    accountTicketId: String? = null,
     cookies: List<SupportHttpCookie>,
     externalUrl: String? = null,
     ticketService: SupportTicketServing,
@@ -745,10 +998,18 @@ internal fun SupportTicketDialog(
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(receipt, reloadTick) {
+    LaunchedEffect(receipt, accountTicketId, reloadTick) {
         isLoading = true
         errorMessage = null
-        runCatching { ticketService.load(receipt, cookies) }
+        runCatching {
+            if (receipt != null) {
+                ticketService.load(receipt, cookies)
+            } else if (!accountTicketId.isNullOrBlank()) {
+                ticketService.openAccountTicket(accountTicketId, cookies)
+            } else {
+                throw SupportTicketException(SupportTicketError.NOT_FOUND)
+            }
+        }
             .onSuccess {
                 snapshot = it
                 isLoading = false
@@ -782,7 +1043,7 @@ internal fun SupportTicketDialog(
                         fontWeight = FontWeight.Bold,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val validWebUrl = externalUrl ?: receipt.ticketUrl
+                        val validWebUrl = externalUrl ?: receipt?.ticketUrl
                         if (!validWebUrl.isNullOrBlank()) {
                             TextButton(onClick = { onOpenUrl(validWebUrl) }) {
                                 Text("网页查看")
@@ -992,6 +1253,8 @@ internal fun HelpAndDiagnosticsSheet(
     appVersionName: String,
     appVersionCode: String,
     onOpenSupportCenter: () -> Unit,
+    onSelectTab: (String) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onOpenUrl: (String) -> Unit,
     onNavigateToMe: () -> Unit,
     onDismiss: () -> Unit,
@@ -1005,16 +1268,35 @@ internal fun HelpAndDiagnosticsSheet(
     val storageNotice by uploadStore.storageNotice.collectAsStateWithLifecycle()
     val receipt by uploadStore.receipt.collectAsStateWithLifecycle()
 
+    var sectionIndex by rememberSaveable { mutableIntStateOf(0) }
+    var helpQuery by rememberSaveable { mutableStateOf("") }
     var windowHours by rememberSaveable { mutableIntStateOf(24) }
     var issueDescription by rememberSaveable { mutableStateOf("") }
     var pendingConfirm by remember { mutableStateOf<DiagnosticUploadConfirmation?>(null) }
     var prepareError by remember { mutableStateOf<String?>(null) }
 
+    val handleHelpAction: (HelpAction) -> Unit = { action ->
+        when (action) {
+            is HelpAction.Tab -> {
+                onDismiss()
+                onSelectTab(action.tabKey)
+            }
+            is HelpAction.Settings -> {
+                onDismiss()
+                onOpenSettings()
+            }
+            is HelpAction.Feedback -> {
+                onDismiss()
+                onOpenSupportCenter()
+            }
+        }
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 560.dp)
+                .heightIn(max = 580.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -1026,7 +1308,7 @@ internal fun HelpAndDiagnosticsSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "帮助与诊断日志",
+                    text = if (sectionIndex == 0) "使用帮助" else "诊断与支持",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics { heading() },
@@ -1036,6 +1318,27 @@ internal fun HelpAndDiagnosticsSheet(
                 }
             }
 
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = sectionIndex == 0,
+                    onClick = { sectionIndex = 0 },
+                    label = { Text("使用帮助") },
+                )
+                FilterChip(
+                    selected = sectionIndex == 1,
+                    onClick = { sectionIndex = 1 },
+                    label = { Text("诊断与支持") },
+                )
+            }
+
+            if (sectionIndex == 0) {
+                HelpCatalogSection(
+                    query = helpQuery,
+                    onQueryChange = { helpQuery = it },
+                    onAction = handleHelpAction,
+                    onOpenUrl = onOpenUrl,
+                )
+            } else {
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1273,6 +1576,7 @@ internal fun HelpAndDiagnosticsSheet(
                     }
                 }
             }
+            }
         }
     }
 
@@ -1308,6 +1612,276 @@ internal fun HelpAndDiagnosticsSheet(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun HelpCatalogSection(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onAction: (HelpAction) -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
+    val result = remember(query) { HelpCatalog.filter(query) }
+    var expandedFaqId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        label = { Text("搜索帮助指南与常见问题") },
+        singleLine = true,
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                TextButton(onClick = { onQueryChange("") }) {
+                    Text("清除")
+                }
+            }
+        } else {
+            null
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    if (result.isEmpty) {
+        Text(
+            text = "没有找到与「${query.trim()}」相关的帮助内容。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 12.dp),
+        )
+    }
+
+    if (result.visualGuides.isNotEmpty()) {
+        Text(
+            text = "快速上手",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        for (guide in result.visualGuides) {
+            HelpVisualGuideCard(guide = guide, onAction = onAction)
+        }
+    }
+
+    if (result.guideTopics.isNotEmpty()) {
+        Text(
+            text = "使用指南",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        for (topic in result.guideTopics) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = topic.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = topic.body,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    topic.action?.let { action ->
+                        TextButton(onClick = { onAction(action) }) {
+                            Text(action.title)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (result.faqs.isNotEmpty()) {
+        Text(
+            text = "常见问题",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        for (faq in result.faqs) {
+            val expanded = expandedFaqId == faq.id || query.isNotBlank()
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                onClick = { expandedFaqId = if (expandedFaqId == faq.id) null else faq.id },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = faq.question,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    if (expanded) {
+                        Text(
+                            text = faq.answer,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        faq.action?.let { action ->
+                            TextButton(onClick = { onAction(action) }) {
+                                Text(action.title)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Text(
+        text = "文档与协议",
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+    )
+    for (doc in HelpCatalog.documents) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            onClick = { onOpenUrl(doc.url) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = doc.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = doc.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HelpVisualGuideCard(
+    guide: HelpVisualGuide,
+    onAction: (HelpAction) -> Unit,
+) {
+    var activeStep by rememberSaveable(guide.demo.id) { mutableIntStateOf(0) }
+    val step = guide.steps.getOrNull(activeStep) ?: guide.steps.first()
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = guide.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = guide.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (item in guide.steps) {
+                    FilterChip(
+                        selected = activeStep == item.index,
+                        onClick = { activeStep = item.index },
+                        label = { Text("步骤 ${item.index + 1}") },
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = step.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = step.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            guide.action?.let { action ->
+                TextButton(onClick = { onAction(action) }) {
+                    Text(action.title)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SupportAccountTicketCard(
+    ticket: SupportTicketDetail.Ticket,
+    onOpen: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = ticket.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = ticket.statusTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(
+                text = "#${ticket.number} · ${SupportProduct.title(ticket.productId)} · ${ticket.updatedAt}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

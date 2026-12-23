@@ -186,12 +186,21 @@ internal fun QRScannerSheet(
             Text("扫码或打开链接", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
             if (candidates.isNotEmpty()) {
                 Text("识别到 ${candidates.size} 个二维码", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                OutlinedButton(onClick = {
-                    payloads = emptyList()
-                    scanError = null
-                    manualMode = false
-                }) {
-                    Text("继续扫码")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        payloads = emptyList()
+                        scanError = null
+                        manualMode = false
+                    }) {
+                        Text("继续扫码")
+                    }
+                    OutlinedButton(onClick = {
+                        payloads = emptyList()
+                        scanError = null
+                        manualMode = true
+                    }) {
+                        Text("手动输入")
+                    }
                 }
                 for (candidate in candidates) {
                     ScannerCandidateCard(

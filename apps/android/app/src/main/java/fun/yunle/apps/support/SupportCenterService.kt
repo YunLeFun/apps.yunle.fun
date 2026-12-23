@@ -30,7 +30,9 @@ import java.util.UUID
 internal interface SupportCenterServing {
     suspend fun connect(identity: AuthorizedAccount?, consent: Boolean = false): SupportAccess
     suspend fun disconnect(access: SupportAccess)
-    suspend fun board(cursor: String? = null): SupportPage<SupportBoardItem>
+    suspend fun board(cursor: String? = null, product: String? = null): SupportPage<SupportBoardItem>
+    suspend fun tickets(cursor: String? = null, access: SupportAccess): SupportPage<SupportTicketDetail.Ticket>
+    suspend fun attachDiagnostics(ticketId: String, diagnostics: FeedbackDiagnostics, access: SupportAccess)
     suspend fun dashboard(
         product: String? = null,
         cursor: String? = null,
@@ -114,22 +116,66 @@ internal class SupportCenterService(
         }
     }
 
-    override suspend fun board(cursor: String?): SupportPage<SupportBoardItem> {
-        val query = if (!cursor.isNullOrBlank()) {
-            mapOf("cursor" to cursor)
-        } else {
-            emptyMap()
-        }
+    override suspend fun board(cursor: String?, product: String?): SupportPage<SupportBoardItem> {
+        val query = linkedMapOf<String, String>()
+        if (!cursor.isNullOrBlank()) query["cursor"] = cursor
+        if (!product.isNullOrBlank()) query["product"] = product
         val (json, _) = requestJson(
             path = "api/v1/feedback",
             method = "GET",
             query = query,
         )
         val page = SupportDashboard.parseBoardPage(json)
-        if (page.items.any { !SupportUrlRules.isValidIdentifier(it.id) }) {
+        if (page.items.size > 100 ||
+            page.items.map { it.id }.toSet().size != page.items.size ||
+            page.items.any { !SupportUrlRules.isValidIdentifier(it.id) }
+        ) {
             throw SupportCenterException(SupportCenterError.INVALID_RESPONSE)
         }
         return page
+    }
+
+    override suspend fun tickets(cursor: String?, access: SupportAccess): SupportPage<SupportTicketDetail.Ticket> {
+        if (access.userID == null) {
+            throw SupportCenterException(SupportCenterError.UNAUTHORIZED)
+        }
+        val query = if (!cursor.isNullOrBlank()) mapOf("cursor" to cursor) else emptyMap()
+        val (json, _) = requestJson(
+            path = "api/v1/tickets",
+            method = "GET",
+            query = query,
+            access = access,
+        )
+        val arr = json.optJSONArray("items") ?: throw SupportCenterException(SupportCenterError.INVALID_RESPONSE)
+        if (arr.length() > 100) throw SupportCenterException(SupportCenterError.INVALID_RESPONSE)
+        val items = (0 until arr.length()).map { i ->
+            val obj = arr.optJSONObject(i) ?: throw SupportCenterException(SupportCenterError.INVALID_RESPONSE)
+            runCatching { SupportTicketDetail.Ticket.fromJson(obj) }.getOrElse {
+                throw SupportCenterException(SupportCenterError.INVALID_RESPONSE, it)
+            }
+        }
+        if (items.map { it.id }.toSet().size != items.size ||
+            items.any { !SupportUrlRules.isValidIdentifier(it.id) }
+        ) {
+            throw SupportCenterException(SupportCenterError.INVALID_RESPONSE)
+        }
+        return SupportPage(items = items, nextCursor = json.readString("nextCursor"))
+    }
+
+    override suspend fun attachDiagnostics(
+        ticketId: String,
+        diagnostics: FeedbackDiagnostics,
+        access: SupportAccess,
+    ) {
+        if (!SupportUrlRules.isValidIdentifier(ticketId)) {
+            throw SupportCenterException(SupportCenterError.INVALID_INPUT)
+        }
+        requestJson(
+            path = diagnostics.attachmentPath(ticketId),
+            method = "POST",
+            body = diagnostics.toJson().toString(),
+            access = access,
+        )
     }
 
     override suspend fun dashboard(
@@ -312,6 +358,11 @@ internal interface SupportTicketServing {
         cookies: List<SupportHttpCookie> = emptyList(),
     ): SupportTicketSnapshot
 
+    suspend fun openAccountTicket(
+        ticketId: String,
+        cookies: List<SupportHttpCookie>,
+    ): SupportTicketSnapshot
+
     suspend fun screenshotBytes(
         item: SupportTicketScreenshot,
         snapshot: SupportTicketSnapshot,
@@ -366,6 +417,30 @@ internal class SupportTicketClient(
             matched
         }
 
+        return readTicketSnapshot(ticketId = ticketId, expectedProductId = receipt.productId, scopedCookies = scopedCookies)
+    }
+
+    override suspend fun openAccountTicket(
+        ticketId: String,
+        cookies: List<SupportHttpCookie>,
+    ): SupportTicketSnapshot {
+        if (!SupportUrlRules.isValidIdentifier(ticketId)) {
+            throw SupportTicketException(SupportTicketError.NOT_FOUND)
+        }
+        val scoped = cookies.filter {
+            it.name == SupportCenterService.SESSION_COOKIE_NAME && (it.isHttpOnly || isLocalTestOrigin)
+        }
+        if (scoped.size != 1) {
+            throw SupportTicketException(SupportTicketError.EXPIRED)
+        }
+        return readTicketSnapshot(ticketId = ticketId, expectedProductId = null, scopedCookies = scoped)
+    }
+
+    private suspend fun readTicketSnapshot(
+        ticketId: String,
+        expectedProductId: String?,
+        scopedCookies: List<SupportHttpCookie>,
+    ): SupportTicketSnapshot {
         val (detailBytes, _) = requestRaw(
             path = "api/v1/tickets/$ticketId",
             method = "GET",
@@ -375,7 +450,9 @@ internal class SupportTicketClient(
         val detailJson = runCatching { JSONObject(detailBytes.toString(Charsets.UTF_8)) }.getOrNull()
             ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE)
         val detail = SupportTicketDetail.fromJson(detailJson)
-        if (detail.ticket.id != ticketId || detail.ticket.productId != receipt.productId) {
+        if (detail.ticket.id != ticketId ||
+            (expectedProductId != null && detail.ticket.productId != expectedProductId)
+        ) {
             throw SupportTicketException(SupportTicketError.INVALID_RESPONSE)
         }
 
@@ -604,6 +681,13 @@ internal class SharedFeedbackHistoryStore(
     }
 }
 
+internal enum class DiagnosticAttachmentState {
+    NONE,
+    ATTACHING,
+    ATTACHED,
+    FAILED,
+}
+
 internal class SupportCenterController(
     private val accounts: AccountStore,
     private val service: SupportCenterServing,
@@ -615,11 +699,20 @@ internal class SupportCenterController(
     private val _boardCursor = MutableStateFlow<String?>(null)
     val boardCursor: StateFlow<String?> = _boardCursor.asStateFlow()
 
+    private val _tickets = MutableStateFlow<SupportPage<SupportTicketDetail.Ticket>?>(null)
+    val tickets: StateFlow<SupportPage<SupportTicketDetail.Ticket>?> = _tickets.asStateFlow()
+
     private val _dashboard = MutableStateFlow<SupportDashboard?>(null)
     val dashboard: StateFlow<SupportDashboard?> = _dashboard.asStateFlow()
 
     private val _receipt = MutableStateFlow<SupportFeedbackReceipt?>(null)
     val receipt: StateFlow<SupportFeedbackReceipt?> = _receipt.asStateFlow()
+
+    private val _diagnosticAttachmentState = MutableStateFlow(DiagnosticAttachmentState.NONE)
+    val diagnosticAttachmentState: StateFlow<DiagnosticAttachmentState> = _diagnosticAttachmentState.asStateFlow()
+
+    private val _canRetryDiagnosticAttachment = MutableStateFlow(false)
+    val canRetryDiagnosticAttachment: StateFlow<Boolean> = _canRetryDiagnosticAttachment.asStateFlow()
 
     private val _connected = MutableStateFlow<SupportAccess?>(null)
     val connected: StateFlow<SupportAccess?> = _connected.asStateFlow()
@@ -643,6 +736,7 @@ internal class SupportCenterController(
     private var operationId: UUID = UUID.randomUUID()
     private var lastSubmissionDigest: List<String> = emptyList()
     private var submissionKey: String = UUID.randomUUID().toString()
+    private var pendingRetryDiagnostics: Triple<String, FeedbackDiagnostics, SupportAccess>? = null
 
     fun identityChanged() {
         close()
@@ -650,8 +744,12 @@ internal class SupportCenterController(
         boundary = accounts.currentBoundary
         _board.value = emptyList()
         _boardCursor.value = null
+        _tickets.value = null
         _dashboard.value = null
         _receipt.value = null
+        _diagnosticAttachmentState.value = DiagnosticAttachmentState.NONE
+        _canRetryDiagnosticAttachment.value = false
+        pendingRetryDiagnostics = null
         _connected.value = null
         _isLoading.value = false
         _isSubmitting.value = false
@@ -666,8 +764,12 @@ internal class SupportCenterController(
         operationId = UUID.randomUUID()
         val prev = _connected.value
         _connected.value = null
+        _tickets.value = null
         _dashboard.value = null
         _receipt.value = null
+        _diagnosticAttachmentState.value = DiagnosticAttachmentState.NONE
+        _canRetryDiagnosticAttachment.value = false
+        pendingRetryDiagnostics = null
         _isLoading.value = false
         _isSubmitting.value = false
         if (prev != null && prev.userID != null) {
@@ -679,6 +781,9 @@ internal class SupportCenterController(
 
     fun clearReceipt() {
         _receipt.value = null
+        _diagnosticAttachmentState.value = DiagnosticAttachmentState.NONE
+        _canRetryDiagnosticAttachment.value = false
+        pendingRetryDiagnostics = null
         _error.value = null
         lastSubmissionDigest = emptyList()
         submissionKey = UUID.randomUUID().toString()
@@ -706,13 +811,32 @@ internal class SupportCenterController(
         try {
             when (destination) {
                 SupportDestination.REPORTS -> Unit
+                SupportDestination.TICKETS -> {
+                    if (opBoundary.uid == null) {
+                        _tickets.value = null
+                    } else {
+                        if (!more) _tickets.value = null
+                        val access = ensureConnection(opBoundary, op, consent)
+                        checkCurrent(opBoundary, op)
+                        _connected.value = access
+                        val cursor = if (more) _tickets.value?.nextCursor else null
+                        val page = service.tickets(cursor = cursor, access = access)
+                        checkCurrent(opBoundary, op)
+                        val prevItems = if (more) _tickets.value?.items.orEmpty() else emptyList()
+                        val prevIds = prevItems.map { it.id }.toSet()
+                        _tickets.value = SupportPage(
+                            items = prevItems + page.items.filterNot { it.id in prevIds },
+                            nextCursor = page.nextCursor,
+                        )
+                    }
+                }
                 SupportDestination.BOARD -> {
                     if (!more) {
                         _board.value = emptyList()
                         _boardCursor.value = null
                     }
                     val cursor = if (more) _boardCursor.value else null
-                    val page = service.board(cursor = cursor)
+                    val page = service.board(cursor = cursor, product = product)
                     checkCurrent(opBoundary, op)
                     val prevIds = _board.value.map { it.id }.toSet()
                     _board.value = if (more) {
@@ -784,6 +908,7 @@ internal class SupportCenterController(
         description: String,
         screenshots: List<FeedbackScreenshot> = emptyList(),
         context: SupportFeedbackSubmission.Context? = null,
+        diagnostics: FeedbackDiagnostics? = null,
     ) {
         val currentAccess = _connected.value ?: return
         if (accounts.currentBoundary != boundary || _isLoading.value || _isSubmitting.value || _receipt.value != null) {
@@ -794,6 +919,9 @@ internal class SupportCenterController(
         operationId = op
         _isSubmitting.value = true
         _error.value = null
+        _diagnosticAttachmentState.value = DiagnosticAttachmentState.NONE
+        _canRetryDiagnosticAttachment.value = false
+        pendingRetryDiagnostics = null
         val trimmedDesc = description.trim()
         val digest = listOf(product, category, trimmedDesc) + screenshots.map { it.sha256Hex() }
         if (digest != lastSubmissionDigest) {
@@ -812,6 +940,28 @@ internal class SupportCenterController(
             )
             checkCurrent(opBoundary, op)
             _receipt.value = result
+            val ticketId = result.ticketId
+            if (diagnostics != null && !ticketId.isNullOrBlank()) {
+                _diagnosticAttachmentState.value = DiagnosticAttachmentState.ATTACHING
+                runCatching {
+                    service.attachDiagnostics(ticketId = ticketId, diagnostics = diagnostics, access = currentAccess)
+                }.fold(
+                    onSuccess = {
+                        if (operationId == op && accounts.currentBoundary == opBoundary) {
+                            _diagnosticAttachmentState.value = DiagnosticAttachmentState.ATTACHED
+                            _canRetryDiagnosticAttachment.value = false
+                            pendingRetryDiagnostics = null
+                        }
+                    },
+                    onFailure = {
+                        if (operationId == op && accounts.currentBoundary == opBoundary) {
+                            _diagnosticAttachmentState.value = DiagnosticAttachmentState.FAILED
+                            _canRetryDiagnosticAttachment.value = true
+                            pendingRetryDiagnostics = Triple(ticketId, diagnostics, currentAccess)
+                        }
+                    },
+                )
+            }
         } catch (c: CancellationException) {
             throw c
         } catch (t: Throwable) {
@@ -827,6 +977,33 @@ internal class SupportCenterController(
             }
         } finally {
             if (operationId == op) _isSubmitting.value = false
+        }
+    }
+
+    suspend fun retryDiagnosticAttachment() {
+        val pending = pendingRetryDiagnostics ?: return
+        if (accounts.currentBoundary != boundary || _isSubmitting.value) return
+        val opBoundary = boundary
+        val op = UUID.randomUUID()
+        operationId = op
+        _diagnosticAttachmentState.value = DiagnosticAttachmentState.ATTACHING
+        try {
+            service.attachDiagnostics(
+                ticketId = pending.first,
+                diagnostics = pending.second,
+                access = pending.third,
+            )
+            checkCurrent(opBoundary, op)
+            _diagnosticAttachmentState.value = DiagnosticAttachmentState.ATTACHED
+            _canRetryDiagnosticAttachment.value = false
+            pendingRetryDiagnostics = null
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            if (operationId == op && accounts.currentBoundary == opBoundary) {
+                _diagnosticAttachmentState.value = DiagnosticAttachmentState.FAILED
+                _canRetryDiagnosticAttachment.value = true
+            }
         }
     }
 

@@ -55,6 +55,30 @@
                     android:host="apps.yunle.fun"
                     android:pathPrefix="/developer/"
                     android:scheme="https" />
+                <data
+                    android:host="apps.yunle.fun"
+                    android:pathPrefix="/ulink/support/"
+                    android:scheme="https" />
+                <data
+                    android:host="support.yunle.fun"
+                    android:path="/contact"
+                    android:scheme="https" />
+                <data
+                    android:host="support.yunle.fun"
+                    android:path="/feedback"
+                    android:scheme="https" />
+                <data
+                    android:host="support.yunle.fun"
+                    android:path="/roadmap"
+                    android:scheme="https" />
+                <data
+                    android:host="support.yunle.fun"
+                    android:path="/tickets"
+                    android:scheme="https" />
+                <data
+                    android:host="support.yunle.fun"
+                    android:pathPrefix="/tickets/"
+                    android:scheme="https" />
             </intent-filter>
 
             <intent-filter>

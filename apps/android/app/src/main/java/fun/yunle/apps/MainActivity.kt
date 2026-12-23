@@ -92,6 +92,8 @@ import `fun`.yunle.apps.ui.games.GamesScreen
 import `fun`.yunle.apps.ui.games.JoinRoomByCodeDialog
 import `fun`.yunle.apps.ui.games.NativeGameResourcesSheet
 import `fun`.yunle.apps.ui.games.NativeRoomCreationSheet
+import `fun`.yunle.apps.support.SupportDestination
+import `fun`.yunle.apps.support.SupportLink
 import `fun`.yunle.apps.ui.support.HelpAndDiagnosticsSheet
 import `fun`.yunle.apps.ui.support.SupportCenterSheet
 import `fun`.yunle.apps.ui.home.HomeBackupsSheet
@@ -135,6 +137,7 @@ class MainActivity : ComponentActivity() {
     private fun startApp(savedInstanceState: Bundle?) {
         if (appStarted) return
         YunleContainer.ensureInitialized(applicationContext)
+        YunleContainer.diagnosticLogStore.record(DiagnosticLogLevel.INFO, "app.launched")
         appStarted = true
         if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             startScreenCaptureDetection()
@@ -212,6 +215,9 @@ class MainActivity : ComponentActivity() {
                 var showWallet by rememberSaveable { mutableStateOf(false) }
                 var showMyApplications by rememberSaveable { mutableStateOf(false) }
                 var showSupportCenter by rememberSaveable { mutableStateOf(false) }
+                var supportInitialDestination by rememberSaveable { mutableStateOf(SupportDestination.COMPOSE) }
+                var supportInitialProduct by rememberSaveable { mutableStateOf("www") }
+                var supportInitialTicketId by rememberSaveable { mutableStateOf<String?>(null) }
                 var supportDraft by rememberSaveable { mutableStateOf("") }
                 var showHelpAndDiagnostics by rememberSaveable { mutableStateOf(false) }
                 var publicRooms by remember { mutableStateOf<List<NativePublicRoom>>(emptyList()) }
@@ -259,8 +265,37 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 fun openSupportReport(description: String) {
+                    supportInitialDestination = SupportDestination.COMPOSE
+                    supportInitialProduct = "www"
+                    supportInitialTicketId = null
                     supportDraft = description
                     showSupportCenter = true
+                }
+
+                fun openSupportLink(link: SupportLink) {
+                    when (link) {
+                        is SupportLink.Compose -> {
+                            supportInitialDestination = SupportDestination.COMPOSE
+                            supportInitialProduct = link.product ?: "www"
+                            supportInitialTicketId = null
+                            showSupportCenter = true
+                        }
+                        is SupportLink.Board -> {
+                            supportInitialDestination = SupportDestination.BOARD
+                            supportInitialProduct = link.product ?: "www"
+                            supportInitialTicketId = null
+                            showSupportCenter = true
+                        }
+                        is SupportLink.Tickets -> {
+                            supportInitialDestination = SupportDestination.TICKETS
+                            supportInitialProduct = "www"
+                            supportInitialTicketId = link.ticketId
+                            showSupportCenter = true
+                        }
+                        is SupportLink.Roadmap -> {
+                            openInCustomTab(this@MainActivity, link.url.toUri())
+                        }
+                    }
                 }
 
                 LaunchedEffect(Unit) {
@@ -435,8 +470,8 @@ class MainActivity : ComponentActivity() {
                         is NativeDestination.Developer -> {
                             activeDeveloperLogin = destination.login
                         }
-                        else -> {
-                            linkDialogDestination = destination
+                        is NativeDestination.Support -> {
+                            openSupportLink(destination.link)
                         }
                     }
                 }
@@ -986,16 +1021,23 @@ class MainActivity : ComponentActivity() {
                             ticketService = YunleContainer.supportTicketClient,
                             shareHistory = YunleContainer.sharedFeedbackHistory,
                             appVersionName = appVersionName,
+                            appVersionCode = appVersionCode,
+                            diagnosticLogs = YunleContainer.diagnosticLogStore,
+                            initialDestination = supportInitialDestination,
+                            initialProduct = supportInitialProduct,
+                            initialTicketId = supportInitialTicketId,
                             initialDescription = supportDraft,
                             onOpenUrl = { url -> openInCustomTab(this@MainActivity, Uri.parse(url)) },
                             onNavigateToMe = {
                                 showSupportCenter = false
                                 supportDraft = ""
+                                supportInitialTicketId = null
                                 selectedTab = AppTab.ME
                             },
                             onDismiss = {
                                 showSupportCenter = false
                                 supportDraft = ""
+                                supportInitialTicketId = null
                             },
                         )
                     }
@@ -1028,7 +1070,23 @@ class MainActivity : ComponentActivity() {
                             onScreenshotFeedbackChange = YunleContainer.preferences::setScreenshotFeedbackEnabled,
                             appVersionName = appVersionName,
                             appVersionCode = appVersionCode,
-                            onOpenSupportCenter = { showSupportCenter = true },
+                            onOpenSupportCenter = {
+                                supportInitialDestination = SupportDestination.COMPOSE
+                                supportInitialTicketId = null
+                                showSupportCenter = true
+                            },
+                            onSelectTab = { key ->
+                                selectedTab = when (key) {
+                                    "games" -> AppTab.GAMES
+                                    "workshop" -> AppTab.WORKSHOP
+                                    "me" -> AppTab.ME
+                                    else -> AppTab.HOME
+                                }
+                            },
+                            onOpenSettings = {
+                                openSyncSettingsInMe = true
+                                selectedTab = AppTab.ME
+                            },
                             onOpenUrl = { url -> openInCustomTab(this@MainActivity, Uri.parse(url)) },
                             onNavigateToMe = {
                                 showHelpAndDiagnostics = false
@@ -1126,7 +1184,7 @@ class MainActivity : ComponentActivity() {
             if (!YunleContainer.preferences.screenshotFeedbackEnabled.value) return@ScreenCaptureCallback
             YunleContainer.diagnosticLogStore.record(
                 DiagnosticLogLevel.INFO,
-                "Screen capture detected on main shell",
+                "feedback.screenshot.detected",
             )
             showScreenshotBanner = true
         }
@@ -1352,6 +1410,8 @@ private fun IncomingDestinationDialog(
                 },
             )
         }
+
+        is NativeDestination.Support -> Unit
 
     }
 }

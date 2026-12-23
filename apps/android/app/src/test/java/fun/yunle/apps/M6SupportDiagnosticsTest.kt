@@ -12,7 +12,11 @@ import `fun`.yunle.apps.diagnostics.DiagnosticService
 import `fun`.yunle.apps.diagnostics.DiagnosticText
 import `fun`.yunle.apps.diagnostics.DiagnosticUploadPayload
 import `fun`.yunle.apps.diagnostics.DiagnosticUploadRules
+import `fun`.yunle.apps.support.DiagnosticAttachmentState
+import `fun`.yunle.apps.support.FeedbackDiagnostics
+import `fun`.yunle.apps.support.FeedbackFailures
 import `fun`.yunle.apps.support.FeedbackScreenshot
+import `fun`.yunle.apps.support.HelpCatalog
 import `fun`.yunle.apps.support.SharedFeedbackHistoryStore
 import `fun`.yunle.apps.support.SharedFeedbackRecord
 import `fun`.yunle.apps.support.SupportCenterController
@@ -622,5 +626,249 @@ class M6SupportDiagnosticsTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun feedbackDiagnosticsFreezeAndFailuresScopeIsolation() {
+        val now = 1_700_000_000_000L
+        val req1 = "11111111-1111-4111-8111-111111111111"
+        val req2 = "22222222-2222-4222-8222-222222222222"
+        val req3 = "33333333-3333-4333-8333-333333333333"
+        val req4 = "44444444-4444-4444-8444-444444444444"
+        val req5 = "55555555-5555-4555-8555-555555555555"
+
+        val events = listOf(
+            // Outside 15-minute window
+            FeedbackDiagnostics.Event("app.launched", now - 900_001L),
+            // Unknown code rejected
+            FeedbackDiagnostics.Event("secret.token.leaked", now - 5_000L),
+            // Duplicate within 10s deduped (latest kept)
+            FeedbackDiagnostics.Event("app.launched", now - 30_000L),
+            FeedbackDiagnostics.Event("app.launched", now - 25_000L),
+            // Unexpected requestId on non-network code rejected
+            FeedbackDiagnostics.Event("home.sync.failed", now - 20_000L, requestId = req1, status = 500),
+            // 5 valid network failures -> FIFO capped at 4 (req2..req5 kept)
+            FeedbackDiagnostics.Event(FeedbackDiagnostics.NETWORK_FAILURE_CODE, now - 15_000L, req1, 500),
+            FeedbackDiagnostics.Event(FeedbackDiagnostics.NETWORK_FAILURE_CODE, now - 14_000L, req2, 502),
+            FeedbackDiagnostics.Event(FeedbackDiagnostics.NETWORK_FAILURE_CODE, now - 13_000L, req3, 404),
+            FeedbackDiagnostics.Event(FeedbackDiagnostics.NETWORK_FAILURE_CODE, now - 12_000L, req4, 429),
+            FeedbackDiagnostics.Event(FeedbackDiagnostics.NETWORK_FAILURE_CODE, now - 11_000L, req5, 503),
+            // Invalid UUID and non-4xx/5xx rejected
+            FeedbackDiagnostics.Event(FeedbackDiagnostics.NETWORK_FAILURE_CODE, now - 10_000L, "not-a-uuid", 500),
+            FeedbackDiagnostics.Event(FeedbackDiagnostics.NETWORK_FAILURE_CODE, now - 9_000L, req1, 200),
+        )
+
+        val frozen = FeedbackDiagnostics.freeze(
+            version = "1.2.3",
+            build = "42",
+            events = events,
+            nowMillis = now,
+        )
+        assertNotNull(frozen)
+        val json = frozen!!.toJson()
+        assertEquals(1, json.getInt("schema"))
+        assertEquals("1.2.3", json.getString("version"))
+        assertEquals("42", json.getString("build"))
+        assertEquals(5, frozen.events.size)
+        assertEquals("app.launched", frozen.events.first().code)
+        assertEquals(now - 25_000L, frozen.events.first().time)
+        assertEquals(listOf(req2, req3, req4, req5), frozen.events.drop(1).map { it.requestId })
+        assertEquals("api/v1/tickets/tk_101/diagnostics", frozen.attachmentPath("tk_101"))
+
+        assertNull(FeedbackDiagnostics.freeze(version = "bad-ver", build = "1", events = events, nowMillis = now))
+
+        // FeedbackFailures enforces https + host match + scope isolation
+        val failures = FeedbackFailures("api.yunle.fun")
+        failures.record("http://api.yunle.fun/v1/a", 500, req1, scope = "u1", nowMillis = now)
+        failures.record("https://evil.example/v1/a", 500, req1, scope = "u1", nowMillis = now)
+        failures.record("https://api.yunle.fun/v1/a", 500, req1, scope = "u1", nowMillis = now)
+        failures.record("https://api.yunle.fun/v1/b", 502, req2, scope = "u2", nowMillis = now)
+        assertEquals(listOf(req1), failures.events("u1").map { it.requestId })
+        assertEquals(listOf(req2), failures.events("u2").map { it.requestId })
+        failures.clear("u1")
+        assertTrue(failures.events("u1").isEmpty())
+        assertEquals(listOf(req2), failures.events("u2").map { it.requestId })
+    }
+
+    @Test
+    fun supportBoardProductTicketsDiagnosticsRetryAndAccountTicketCookie() = runBlocking {
+        var diagShouldFail = true
+        val diagPathCalls = ConcurrentLinkedQueue<String>()
+        var lastBoardPath = ""
+
+        LocalStubHttp { req ->
+            when {
+                req.method == "POST" && req.path == "/api/v1/feedback/guest" -> HttpRes(
+                    extraHeaders = listOf(
+                        "Set-Cookie" to "__Host-ylf-support-guest=guest_cookie_diag; Path=/; HttpOnly",
+                    ),
+                    bodyBytes = """{"kind":"guest","csrfToken":"csrf_g"}""".toByteArray(Charsets.UTF_8),
+                )
+                req.method == "POST" && req.path == "/api/v1/private-feedback" -> HttpRes(
+                    bodyBytes = JSONObject()
+                        .put(
+                            "receipt",
+                            JSONObject()
+                                .put("id", "fb_d1")
+                                .put("productId", "cook")
+                                .put("ticketId", "tk_d1")
+                                .put("ticketUrl", "http://127.0.0.1/tickets/tk_d1#access=tok"),
+                        )
+                        .toString()
+                        .toByteArray(Charsets.UTF_8),
+                )
+                req.method == "POST" && req.path == "/api/v1/tickets/tk_d1/diagnostics" -> {
+                    diagPathCalls.add(req.path)
+                    if (diagShouldFail) {
+                        HttpRes(status = 503)
+                    } else {
+                        val payload = JSONObject(req.body)
+                        assertEquals(1, payload.getInt("schema"))
+                        assertEquals(1, payload.getJSONArray("events").length())
+                        HttpRes(bodyBytes = """{"ok":true}""".toByteArray(Charsets.UTF_8))
+                    }
+                }
+                req.method == "GET" && req.path.startsWith("/api/v1/feedback") -> {
+                    lastBoardPath = req.path
+                    HttpRes(bodyBytes = """{"items":[],"nextCursor":null}""".toByteArray(Charsets.UTF_8))
+                }
+                req.method == "GET" && req.path == "/api/v1/tickets" -> {
+                    assertEquals("__Host-ylf-support-session=sess_ok", req.headers["cookie"])
+                    HttpRes(
+                        bodyBytes = JSONObject()
+                            .put(
+                                "items",
+                                JSONArray().put(
+                                    JSONObject()
+                                        .put("id", "tk_acc_1")
+                                        .put("number", "10088")
+                                        .put("title", "账号工单")
+                                        .put("productId", "cook")
+                                        .put("status", "open")
+                                        .put("createdAt", "2026-12-20T10:00:00Z")
+                                        .put("updatedAt", "2026-12-20T11:00:00Z"),
+                                ),
+                            )
+                            .put("nextCursor", JSONObject.NULL)
+                            .toString()
+                            .toByteArray(Charsets.UTF_8),
+                    )
+                }
+                req.method == "GET" && req.path == "/api/v1/tickets/tk_acc_1" -> HttpRes(
+                    bodyBytes = JSONObject()
+                        .put(
+                            "ticket",
+                            JSONObject()
+                                .put("id", "tk_acc_1")
+                                .put("number", "10088")
+                                .put("title", "账号工单")
+                                .put("productId", "cook")
+                                .put("status", "open")
+                                .put("createdAt", "2026-12-20T10:00:00Z")
+                                .put("updatedAt", "2026-12-20T11:00:00Z"),
+                        )
+                        .put("messages", JSONArray())
+                        .toString()
+                        .toByteArray(Charsets.UTF_8),
+                )
+                req.method == "GET" && req.path == "/api/v1/tickets/tk_acc_1/screenshots" -> HttpRes(
+                    bodyBytes = """{"items":[]}""".toByteArray(Charsets.UTF_8),
+                )
+                else -> HttpRes(status = 404)
+            }
+        }.use { server ->
+            val service = SupportCenterService(origin = server.origin)
+            service.board(product = "cook")
+            assertEquals("/api/v1/feedback?product=cook", lastBoardPath)
+
+            // Guest tickets load sets null without error
+            val controller = SupportCenterController(
+                accounts = AccountStore(),
+                service = service,
+                scope = this,
+            )
+            controller.load(SupportDestination.TICKETS)
+            assertNull(controller.tickets.value)
+            assertNull(controller.error.value)
+            assertTrue(controller.hasLoaded.value)
+
+            // Submit with diagnostics fails attachment -> retry succeeds -> identityChanged clears
+            controller.load(SupportDestination.COMPOSE)
+            val frozen = FeedbackDiagnostics.freeze(
+                version = "1.0.0",
+                build = "1",
+                events = listOf(FeedbackDiagnostics.Event("app.launched", System.currentTimeMillis() - 1_000L)),
+            )!!
+            controller.submit(
+                product = "cook",
+                category = "problem",
+                description = "反馈需要附带诊断日志排查",
+                diagnostics = frozen,
+            )
+            assertEquals("fb_d1", controller.receipt.value?.id)
+            assertEquals(DiagnosticAttachmentState.FAILED, controller.diagnosticAttachmentState.value)
+            assertTrue(controller.canRetryDiagnosticAttachment.value)
+
+            diagShouldFail = false
+            controller.retryDiagnosticAttachment()
+            assertEquals(DiagnosticAttachmentState.ATTACHED, controller.diagnosticAttachmentState.value)
+            assertFalse(controller.canRetryDiagnosticAttachment.value)
+            assertEquals(2, diagPathCalls.size)
+
+            controller.identityChanged()
+            assertEquals(DiagnosticAttachmentState.NONE, controller.diagnosticAttachmentState.value)
+            assertFalse(controller.canRetryDiagnosticAttachment.value)
+            assertNull(controller.tickets.value)
+
+            // Account ticket listing & openAccountTicket cookie checks
+            val accountAccess = `fun`.yunle.apps.support.SupportAccess(
+                userID = "user_1",
+                csrfToken = "csrf_1",
+                cookies = listOf(
+                    `fun`.yunle.apps.support.SupportHttpCookie(
+                        name = SupportCenterService.SESSION_COOKIE_NAME,
+                        value = "sess_ok",
+                        isSecure = true,
+                        isHttpOnly = true,
+                    ),
+                ),
+            )
+            val page = service.tickets(access = accountAccess)
+            assertEquals(1, page.items.size)
+            assertEquals("tk_acc_1", page.items.first().id)
+
+            val ticketClient = SupportTicketClient(origin = server.origin)
+            val opened = ticketClient.openAccountTicket("tk_acc_1", accountAccess.cookies)
+            assertEquals("tk_acc_1", opened.detail.ticket.id)
+
+            try {
+                ticketClient.openAccountTicket("tk_acc_1", accountAccess.cookies + accountAccess.cookies)
+                fail("Expected EXPIRED when multiple session cookies provided")
+            } catch (e: SupportTicketException) {
+                assertEquals(SupportTicketError.EXPIRED, e.error)
+            }
+            try {
+                ticketClient.openAccountTicket("tk_acc_1", emptyList())
+                fail("Expected EXPIRED when no session cookie provided")
+            } catch (e: SupportTicketException) {
+                assertEquals(SupportTicketError.EXPIRED, e.error)
+            }
+        }
+    }
+
+    @Test
+    fun helpCatalogFiltersAcrossGuidesTopicsAndFaqs() {
+        val full = HelpCatalog.filter("")
+        assertEquals(4, full.visualGuides.size)
+        assertEquals(7, full.guideTopics.size)
+        assertEquals(7, full.faqs.size)
+        assertFalse(full.isEmpty)
+
+        val multiToken = HelpCatalog.filter("深色 夜空")
+        assertTrue(multiToken.faqs.any { it.id == "appearance" })
+        assertTrue(multiToken.guideTopics.any { it.id == "settings" })
+
+        val none = HelpCatalog.filter("完全不存在的关键词xyz999")
+        assertTrue(none.isEmpty)
     }
 }

@@ -258,6 +258,10 @@ object YunleContainer {
                     aiHistory.activate(activeId)
                     shareHistory.activate(activeId)
                     diagLogs.activateAccount(activeId)
+                    diagLogs.record(
+                        `fun`.yunle.apps.diagnostics.DiagnosticLogLevel.INFO,
+                        "account.scope.activated",
+                    )
                     diagUploads?.identityChanged()
                     coordinator?.identityChanged()
                     if (::legacyImportStore.isInitialized) legacyImportStore.identityChanged()

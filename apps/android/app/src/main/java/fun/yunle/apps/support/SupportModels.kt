@@ -21,8 +21,9 @@ import kotlin.math.roundToInt
 
 internal enum class SupportDestination(val title: String) {
     COMPOSE("在线反馈"),
-    REPORTS("我的举报"),
+    TICKETS("我的工单"),
     BOARD("需求墙"),
+    REPORTS("我的举报"),
     MANAGE("反馈管理"),
 }
 
@@ -559,6 +560,23 @@ internal data class SupportTicketDetail(
                 "closed" -> "已关闭"
                 else -> status
             }
+
+        companion object {
+            fun fromJson(ticketObj: JSONObject): Ticket = Ticket(
+                id = ticketObj.readString("id") ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
+                number = ticketObj.readString("number")
+                    ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
+                title = ticketObj.readString("title") ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
+                productId = ticketObj.readString("productId")
+                    ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
+                status = ticketObj.readString("status")
+                    ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
+                createdAt = ticketObj.readString("createdAt")
+                    ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
+                updatedAt = ticketObj.readString("updatedAt")
+                    ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
+            )
+        }
     }
 
     data class Message(
@@ -575,20 +593,7 @@ internal data class SupportTicketDetail(
         fun fromJson(json: JSONObject): SupportTicketDetail {
             val ticketObj = json.optJSONObject("ticket")
                 ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE)
-            val ticket = Ticket(
-                id = ticketObj.readString("id") ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
-                number = ticketObj.readString("number")
-                    ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
-                title = ticketObj.readString("title") ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
-                productId = ticketObj.readString("productId")
-                    ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
-                status = ticketObj.readString("status")
-                    ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
-                createdAt = ticketObj.readString("createdAt")
-                    ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
-                updatedAt = ticketObj.readString("updatedAt")
-                    ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE),
-            )
+            val ticket = Ticket.fromJson(ticketObj)
             val arr = json.optJSONArray("messages")
                 ?: throw SupportTicketException(SupportTicketError.INVALID_RESPONSE)
             if (arr.length() > 1000) throw SupportTicketException(SupportTicketError.INVALID_RESPONSE)
@@ -784,6 +789,89 @@ internal object SupportUrlRules {
             "https" -> 443
             "http" -> 80
             else -> -1
+        }
+    }
+}
+
+/** Validated Support Center navigation link. Guest capability tokens stay in the browser. */
+internal sealed class SupportLink {
+    data class Compose(val product: String?) : SupportLink()
+    data class Board(val product: String?) : SupportLink()
+    data class Tickets(val ticketId: String?) : SupportLink()
+    data class Roadmap(val url: String) : SupportLink()
+
+    companion object {
+        private const val SUPPORT_HOST = "support.yunle.fun"
+        private const val LANDING_HOST = "apps.yunle.fun"
+        private const val LANDING_PREFIX = "/ulink/support"
+        private const val MAX_URL_BYTES = 2048
+
+        fun parse(rawUrl: String?): SupportLink? {
+            val value = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            if (value.toByteArray(Charsets.UTF_8).size > MAX_URL_BYTES) return null
+            val uri = runCatching { URI(value) }.getOrNull() ?: return null
+            if (uri.scheme?.lowercase(Locale.ROOT) != "https" ||
+                uri.rawUserInfo != null ||
+                uri.port !in listOf(-1, 443) ||
+                uri.rawFragment != null
+            ) {
+                return null
+            }
+            val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+            val rawPath = uri.rawPath.orEmpty()
+            val direct = host == SUPPORT_HOST
+            val path = if (direct) {
+                rawPath
+            } else {
+                if (host != LANDING_HOST || !rawPath.startsWith("$LANDING_PREFIX/")) return null
+                rawPath.removePrefix(LANDING_PREFIX)
+            }
+            val queryItems = parseQuery(uri.rawQuery)
+            val products = queryItems.filter { it.first == "product" }
+            if (products.size > 1) return null
+            val product = products.firstOrNull()?.second?.takeIf { it in SupportProduct.submissionIDs }
+            return when (path) {
+                "/contact" -> Compose(product)
+                "/feedback" -> Board(product)
+                "/roadmap" -> {
+                    val params = mutableListOf<String>()
+                    if (product != null) params.add("product=$product")
+                    if (direct) {
+                        val item = queryItems.firstOrNull { it.first == "item" }?.second
+                        if (item != null && SupportUrlRules.isValidIdentifier(item)) {
+                            params.add("item=$item")
+                        }
+                    }
+                    val querySuffix = if (params.isEmpty()) "" else "?${params.joinToString("&")}"
+                    Roadmap("https://$SUPPORT_HOST/roadmap$querySuffix")
+                }
+                "/tickets" -> Tickets(null)
+                else -> {
+                    if (!direct || !path.startsWith("/tickets/") || uri.rawQuery != null) return null
+                    val ticketId = path.removePrefix("/tickets/")
+                    if (ticketId == "new" || !SupportUrlRules.isValidIdentifier(ticketId)) return null
+                    Tickets(ticketId)
+                }
+            }
+        }
+
+        private fun parseQuery(rawQuery: String?): List<Pair<String, String>> {
+            if (rawQuery.isNullOrEmpty()) return emptyList()
+            return rawQuery.split('&').mapNotNull { entry ->
+                if (entry.isEmpty()) return@mapNotNull null
+                val idx = entry.indexOf('=')
+                val name = runCatching {
+                    URLDecoder.decode(if (idx >= 0) entry.substring(0, idx) else entry, StandardCharsets.UTF_8.name())
+                }.getOrNull() ?: return@mapNotNull null
+                val value = if (idx >= 0) {
+                    runCatching {
+                        URLDecoder.decode(entry.substring(idx + 1), StandardCharsets.UTF_8.name())
+                    }.getOrNull() ?: return@mapNotNull null
+                } else {
+                    ""
+                }
+                name to value
+            }
         }
     }
 }

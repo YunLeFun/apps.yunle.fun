@@ -59,6 +59,18 @@
                     android:scheme="https" />
                 <data
                     android:host="apps.yunle.fun"
+                    android:pathPrefix="/u/"
+                    android:scheme="https" />
+                <data
+                    android:host="yunle.fun"
+                    android:pathPrefix="/u/"
+                    android:scheme="https" />
+                <data
+                    android:host="www.yunle.fun"
+                    android:pathPrefix="/u/"
+                    android:scheme="https" />
+                <data
+                    android:host="apps.yunle.fun"
                     android:pathPrefix="/ulink/support/"
                     android:scheme="https" />
                 <data
@@ -98,6 +110,9 @@
                     android:scheme="yunlefun" />
                 <data
                     android:host="developer"
+                    android:scheme="yunlefun" />
+                <data
+                    android:host="u"
                     android:scheme="yunlefun" />
             </intent-filter>
 

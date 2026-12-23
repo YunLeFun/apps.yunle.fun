@@ -98,6 +98,7 @@ internal fun GamesScreen(
     onManageGameResources: () -> Unit = {},
     offlineReadyGameIds: Set<String> = emptySet(),
     onScanJoin: () -> Unit = {},
+    onOpenFriends: () -> Unit = {},
     onOpenChaosParty: (NativeGame) -> Unit = {},
     onStartChaosLanHost: (NativeGame) -> Unit = {},
 ) {
@@ -227,6 +228,9 @@ internal fun GamesScreen(
                             }
                             FilledTonalButton(onClick = onCreateRoom) {
                                 Text("创建房间")
+                            }
+                            OutlinedButton(onClick = onOpenFriends) {
+                                Text("好友")
                             }
                             OutlinedButton(onClick = onJoinByCode) {
                                 Text("房间号加入")

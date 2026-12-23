@@ -27,6 +27,7 @@ internal data class ScanCandidate(val payload: String, val result: ScanResult) {
                 is NativeDestination.Application -> "云应用"
                 is NativeDestination.Developer -> "作者主页"
                 is NativeDestination.Support -> "支持中心"
+                is NativeDestination.UserProfile -> "用户主页"
             }
             is ScanResult.Website -> URI(result.url).host ?: "网址"
             is ScanResult.Text -> "文本"

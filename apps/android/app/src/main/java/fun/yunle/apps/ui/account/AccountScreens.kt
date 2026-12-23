@@ -128,6 +128,7 @@ internal fun MeScreen(
     onOpenWallet: () -> Unit = {},
     onOpenMyApplications: () -> Unit = {},
     onOpenAssistant: () -> Unit = {},
+    onOpenFriends: () -> Unit = {},
     gameBackConfirmEnabled: Boolean = true,
     onGameBackConfirmChange: (Boolean) -> Unit = {},
     onOpenAppCache: () -> Unit = {},
@@ -379,6 +380,12 @@ internal fun MeScreen(
 
             item(key = "section_services") {
                 MeSectionCard {
+                    MeMenuRow(
+                        title = "好友与游戏邀请",
+                        subtitle = "查看互关好友、最近同玩伙伴与房间邀请",
+                        onClick = onOpenFriends,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     MeMenuRow(
                         title = "钱包与云乐坊会员",
                         subtitle = "查看云币余额、收支明细与会员权益",

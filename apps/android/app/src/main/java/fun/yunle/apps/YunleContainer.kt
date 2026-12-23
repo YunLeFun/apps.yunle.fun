@@ -167,6 +167,8 @@ object YunleContainer {
         private set
     internal lateinit var diagnosticUploadStore: `fun`.yunle.apps.diagnostics.DiagnosticUploadStore
         private set
+    internal lateinit var recentPlaymatesStore: `fun`.yunle.apps.social.RecentPlaymatesStore
+        private set
 
     private val supportScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate,
@@ -183,6 +185,8 @@ object YunleContainer {
     internal val recentRoomService: NativeRecentRoomServing = playRoomClient
     internal val assistantService: AssistantServing = AssistantService()
     internal val walletService: WalletServing = WalletService()
+    internal val roomInviteService: `fun`.yunle.apps.social.RoomInviteServing =
+        `fun`.yunle.apps.social.RoomInviteService()
     internal val publishingService: PublishingServing = PublishingService()
     internal val supportService: `fun`.yunle.apps.support.SupportCenterService by lazy {
         `fun`.yunle.apps.support.SupportCenterService()
@@ -246,6 +250,10 @@ object YunleContainer {
             val diagLogs = `fun`.yunle.apps.diagnostics.DiagnosticLogStore(
                 directory = File(appContext.noBackupFilesDir, "Diagnostics/Logs"),
             )
+            val playmatesStore = `fun`.yunle.apps.social.RecentPlaymatesStore(
+                directory = File(appContext.noBackupFilesDir, "Social/Playmates"),
+            )
+            playmatesStore.activate(null)
             val session = accountSession ?: AccountSession(api = YunleAuthService(), vault = KeystoreAccountVault(appContext))
             var coordinator: HomeSyncCoordinator? = null
             var diagUploads: `fun`.yunle.apps.diagnostics.DiagnosticUploadStore? = null
@@ -253,6 +261,7 @@ object YunleContainer {
                 session = session,
                 accountWillRemove = { removedId ->
                     profilesRepo.retire(removedId)
+                    playmatesStore.removeAccount(removedId)
                 },
                 accountDidRemove = { HostSession.closeAll() },
                 identityDidChange = { activeId ->
@@ -261,6 +270,7 @@ object YunleContainer {
                     gameHistory.activate(activeId)
                     aiHistory.activate(activeId)
                     shareHistory.activate(activeId)
+                    playmatesStore.activate(activeId)
                     diagLogs.activateAccount(activeId)
                     diagLogs.record(
                         `fun`.yunle.apps.diagnostics.DiagnosticLogLevel.INFO,
@@ -272,6 +282,7 @@ object YunleContainer {
                 },
             )
             shareHistory.activate(store.user?.id)
+            playmatesStore.activate(store.user?.id)
             diagLogs.activateAccount(store.user?.id)
             val uploads = `fun`.yunle.apps.diagnostics.DiagnosticUploadStore(
                 accounts = store,
@@ -313,6 +324,7 @@ object YunleContainer {
             sharedFeedbackHistory = shareHistory
             diagnosticLogStore = diagLogs
             diagnosticUploadStore = uploads
+            recentPlaymatesStore = playmatesStore
             accounts = store
             initialized = true
         }

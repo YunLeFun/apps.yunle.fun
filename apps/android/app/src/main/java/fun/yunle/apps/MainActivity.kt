@@ -98,6 +98,8 @@ import `fun`.yunle.apps.ui.games.NativeGameResourcesSheet
 import `fun`.yunle.apps.ui.games.NativeRoomCreationSheet
 import `fun`.yunle.apps.support.SupportDestination
 import `fun`.yunle.apps.support.SupportLink
+import `fun`.yunle.apps.ui.social.FriendDirectorySheet
+import `fun`.yunle.apps.ui.social.SocialProfileSheet
 import `fun`.yunle.apps.ui.support.HelpAndDiagnosticsSheet
 import `fun`.yunle.apps.ui.support.SupportCenterSheet
 import `fun`.yunle.apps.ui.home.HomeBackupsSheet
@@ -219,6 +221,8 @@ class MainActivity : ComponentActivity() {
                 var createRoomInitialGameId by rememberSaveable { mutableStateOf<String?>(null) }
                 var showJoinRoom by rememberSaveable { mutableStateOf(false) }
                 var showGameResources by rememberSaveable { mutableStateOf(false) }
+                var showFriends by rememberSaveable { mutableStateOf(false) }
+                var activeUserProfileId by rememberSaveable { mutableStateOf<String?>(null) }
                 var showAppCacheSettings by rememberSaveable { mutableStateOf(false) }
                 var showAssistant by rememberSaveable { mutableStateOf(false) }
                 var showWallet by rememberSaveable { mutableStateOf(false) }
@@ -613,6 +617,9 @@ class MainActivity : ComponentActivity() {
                         is NativeDestination.Support -> {
                             openSupportLink(destination.link)
                         }
+                        is NativeDestination.UserProfile -> {
+                            activeUserProfileId = destination.id
+                        }
                     }
                 }
 
@@ -761,6 +768,7 @@ class MainActivity : ComponentActivity() {
                                 onManageGameResources = { showGameResources = true },
                                 offlineReadyGameIds = offlineReadyGameIds,
                                 onScanJoin = { showScanOrLink = true },
+                                onOpenFriends = { showFriends = true },
                                 onOpenChaosParty = ::openChaosParty,
                                 onStartChaosLanHost = ::openChaosLanHost,
                             )
@@ -848,6 +856,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenWallet = { showWallet = true },
                                 onOpenMyApplications = { showMyApplications = true },
                                 onOpenAssistant = { showAssistant = true },
+                                onOpenFriends = { showFriends = true },
                                 gameBackConfirmEnabled = gameBackConfirmEnabled,
                                 onGameBackConfirmChange = YunleContainer.preferences::setGameBackConfirmEnabled,
                                 onOpenAppCache = { showAppCacheSettings = true },
@@ -1045,6 +1054,35 @@ class MainActivity : ComponentActivity() {
                         ApplicationShareCatalogSheet(
                             apps = (uiState.feed as? CatalogFeedState.Loaded)?.apps.orEmpty(),
                             onDismiss = { showShareCatalog = false },
+                        )
+                    }
+
+                    if (showFriends) {
+                        FriendDirectorySheet(
+                            accounts = YunleContainer.accounts,
+                            service = YunleContainer.roomInviteService,
+                            recentPlaymates = YunleContainer.recentPlaymatesStore,
+                            nativeGames = nativeGames,
+                            onJoinRoom = ::openGameRoom,
+                            onOpenProfile = { id -> activeUserProfileId = id },
+                            onNavigateToMe = {
+                                showFriends = false
+                                selectedTab = AppTab.ME
+                            },
+                            onDismiss = { showFriends = false },
+                        )
+                    }
+
+                    activeUserProfileId?.let { targetUserId ->
+                        SocialProfileSheet(
+                            identifier = targetUserId,
+                            accounts = YunleContainer.accounts,
+                            service = YunleContainer.roomInviteService,
+                            onNavigateToMe = {
+                                activeUserProfileId = null
+                                selectedTab = AppTab.ME
+                            },
+                            onDismiss = { activeUserProfileId = null },
                         )
                     }
 
@@ -1565,6 +1603,7 @@ private fun IncomingDestinationDialog(
         }
 
         is NativeDestination.Support -> Unit
+        is NativeDestination.UserProfile -> Unit
 
     }
 }

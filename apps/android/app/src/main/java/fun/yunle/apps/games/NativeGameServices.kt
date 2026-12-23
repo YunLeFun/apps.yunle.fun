@@ -307,6 +307,11 @@ internal interface NativeRoomCreating {
 
     suspend fun roomCapacityStatus(identity: AuthorizedAccount): NativeRoomCapacityStatus =
         NativeRoomCapacityStatus.STANDARD
+
+    suspend fun playmates(
+        inviteCode: String,
+        identity: AuthorizedAccount,
+    ): List<`fun`.yunle.apps.social.Playmate> = emptyList()
 }
 
 internal interface NativeRecentRoomServing {
@@ -437,6 +442,41 @@ internal class NativeRoomCreationService(
                 throw NativeRoomCreationException(NativeRoomCreationError.INVALID_RESPONSE)
             }
             return intent
+        } finally {
+            withContext(NonCancellable) {
+                runCatching {
+                    sendJson(
+                        urlString = "${apiOrigin.trimEnd('/')}/v1/session",
+                        method = "DELETE",
+                        body = null,
+                        cookie = sessionCookie,
+                    )
+                }
+            }
+        }
+    }
+
+    override suspend fun playmates(
+        inviteCode: String,
+        identity: AuthorizedAccount,
+    ): List<`fun`.yunle.apps.social.Playmate> {
+        if (!NativeGameRoomIntent.validCode(inviteCode)) return emptyList()
+        val sessionCookie = exchangeSession(identity)
+        return try {
+            val payload = JSONObject()
+                .put("inviteCode", inviteCode)
+                .put("includePlaymates", "true")
+                .toString()
+            val (json, _) = sendJson(
+                urlString = "${apiOrigin.trimEnd('/')}/v1/rooms/availability",
+                method = "POST",
+                body = payload,
+                cookie = sessionCookie,
+            )
+            if (json.opt("ok") != true || json.opt("available") != true) return emptyList()
+            val arr = json.optJSONArray("playmates") ?: return emptyList()
+            if (arr.length() > 7) return emptyList()
+            `fun`.yunle.apps.social.Playmate.listFromJsonArray(arr)
         } finally {
             withContext(NonCancellable) {
                 runCatching {

@@ -36,6 +36,7 @@ overrides:
   cross-spawn@<7: ^6.0.7
   cross-spawn@>=7.0.0 <7.1.2: ^7.1.2
   defu: ^6.1.7 # 原型污染（@nuxt/devtools > @nuxt/kit）
+  es-toolkit: ^1.53.1 # GHSA-template-injection（@electron-forge/multi-logger > ink）
   esbuild@>=0.27.3 <0.28.1: ^0.28.2 # Windows 开发服务器任意文件读取
   fast-uri: ^3.1.9 # 路径穿越 / host 混淆（unocss webpack > ajv）
   flatted: ^3.4.4 # 原型污染 / DoS（eslint flat-cache）
@@ -58,6 +59,7 @@ overrides:
   picomatch@<2.3.2: ^2.3.2 # ReDoS（workbox 链）
   picomatch@>=4.0.0 <4.0.5: ^4.0.7 # ReDoS / fdir peer（typescript-eslint、Nuxt 链）
   postcss: ^8.5.32 # source map 路径穿越 / CSS stringify XSS（vite）
+  postcss-selector-parser: ^7.1.8 # 选择器解析二次复杂度 DoS（eslint-plugin-vue）
   protobufjs: ^7.6.6 # critical 任意代码执行（腾讯云 SDK）
   qs: ^6.17.1 # DoS
   semver@<7.0.0: '>=7.7.4'

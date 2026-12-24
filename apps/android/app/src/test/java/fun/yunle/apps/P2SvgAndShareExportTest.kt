@@ -52,6 +52,23 @@ class P2SvgAndShareExportTest {
         """.trimIndent()
         assertTrue(SvgResourcePolicy.accepts(svg.toByteArray()))
         assertTrue(SvgResourcePolicy.accepts("<svg><use href='#later'/><defs><g id='later'/></defs></svg>".toByteArray()))
+        val homeMaskedSvg = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+              <defs>
+                <mask id="home-app-cloud-gate">
+                  <rect width="64" height="64" fill="#000"/>
+                  <circle cx="32" cy="30.6" r="15.2" fill="#FFF"/>
+                  <circle cx="18.8" cy="36.2" r="9.8" fill="#FFF"/>
+                  <circle cx="45.2" cy="36.2" r="9.8" fill="#FFF"/>
+                  <rect x="18.8" y="35.8" width="26.4" height="10.2" fill="#FFF"/>
+                  <path d="M27.9 46v-.95a9.05 9.05 0 1 1 8.2 0V46h-8.2Z" fill="#000"/>
+                </mask>
+              </defs>
+              <rect width="64" height="64" fill="#EFF6FF"/>
+              <rect x="8" y="12" width="48" height="36" fill="#2563EB" mask="url(#home-app-cloud-gate)"/>
+            </svg>
+        """.trimIndent()
+        assertTrue(SvgResourcePolicy.accepts(homeMaskedSvg.toByteArray()))
     }
 
     @Test

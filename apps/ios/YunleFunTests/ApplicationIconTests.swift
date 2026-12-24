@@ -18,6 +18,44 @@ final class ApplicationIconTests: XCTestCase {
         XCTAssertEqual(support.iconCandidates(dark: false).first?.url.absoluteString, CatalogIconAssets.byOrigin["https://support.yunle.fun"]?.url)
         XCTAssertEqual(support.iconCandidates(dark: true).first?.role, .appIcon)
     }
+    func testBuiltInYunHomeResolvesRegisteredWebsiteIconAndRendersMaskedSVG() throws {
+        let asset = try XCTUnwrap(CatalogIconAssets.byOrigin["https://home.yunle.fun"])
+        XCTAssertEqual(asset.role, .appIcon)
+        XCTAssertEqual(asset.revision.count, 64)
+        let yunHome = CloudApplication(id: "yun-home", name: "Yun Home", slug: "yun-home",
+            websiteUrl: "https://home.yunle.fun/", emoji: "🏠", isOfficial: true)
+        XCTAssertEqual(yunHome.iconCandidates(dark: false).first?.url.absoluteString, asset.url)
+        XCTAssertEqual(yunHome.iconCandidates(dark: false).first?.role, .appIcon)
+        XCTAssertEqual(yunHome.iconCandidates(dark: true).first?.url.absoluteString, asset.url)
+
+        let homeSVG = Data(##"""
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+          <defs>
+            <mask id="home-app-cloud-gate">
+              <rect width="64" height="64" fill="#000"/>
+              <circle cx="32" cy="30.6" r="15.2" fill="#FFF"/>
+              <circle cx="18.8" cy="36.2" r="9.8" fill="#FFF"/>
+              <circle cx="45.2" cy="36.2" r="9.8" fill="#FFF"/>
+              <rect x="18.8" y="35.8" width="26.4" height="10.2" fill="#FFF"/>
+              <path d="M27.9 46v-.95a9.05 9.05 0 1 1 8.2 0V46h-8.2Z" fill="#000"/>
+            </mask>
+          </defs>
+          <rect width="64" height="64" fill="#EFF6FF"/>
+          <rect x="8" y="12" width="48" height="36" fill="#2563EB" mask="url(#home-app-cloud-gate)"/>
+        </svg>
+        """##.utf8)
+        let image = try ApplicationImageDecoder.decode(homeSVG, maximumPixelSize: 256).image
+        XCTAssertEqual(image.width, 256); XCTAssertEqual(image.height, 256)
+        let corner = try pixel(image, x: 8, y: 8)
+        XCTAssertGreaterThan(corner[0], 230); XCTAssertGreaterThan(corner[1], 240); XCTAssertGreaterThan(corner[2], 250)
+        for pt in [(128, 80), (75, 145)] {
+            let lobe = try pixel(image, x: pt.0, y: pt.1)
+            XCTAssertLessThan(lobe[0], 50); XCTAssertTrue((85...115).contains(lobe[1])); XCTAssertGreaterThan(lobe[2], 220)
+        }
+        let gate = try pixel(image, x: 128, y: 150)
+        XCTAssertGreaterThan(gate[0], 230); XCTAssertGreaterThan(gate[1], 240); XCTAssertGreaterThan(gate[2], 250)
+    }
+
     func testWebsiteIconFallbackRespectsConfiguredArtworkAndExactOrigin() {
         let app = CloudApplication(id: "support", name: "支持中心", websiteUrl: "https://support.yunle.fun/",
             logo: "https://example.test/custom.svg", iconAssets: .init(appIcon: .init(src: "https://example.test/app.png")))

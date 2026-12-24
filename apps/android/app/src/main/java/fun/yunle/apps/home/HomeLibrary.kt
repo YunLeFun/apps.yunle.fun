@@ -104,7 +104,7 @@ internal data class HomeLibrarySnapshot(
                 category = "生活方式",
                 emoji = "🏠",
                 launchUrl = "https://home.yunle.fun/",
-                logo = null,
+                logo = CatalogWebsiteIcons.byOrigin["https://home.yunle.fun"],
                 themeColor = null,
                 trustedHosts = emptyList(),
                 immersive = false,

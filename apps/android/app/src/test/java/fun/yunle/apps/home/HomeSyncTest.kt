@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -427,6 +428,8 @@ class HomeSyncTest {
         assertEquals("https://ai-sfc.yunle.fun/", snap.applications[0].launchUrl)
         assertEquals("Yun Home", snap.applications[1].name)
         assertEquals("https://home.yunle.fun/", snap.applications[1].launchUrl)
+        assertNotNull(snap.applications[1].logo)
+        assertEquals(CatalogWebsiteIcons.byOrigin["https://home.yunle.fun"], snap.applications[1].logo)
         assertEquals("应用 ai-sfc", snap.dockApplications[0].name)
 
         // Removing via catalogApp (whose id is hex ID) removes both marketShortName & slug refs

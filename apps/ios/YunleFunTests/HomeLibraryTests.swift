@@ -49,6 +49,8 @@ final class HomeLibraryTests: XCTestCase {
         XCTAssertEqual(home.launchURL?.absoluteString, "https://home.yunle.fun/")
         XCTAssertTrue(home.canOpenAsGuest)
         XCTAssertEqual(home.homeKey, "yun-home")
+        XCTAssertEqual(home.iconCandidates(dark: false).first?.url.absoluteString, CatalogIconAssets.byOrigin["https://home.yunle.fun"]?.url)
+        XCTAssertEqual(home.iconCandidates(dark: false).first?.role, .appIcon)
         XCTAssertEqual(library.snapshot.recentApplications.first, home)
         XCTAssertEqual(library.snapshot.configuration, configuration)
         XCTAssertFalse(library.snapshot.hasPendingChanges)

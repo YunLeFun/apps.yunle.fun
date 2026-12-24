@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { catalogURL, readDesktopAssets, readOnlineCatalog, readWebsiteAssets, renderDesktopAssets, renderNativeAssets } from '../../scripts/sync-catalog-icons.mjs'
+import { catalogURL, readDesktopAssets, readOnlineCatalog, readWebsiteAssets, renderAndroidWebsiteAssets, renderDesktopAssets, renderNativeAssets } from '../../scripts/sync-catalog-icons.mjs'
 
 function asset(slug = 'cook', version = 'v2') {
   return { slug, desktopAsset: { kind: 'official', usage: 'desktop-selected', version, thumbnail: {
@@ -20,6 +20,7 @@ describe('central icon catalog sync', () => {
     const source = JSON.stringify({ schemaVersion: 1, assets: [selected], websiteIcons: [website] })
     expect(readWebsiteAssets(source)).toEqual([website])
     expect(renderNativeAssets(source)).toContain('"https://admin.yunle.fun": WebsiteAsset(url: "https://icons.yunle.fun/products/brand/app-icon.svg", role: .appIcon')
+    expect(renderAndroidWebsiteAssets(source)).toContain('"https://admin.yunle.fun" to "https://icons.yunle.fun/products/brand/app-icon.svg",')
     for (const patch of [{ origin: 'https://admin.yunle.fun/path' }, { url: 'https://example.com/brand-app-icon.svg' }, { icon: 'bad' }, { sha256: 'bad' }]) {
       expect(() => readWebsiteAssets(JSON.stringify({ websiteIcons: [{ ...website, ...patch }] }))).toThrow()
     }

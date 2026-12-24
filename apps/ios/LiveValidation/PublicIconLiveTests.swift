@@ -11,7 +11,7 @@ final class PublicIconLiveTests: XCTestCase {
     func testRegisteredWebsiteIconsLoadFromTheOnlineRegistry() async throws {
         let manifest = try await CatalogIconService().manifest()
         let pipeline = ApplicationImagePipeline()
-        for origin in ["https://admin.yunle.fun", "https://support.yunle.fun"] {
+        for origin in ["https://admin.yunle.fun", "https://home.yunle.fun", "https://support.yunle.fun"] {
             let asset = try XCTUnwrap(manifest.websiteIcons[origin], "The central online registry must contain this site")
             let app = CloudApplication(id: "private", name: "工坊应用", websiteUrl: origin + "/app", audience: "workshop", accessWorkshopID: "ABC234")
             let candidates = app.iconCandidates(dark: false, websites: manifest.websiteIcons)
@@ -22,6 +22,9 @@ final class PublicIconLiveTests: XCTestCase {
             attachment.name = "registered-website-" + (URL(string: origin)?.host ?? "site")
             attachment.lifetime = .keepAlways; add(attachment)
         }
+        let homeAsset = try XCTUnwrap(manifest.websiteIcons["https://home.yunle.fun"])
+        let yunHome = CloudApplication(id: "yun-home", name: "Yun Home", slug: "yun-home", websiteUrl: "https://home.yunle.fun/", emoji: "🏠", isOfficial: true)
+        XCTAssertEqual(yunHome.iconCandidates(dark: false, websites: manifest.websiteIcons).first?.url.absoluteString, homeAsset.url)
     }
     private func iconAttachment(_ image: CGImage) -> XCTAttachment {
         #if os(macOS)

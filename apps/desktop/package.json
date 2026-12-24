@@ -4,7 +4,7 @@
   "type": "module",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@11.28.10",
+  "packageManager": "pnpm@12.30.1",
   "description": "云乐坊桌面客户端：共享应用目录与隔离 Web 应用",
   "author": {
     "name": "YunYouJun",

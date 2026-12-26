@@ -18,11 +18,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -72,6 +72,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -103,7 +105,10 @@ internal fun CatalogScreen(
     homeInstalledIds: Set<String> = emptySet(),
     activeUser: AccountUser? = null,
     onQueryChange: (String) -> Unit,
-    onCategoryChange: (String) -> Unit = {},
+    onCategoryChange: (String) -> Unit,
+    onToggleOfficial: () -> Unit,
+    onToggleSort: () -> Unit,
+    onResetFilters: () -> Unit,
     onSaveScrollPosition: (Int, Int) -> Unit,
     onRetry: () -> Unit,
     onCancelLoad: () -> Unit = {},
@@ -124,13 +129,11 @@ internal fun CatalogScreen(
         initialFirstVisibleItemIndex = initialListIndex,
         initialFirstVisibleItemScrollOffset = initialListOffset,
     )
-    var previousQuery by rememberSaveable { mutableStateOf(uiState.query) }
-    var previousCategory by rememberSaveable { mutableStateOf(uiState.selectedCategory) }
-
-    LaunchedEffect(uiState.query, uiState.selectedCategory) {
-        if (previousQuery != uiState.query || previousCategory != uiState.selectedCategory) {
-            previousQuery = uiState.query
-            previousCategory = uiState.selectedCategory
+    val filters = listOf(uiState.query, uiState.selectedCategory, uiState.officialOnly, uiState.sortByName)
+    var previousFilters by rememberSaveable { mutableStateOf(filters) }
+    LaunchedEffect(filters) {
+        if (previousFilters != filters) {
+            previousFilters = filters
             listState.scrollToItem(0)
         }
     }
@@ -188,7 +191,7 @@ internal fun CatalogScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .imePadding(),
+                .consumeWindowInsets(innerPadding),
         ) { compact ->
             uiState.minimizedAppName?.let { minimizedName ->
                 ResumeSessionBanner(
@@ -199,18 +202,12 @@ internal fun CatalogScreen(
             }
 
             WorkshopSearchHeader(
-                query = uiState.query,
+                uiState = uiState,
                 compact = compact,
-                categories = uiState.availableCategories,
-                selectedCategory = uiState.selectedCategory,
-                showCategories = uiState.feed is CatalogFeedState.Loaded &&
-                    uiState.availableCategories.size > 1 && (!compact || uiState.query.isBlank()),
                 onQueryChange = onQueryChange,
-                onCategoryChange = { category ->
-                    keyboardController?.hide()
-                    focusManager.clearFocus()
-                    onCategoryChange(category)
-                },
+                onCategoryChange = onCategoryChange,
+                onToggleOfficial = onToggleOfficial,
+                onToggleSort = onToggleSort,
                 onSearchSubmit = {
                     keyboardController?.hide()
                     focusManager.clearFocus()
@@ -232,6 +229,15 @@ internal fun CatalogScreen(
                     }
                 }
 
+                CatalogFeedState.Cancelled -> {
+                    CatalogStatusMessage(
+                        message = "已取消加载。",
+                        actionLabel = "重新加载",
+                        onAction = onRetry,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                }
+
                 CatalogFeedState.Error -> {
                     CatalogStatusMessage(
                         message = "暂时无法加载应用，请检查网络。",
@@ -246,33 +252,28 @@ internal fun CatalogScreen(
                 is CatalogFeedState.Loaded -> {
                     val matches = uiState.filteredApps
                     if (matches.isEmpty()) {
-                        val hasQuery = uiState.query.isNotBlank()
-                        val hasCategory = uiState.selectedCategory != CatalogViewModel.CATEGORY_ALL
+                        val queryOnly = uiState.query.isNotBlank() && !uiState.officialOnly &&
+                            uiState.selectedCategory == CatalogViewModel.CATEGORY_ALL && !uiState.sortByName
                         CatalogStatusMessage(
-                            message = if (hasQuery || hasCategory) "没有找到符合条件的应用。" else "暂无可用应用。",
+                            message = if (uiState.hasFilters) "没有找到符合条件的应用。" else "暂无可用应用。",
                             actionLabel = when {
-                                hasQuery -> "清除搜索"
-                                hasCategory -> "显示全部"
+                                queryOnly -> "清除搜索"
+                                uiState.hasFilters -> "显示全部"
                                 else -> "刷新"
                             },
                             onAction = {
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
-                                when {
-                                    hasQuery -> onQueryChange("")
-                                    hasCategory -> onCategoryChange(CatalogViewModel.CATEGORY_ALL)
-                                    else -> onRetry()
-                                }
+                                if (uiState.hasFilters) onResetFilters() else onRetry()
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
                         )
                     } else {
-                        val isBrowsingAll = uiState.query.isBlank() &&
-                            uiState.selectedCategory == CatalogViewModel.CATEGORY_ALL
-                        val spotlightApps = remember(matches) {
-                            pickSpotlightApps(matches)
+                        val isBrowsingAll = !uiState.hasFilters
+                        val spotlightApps = remember(matches, isBrowsingAll) {
+                            if (isBrowsingAll) pickSpotlightApps(matches) else emptyList()
                         }
 
                         LazyColumn(
@@ -309,16 +310,17 @@ internal fun CatalogScreen(
                                             uiState.query.isNotBlank() -> "搜索结果 · ${matches.size}"
                                             uiState.selectedCategory != CatalogViewModel.CATEGORY_ALL ->
                                                 "${uiState.selectedCategory} · ${matches.size}"
+                                            uiState.hasFilters -> "筛选结果 · ${matches.size}"
                                             else -> "热门榜单 · ${matches.size}"
                                         },
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.semantics { heading() },
+                                        modifier = Modifier.weight(1f).semantics { heading() },
                                     )
-                                    if (uiState.selectedCategory != CatalogViewModel.CATEGORY_ALL) {
+                                    if (uiState.hasFilters) {
                                         TextButton(
-                                            onClick = { onCategoryChange(CatalogViewModel.CATEGORY_ALL) },
+                                            onClick = onResetFilters,
                                         ) {
                                             Text(text = "显示全部")
                                         }
@@ -330,8 +332,7 @@ internal fun CatalogScreen(
                                 items = matches,
                                 key = { _, app -> app.id },
                             ) { index, app ->
-                                val isSelected = selectedAppId != null &&
-                                    (selectedAppId == app.id || selectedAppId == app.key)
+                                val isSelected = selectedAppId == app.id
                                 val isInHome = homeInstalledIds.contains(app.id) ||
                                     homeInstalledIds.contains(app.key) ||
                                     homeInstalledIds.contains(app.homeKey)
@@ -448,15 +449,15 @@ private fun CatalogContentLayout(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun WorkshopSearchHeader(
-    query: String,
+    uiState: CatalogUiState,
     compact: Boolean,
-    categories: List<String>,
-    selectedCategory: String,
-    showCategories: Boolean,
     onQueryChange: (String) -> Unit,
     onCategoryChange: (String) -> Unit,
+    onToggleOfficial: () -> Unit,
+    onToggleSort: () -> Unit,
     onSearchSubmit: () -> Unit,
 ) {
+    val query = uiState.query
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -536,7 +537,7 @@ private fun WorkshopSearchHeader(
             }
         }
 
-        if (showCategories) {
+        if (uiState.feed is CatalogFeedState.Loaded && uiState.feed.apps.isNotEmpty() && !compact) {
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -544,17 +545,27 @@ private fun WorkshopSearchHeader(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(
-                    items = categories,
-                    key = { it },
-                ) { category ->
-                    val isSelected = selectedCategory == category
+                item {
                     FilterChip(
-                        selected = isSelected,
-                        onClick = { onCategoryChange(category) },
+                        selected = uiState.officialOnly,
+                        onClick = { onSearchSubmit(); onToggleOfficial() },
+                        label = { Text("仅看官方") },
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = uiState.sortByName,
+                        onClick = { onSearchSubmit(); onToggleSort() },
+                        label = { Text("按名称") },
+                    )
+                }
+                items(uiState.categoryCounts.keys.toList(), key = { it }) { category ->
+                    FilterChip(
+                        selected = uiState.selectedCategory == category,
+                        onClick = { onSearchSubmit(); onCategoryChange(category) },
                         label = {
                             Text(
-                                text = category,
+                                text = "$category · ${uiState.categoryCounts.getValue(category)}",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -992,6 +1003,15 @@ internal fun DetailScreen(
                     }
                 }
 
+                CatalogFeedState.Cancelled -> {
+                    CatalogStatusMessage(
+                        message = "已取消加载。",
+                        actionLabel = "重新加载",
+                        onAction = onRetry,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                }
+
                 CatalogFeedState.Error -> {
                     CatalogStatusMessage(
                         message = fallbackApp?.let { "${it.name} · ${it.author}\n本机缓存，联网刷新后可查看最新详情。" }
@@ -1078,14 +1098,23 @@ internal fun DetailScreen(
 
                             DetailStatsStrip(app = app)
 
-                            if (app.launchUrl != null) {
+                            if (app.isUnavailable) {
+                                Text("这个应用暂不可用。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else if (app.launchUrl != null) {
                                 Button(
                                     onClick = { onLaunchApp(app) },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .defaultMinSize(minHeight = 48.dp),
                                 ) {
-                                    Text(text = "试用")
+                                    Text(text = if (app.canTryAsGuest && !isInHome) "试用" else "打开")
+                                }
+                            } else if (onAcquireApp != null) {
+                                Button(
+                                    onClick = { onAcquireApp(app) },
+                                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text("获取与权益")
                                 }
                             } else {
                                 Surface(
@@ -1099,87 +1128,6 @@ internal fun DetailScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(14.dp),
                                     )
-                                }
-                            }
-
-                            if (onToggleHome != null) {
-                                FilledTonalButton(
-                                    onClick = { onToggleHome(app) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text(text = if (isInHome) "已在云居 · 点击移出" else "加入云居")
-                                }
-                            }
-
-                            if (BuildConfig.EXTERNAL_DIGITAL_PURCHASES_ENABLED ||
-                                (!app.requiresMembership && app.coinCost == 0)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { onOpenWebDetails(app) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text(text = "网页详情")
-                                }
-                            }
-
-                            if (onOpenAppData != null && app.launchUrl != null) {
-                                OutlinedButton(
-                                    onClick = { onOpenAppData(app) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text(text = "应用数据")
-                                }
-                            }
-
-                            if (app.launchUrl == null && onAcquireApp != null) {
-                                OutlinedButton(
-                                    onClick = { onAcquireApp(app) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 48.dp),
-                                ) {
-                                    Text(text = "获取与权益")
-                                }
-                            }
-
-                            val canShareApp = onShareApp != null && ApplicationShareExporter.publicUrlOrNull(app) != null
-                            if (canShareApp) {
-                                val context = androidx.compose.ui.platform.LocalContext.current
-                                TextButton(onClick = { `fun`.yunle.apps.SearchWidget.pin(context, app) }) {
-                                    Text("添加到系统桌面")
-                                }
-                            }
-                            if (onOpenReviews != null || canShareApp) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    if (onOpenReviews != null) {
-                                        OutlinedButton(
-                                            onClick = { onOpenReviews(app) },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text(text = "评分与评价")
-                                        }
-                                    }
-                                    if (canShareApp) {
-                                        OutlinedButton(
-                                            onClick = { onShareApp(app) },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .defaultMinSize(minHeight = 48.dp),
-                                        ) {
-                                            Text(text = "分享")
-                                        }
-                                    }
                                 }
                             }
 
@@ -1234,6 +1182,76 @@ internal fun DetailScreen(
                                     }
                                 }
                             }
+
+                            if (!app.isUnavailable && onToggleHome != null) {
+                                FilledTonalButton(
+                                    onClick = { onToggleHome(app) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text(text = if (isInHome) "已在云居 · 点击移出" else "加入云居")
+                                }
+                            }
+
+                            if (BuildConfig.EXTERNAL_DIGITAL_PURCHASES_ENABLED ||
+                                (!app.requiresMembership && app.coinCost == 0)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onOpenWebDetails(app) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text(text = "网页详情")
+                                }
+                            }
+
+                            if (onOpenAppData != null && app.launchUrl != null) {
+                                OutlinedButton(
+                                    onClick = { onOpenAppData(app) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp),
+                                ) {
+                                    Text(text = "应用数据")
+                                }
+                            }
+
+                            val canShareApp = onShareApp != null && ApplicationShareExporter.publicUrlOrNull(app) != null
+                            if (canShareApp) {
+                                val context = androidx.compose.ui.platform.LocalContext.current
+                                TextButton(onClick = { `fun`.yunle.apps.SearchWidget.pin(context, app) }) {
+                                    Text("添加到系统桌面")
+                                }
+                            }
+                            if (onOpenReviews != null || canShareApp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (onOpenReviews != null) {
+                                        OutlinedButton(
+                                            onClick = { onOpenReviews(app) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp),
+                                        ) {
+                                            Text(text = "评分与评价")
+                                        }
+                                    }
+                                    if (canShareApp) {
+                                        OutlinedButton(
+                                            onClick = { onShareApp(app) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp),
+                                        ) {
+                                            Text(text = "分享")
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1276,7 +1294,11 @@ private fun DetailStatsStrip(app: CatalogApp) {
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
             DetailStatCell(
-                value = if (app.launchUrl != null) "即点即用" else "需登录",
+                value = when {
+                    app.isUnavailable -> "暂不可用"
+                    app.launchUrl != null -> "即点即用"
+                    else -> "需授权"
+                },
                 label = "访问方式",
                 modifier = Modifier.weight(1f),
             )
@@ -1402,6 +1424,7 @@ private fun CatalogStatusMessage(
         ) {
             Text(
                 text = message,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

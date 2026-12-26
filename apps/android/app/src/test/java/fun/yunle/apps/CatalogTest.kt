@@ -50,6 +50,18 @@ class CatalogTest {
     }
 
     @Test
+    fun onlyGuestLaunchesAreTrialsEvenWhenAuthorizedUrlsAreAvailable() {
+        val guest = requireNotNull(CatalogApp.read(record()))
+        assertTrue(guest.canTryAsGuest)
+        assertTrue(!guest.copy(accessWorkshopId = "2345AB").canTryAsGuest)
+        val authorized = requireNotNull(CatalogApp.readScoped(
+            record().put("requiresMembership", true), allowAuthorizedLaunch = true,
+        ))
+        assertTrue(authorized.launchUrl != null)
+        assertTrue(!authorized.canTryAsGuest)
+    }
+
+    @Test
     fun privateAndUnpublishedRecordsNeverEnterTheCatalog() {
         assertNull(CatalogApp.read(record().put("audience", "workshop")))
         assertNull(CatalogApp.read(record().put("publicationStatus", "draft")))

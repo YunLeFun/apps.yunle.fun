@@ -499,8 +499,7 @@ class HostWebViewActivity : AppCompatActivity() {
         val applicationName = appInfo.readString("name")
             ?.takeIf { it.isNotBlank() }
             ?: customTitle.ifBlank { currentUri.host ?: "云乐坊应用" }
-        val applicationKey = (appInfo.readString("slug") ?: appInfo.readString("id"))
-            ?.takeIf { it.isNotBlank() }
+        val applicationKey = appInfo.readString("id")?.takeIf(CatalogApp::validKey)
         AppMenuSheet(
             activity = this,
             content = AppMenuContent(

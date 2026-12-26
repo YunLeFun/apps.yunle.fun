@@ -5,6 +5,8 @@ import `fun`.yunle.apps.ui.catalog.CatalogFeedState
 import `fun`.yunle.apps.ui.catalog.CatalogUiState
 import `fun`.yunle.apps.ui.catalog.CatalogViewModel
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,7 +80,7 @@ class CatalogViewModelTest {
             assertEquals(1, calls.get())
             assertEquals(2, loaded.filteredApps.size)
             assertEquals("cook", loaded.findApp("app_cook")?.key)
-            assertEquals("app_cook", loaded.findApp("cook")?.id)
+            assertEquals("app_cook", loaded.resolvePublicLink("COOK")?.id)
             assertNull(loaded.findApp("missing"))
         } finally {
             scope.cancel()
@@ -135,6 +137,8 @@ class CatalogViewModelTest {
             assertEquals(0, firstVm.savedListIndex)
             assertEquals(0, firstVm.savedListOffset)
 
+            firstVm.updateCategory("生活")
+            firstVm.toggleSort()
             firstVm.saveListPosition(index = 2, offset = 48)
         } finally {
             firstScope.cancel()
@@ -151,6 +155,8 @@ class CatalogViewModelTest {
         try {
             val restored = recreatedVm.awaitState { it.feed is CatalogFeedState.Loaded }
             assertEquals("做菜", restored.query)
+            assertEquals("生活", restored.selectedCategory)
+            assertTrue(restored.sortByName)
             assertEquals(listOf("app_cook"), restored.filteredApps.map { it.id })
             assertEquals(2, recreatedVm.savedListIndex)
             assertEquals(48, recreatedVm.savedListOffset)
@@ -198,20 +204,86 @@ class CatalogViewModelTest {
         )
         try {
             val loaded = viewModel.awaitState { it.feed is CatalogFeedState.Loaded }
-            assertEquals(listOf("全部", "官方出品", "效率", "生活"), loaded.availableCategories)
-
-            viewModel.updateCategory("官方出品")
-            val official = viewModel.awaitState { it.selectedCategory == "官方出品" }
-            assertEquals(listOf("app_cook"), official.filteredApps.map { it.id })
+            assertEquals(mapOf("全部" to 2, "效率" to 1, "生活" to 1), loaded.categoryCounts)
 
             viewModel.updateCategory("效率")
-            val efficiency = viewModel.awaitState { it.selectedCategory == "效率" }
-            assertEquals(listOf("app_notes"), efficiency.filteredApps.map { it.id })
+            viewModel.toggleOfficial()
+            val noMatch = viewModel.awaitState { it.selectedCategory == "效率" && it.officialOnly }
+            assertTrue(noMatch.filteredApps.isEmpty())
+            assertEquals(mapOf("全部" to 1, "生活" to 1, "效率" to 0), noMatch.categoryCounts)
 
-            viewModel.updateCategory("全部")
-            val all = viewModel.awaitState { it.selectedCategory == "全部" }
-            assertEquals(2, all.filteredApps.size)
+            viewModel.updateCategory("生活")
+            val official = viewModel.awaitState { it.selectedCategory == "生活" && it.officialOnly }
+            assertEquals(listOf("app_cook"), official.filteredApps.map { it.id })
+
+            viewModel.updateQuery("笔记")
+            viewModel.toggleSort()
+            val empty = viewModel.awaitState { it.query == "笔记" && it.sortByName }
+            assertEquals(mapOf("全部" to 0, "生活" to 0), empty.categoryCounts)
+            viewModel.saveListPosition(5, 20)
+            viewModel.resetFilters()
+            val all = viewModel.awaitState { !it.hasFilters }
+            assertEquals(mixedApps, all.filteredApps)
+            assertEquals(0, viewModel.savedListIndex)
+            assertEquals(0, viewModel.savedListOffset)
         } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun publicLinksPreferExactIdsAndRejectAmbiguousAliasesAndLegacySlugs() {
+        val (cook, notes) = sampleApps()
+        val state = CatalogUiState(CatalogFeedState.Loaded(listOf(
+            cook.copy(key = notes.id, slug = "old"),
+            notes,
+        )))
+        assertEquals(notes, state.resolvePublicLink(notes.id))
+        assertNull(state.resolvePublicLink("old"))
+        assertNull(state.findApp("notes"))
+        assertNull(state.resolvePublicLink("APP_COOK"))
+        val ambiguous = CatalogUiState(CatalogFeedState.Loaded(listOf(cook, notes.copy(key = "COOK"))))
+        assertNull(ambiguous.resolvePublicLink("cook"))
+        assertEquals(cook, ambiguous.findApp(cook.id))
+    }
+
+    @Test
+    fun nameSortIsOptionalAndDoesNotChangeFeedOrder() {
+        val (cook, notes) = sampleApps()
+        val apps = listOf(cook.copy(name = "Zulu"), notes.copy(name = "Alpha"))
+        val state = CatalogUiState(CatalogFeedState.Loaded(apps))
+        assertEquals(apps.reversed(), state.copy(sortByName = true).filteredApps)
+        assertEquals(apps, state.filteredApps)
+    }
+
+    @Test
+    fun cancelledLoadDoesNotReportNetworkFailureAndCanRetry() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val calls = AtomicInteger()
+        val vm = CatalogViewModel(
+            savedStateHandle = SavedStateHandle(),
+            dataSource = CatalogDataSource {
+                if (calls.incrementAndGet() == 1) {
+                    started.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                    emptyList()
+                } else sampleApps()
+            },
+            ioDispatcher = Dispatchers.IO,
+            minimizedAppFlow = MutableStateFlow(null),
+            scopeOverride = scope,
+        )
+        try {
+            assertTrue(started.await(3, TimeUnit.SECONDS))
+            vm.cancelLoad()
+            vm.awaitState { it.feed == CatalogFeedState.Cancelled }
+            vm.retry()
+            val loaded = vm.awaitState { it.feed is CatalogFeedState.Loaded }
+            assertEquals(sampleApps(), loaded.filteredApps)
+        } finally {
+            release.countDown()
             scope.cancel()
         }
     }

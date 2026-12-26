@@ -596,10 +596,26 @@ class MainActivity : ComponentActivity() {
                         SearchWidget.register(applicationContext)
                     }
                 }
+                var pendingAppLink by rememberSaveable { mutableStateOf<String?>(null) }
+                LaunchedEffect(pendingAppLink, uiState.feed, selectedTab) {
+                    val key = pendingAppLink ?: return@LaunchedEffect
+                    if (selectedTab != AppTab.WORKSHOP) {
+                        pendingAppLink = null
+                    } else if (uiState.feed is CatalogFeedState.Loaded) {
+                        val app = uiState.resolvePublicLink(key)
+                        if (app != null) {
+                            pushDetailRoute(workshopBackStack, app.id)
+                        } else {
+                            Toast.makeText(this@MainActivity, "这个应用暂不可用。", Toast.LENGTH_SHORT).show()
+                        }
+                        pendingAppLink = null
+                    }
+                }
                 val requestedKey = externalDetailRequest
                 LaunchedEffect(requestedKey) {
                     if (requestedKey != null) {
                         selectedTab = AppTab.WORKSHOP
+                        pendingAppLink = null
                         pushDetailRoute(workshopBackStack, requestedKey)
                         externalDetailRequest = null
                     }
@@ -609,7 +625,9 @@ class MainActivity : ComponentActivity() {
                     when (destination) {
                         is NativeDestination.Application -> {
                             selectedTab = AppTab.WORKSHOP
-                            pushDetailRoute(workshopBackStack, destination.key)
+                            showSearch = false
+                            showHistory = false
+                            pendingAppLink = destination.key
                         }
                         is NativeDestination.Workshop -> {
                             activePublicWorkshopId = destination.id
@@ -677,16 +695,17 @@ class MainActivity : ComponentActivity() {
 
                 fun openTransientAppDetail(app: CatalogApp) {
                     if (!appIsVisible(app)) return
-                    transientDetailApps = transientDetailApps + (app.id to app) + (app.key to app)
+                    transientDetailApps = transientDetailApps + (app.id to app)
                     selectedTab = AppTab.WORKSHOP
                     pushDetailRoute(workshopBackStack, app.id)
                 }
 
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val useNavigationRail = maxWidth >= 840.dp
+                    // Measure once, before the rail consumes any of the window width.
+                    val expanded = maxWidth >= 840.dp
                     AppRootScaffold(
                         selectedTab = selectedTab,
-                        useNavigationRail = useNavigationRail,
+                        useNavigationRail = expanded,
                         onSelectTab = { selectedTab = it },
                     ) {
                         when (selectedTab) {
@@ -806,6 +825,7 @@ class MainActivity : ComponentActivity() {
 
                             AppTab.WORKSHOP -> WorkshopTabContent(
                                 backStack = workshopBackStack,
+                                showTwoPane = expanded,
                                 uiState = uiState,
                                 homeInstalledIds = remember(homeSnapshot, uiState.feed) {
                                     val raw = homeSnapshot.installedIds.toSet() + homeSnapshot.dockIds.toSet()
@@ -1498,6 +1518,7 @@ private fun pushDetailRoute(backStack: NavBackStack<NavKey>, appId: String) {
 @Composable
 private fun WorkshopTabContent(
     backStack: NavBackStack<NavKey>,
+    showTwoPane: Boolean,
     uiState: CatalogUiState,
     homeInstalledIds: Set<String>,
     activeUser: AccountUser?,
@@ -1520,8 +1541,7 @@ private fun WorkshopTabContent(
     onShareApp: ((CatalogApp) -> Unit)? = null,
     onFinishActivity: () -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val showTwoPane = maxWidth >= 840.dp
+    Box(modifier = Modifier.fillMaxSize()) {
         val currentShowTwoPane by rememberUpdatedState(showTwoPane)
         val sceneStrategy = remember(showTwoPane) {
             ListDetailSceneStrategy(showTwoPane = showTwoPane)
@@ -1556,6 +1576,9 @@ private fun WorkshopTabContent(
                         activeUser = activeUser,
                         onQueryChange = viewModel::updateQuery,
                         onCategoryChange = viewModel::updateCategory,
+                        onToggleOfficial = viewModel::toggleOfficial,
+                        onToggleSort = viewModel::toggleSort,
+                        onResetFilters = viewModel::resetFilters,
                         onSaveScrollPosition = viewModel::saveListPosition,
                         onRetry = viewModel::retry,
                         onCancelLoad = viewModel::cancelLoad,
@@ -1574,7 +1597,7 @@ private fun WorkshopTabContent(
                 entry<DetailRoute>(
                     metadata = CatalogPaneMetadata.detailPane(),
                 ) { route ->
-                    val fallbackApp = transientApps[route.appId]
+                    val fallbackApp = transientApps[route.appId]?.takeUnless { it.isUnavailable && uiState.feed is CatalogFeedState.Loaded }
                     val resolvedApp = uiState.findApp(route.appId) ?: fallbackApp
                     val appInHome = resolvedApp?.id?.let { homeInstalledIds.contains(it) } == true
                     DetailScreen(

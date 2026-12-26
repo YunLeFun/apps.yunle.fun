@@ -7,6 +7,7 @@ import `fun`.yunle.apps.CatalogApp
 import `fun`.yunle.apps.CatalogDataSource
 import `fun`.yunle.apps.CatalogRepository
 import `fun`.yunle.apps.HostSession
+import java.text.Collator
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,49 +25,47 @@ internal sealed interface CatalogFeedState {
     data object Loading : CatalogFeedState
     data class Loaded(val apps: List<CatalogApp>) : CatalogFeedState
     data object Error : CatalogFeedState
+    data object Cancelled : CatalogFeedState
 }
 
 internal data class CatalogUiState(
     val feed: CatalogFeedState = CatalogFeedState.Loading,
     val query: String = "",
     val selectedCategory: String = CatalogViewModel.CATEGORY_ALL,
+    val officialOnly: Boolean = false,
+    val sortByName: Boolean = false,
     val minimizedAppName: String? = null,
 ) {
-    val availableCategories: List<String>
-        get() {
-            val apps = (feed as? CatalogFeedState.Loaded)?.apps ?: return listOf(CatalogViewModel.CATEGORY_ALL)
-            return buildList {
-                add(CatalogViewModel.CATEGORY_ALL)
-                if (apps.any { it.isOfficial }) {
-                    add(CatalogViewModel.CATEGORY_OFFICIAL)
-                }
-                val dynamicCategories = apps.map { it.browseCategory }
-                    .distinct()
-                    .filter { it.isNotBlank() && it != CatalogViewModel.CATEGORY_ALL && it != CatalogViewModel.CATEGORY_OFFICIAL }
-                    .sorted()
-                addAll(dynamicCategories)
-            }
-        }
+    val hasFilters: Boolean
+        get() = query.isNotBlank() || selectedCategory != CatalogViewModel.CATEGORY_ALL || officialOnly || sortByName
 
-    val filteredApps: List<CatalogApp>
-        get() = when (feed) {
-            is CatalogFeedState.Loaded -> {
-                feed.apps.filter { app ->
-                    val matchesCategory = when (selectedCategory) {
-                        CatalogViewModel.CATEGORY_ALL -> true
-                        CatalogViewModel.CATEGORY_OFFICIAL -> app.isOfficial
-                        else -> app.browseCategory == selectedCategory
-                    }
-                    matchesCategory && (query.isBlank() || app.matches(query))
-                }
-            }
-            else -> emptyList()
-        }
+    private val apps get() = (feed as? CatalogFeedState.Loaded)?.apps.orEmpty()
 
-    fun findApp(keyOrId: String?): CatalogApp? {
-        if (keyOrId.isNullOrBlank()) return null
-        val apps = (feed as? CatalogFeedState.Loaded)?.apps ?: return null
-        return apps.firstOrNull { it.id == keyOrId || it.key == keyOrId }
+    // Count before applying the category so users can switch out of a zero-result filter.
+    private val matches by lazy {
+        apps.filter { (!officialOnly || it.isOfficial) && it.matches(query) }
+    }
+
+    val categoryCounts by lazy {
+        val counts = matches.groupingBy { it.browseCategory }.eachCount().toSortedMap()
+        counts.putIfAbsent(selectedCategory, 0)
+        counts.remove(CatalogViewModel.CATEGORY_ALL)
+        linkedMapOf(CatalogViewModel.CATEGORY_ALL to matches.size) + counts
+    }
+
+    val filteredApps by lazy {
+        val filtered = if (selectedCategory == CatalogViewModel.CATEGORY_ALL) matches
+            else matches.filter { it.browseCategory == selectedCategory }
+        if (sortByName) filtered.sortedWith(compareBy(Collator.getInstance()) { it.name }) else filtered
+    }
+
+    fun findApp(id: String): CatalogApp? = apps.singleOrNull { it.id == id }
+
+    // Only public link input may be a market short name. A saved ID must never
+    // resolve to a different app after a rename or a catalog refresh.
+    fun resolvePublicLink(key: String): CatalogApp? {
+        if (key.isBlank()) return null
+        return findApp(key) ?: apps.singleOrNull { it.key != it.id && it.key.equals(key, ignoreCase = true) }
     }
 }
 
@@ -92,18 +91,23 @@ internal class CatalogViewModel(
     private val feedState = MutableStateFlow<CatalogFeedState>(CatalogFeedState.Loading)
     private val queryFlow = savedStateHandle.getStateFlow(KEY_QUERY, "")
     private val categoryFlow = savedStateHandle.getStateFlow(KEY_CATEGORY, CATEGORY_ALL)
+    private val officialFlow = savedStateHandle.getStateFlow(KEY_OFFICIAL, false)
+    private val sortFlow = savedStateHandle.getStateFlow(KEY_SORT, false)
     private var loadJob: Job? = null
 
     val uiState: StateFlow<CatalogUiState> = combine(
         feedState,
         queryFlow,
-        categoryFlow,
+        combine(categoryFlow, officialFlow, sortFlow) { category, official, sort -> Triple(category, official, sort) },
         minimizedAppFlow,
-    ) { feed, query, category, minimizedName ->
+    ) { feed, query, filters, minimizedName ->
+        val (category, official, sort) = filters
         CatalogUiState(
             feed = feed,
             query = query,
             selectedCategory = category,
+            officialOnly = official,
+            sortByName = sort,
             minimizedAppName = minimizedName,
         )
     }.stateIn(
@@ -113,6 +117,8 @@ internal class CatalogViewModel(
             feed = feedState.value,
             query = queryFlow.value,
             selectedCategory = categoryFlow.value,
+            officialOnly = officialFlow.value,
+            sortByName = sortFlow.value,
             minimizedAppName = minimizedAppFlow.value,
         ),
     )
@@ -139,6 +145,24 @@ internal class CatalogViewModel(
         saveListPosition(0, 0)
     }
 
+    fun toggleOfficial() {
+        savedStateHandle[KEY_OFFICIAL] = !officialFlow.value
+        saveListPosition(0, 0)
+    }
+
+    fun toggleSort() {
+        savedStateHandle[KEY_SORT] = !sortFlow.value
+        saveListPosition(0, 0)
+    }
+
+    fun resetFilters() {
+        updateQuery("")
+        updateCategory(CATEGORY_ALL)
+        savedStateHandle[KEY_OFFICIAL] = false
+        savedStateHandle[KEY_SORT] = false
+        saveListPosition(0, 0)
+    }
+
     fun saveListPosition(index: Int, offset: Int) {
         savedStateHandle[KEY_LIST_INDEX] = index.coerceAtLeast(0)
         savedStateHandle[KEY_LIST_OFFSET] = offset.coerceAtLeast(0)
@@ -151,7 +175,7 @@ internal class CatalogViewModel(
     fun cancelLoad() {
         if (feedState.value != CatalogFeedState.Loading) return
         loadJob?.cancel()
-        feedState.value = CatalogFeedState.Error
+        feedState.value = CatalogFeedState.Cancelled
     }
 
     private fun loadCatalog() {
@@ -173,7 +197,8 @@ internal class CatalogViewModel(
 
     companion object {
         const val CATEGORY_ALL = "全部"
-        const val CATEGORY_OFFICIAL = "官方出品"
+        private const val KEY_OFFICIAL = "catalog_official"
+        private const val KEY_SORT = "catalog_sort_by_name"
         private const val KEY_QUERY = "catalog_query"
         private const val KEY_CATEGORY = "catalog_category"
         private const val KEY_LIST_INDEX = "catalog_list_index"

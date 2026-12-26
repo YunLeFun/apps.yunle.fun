@@ -125,6 +125,7 @@ class CatalogSessionFlowTest {
                 id = "app_cook",
                 isPublic = true,
                 audience = "public",
+                accessMode = "public",
                 key = "cook",
                 name = "今天来做菜",
                 description = "菜谱与下厨灵感",
@@ -381,11 +382,8 @@ class CatalogSessionFlowTest {
             awaitNode { nodeText(it) == "今天来做菜" }
 
             // Scroll down so top items leave viewport, then search & clear must reset list scroll to top
-            repeat(3) {
-                findNode { it.isScrollable && !it.isEditable }
-                    ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
-                Thread.sleep(150)
-            }
+            val down = AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN
+            assertTrue(awaitNode { it.isScrollable && down in it.actionList }.performAction(down.id))
             waitFor(5) { findNode { nodeText(it) == "今天来做菜" } == null }
             setNodeText(awaitNode { it.isEditable }, "做菜")
             awaitNode { nodeText(it) == "今天来做菜" }
@@ -397,10 +395,10 @@ class CatalogSessionFlowTest {
             awaitNode { nodeText(it) == "今天来做菜" }
             awaitNode { nodeText(it) == "会员专享笔记" }
 
-            // Restricted app shows web details only (no try button)
+            // Restricted apps direct users to access information, never a guest trial.
             clickMatching { nodeText(it) == "会员专享笔记" }
             awaitNode { nodeText(it) == "应用详情" && it.isHeading }
-            awaitNode { nodeText(it) == "网页详情" }
+            awaitNode { nodeText(it) == "获取与权益" }
             assertNull(findNode { nodeText(it) == "试用" })
 
             // Back to catalog
@@ -562,10 +560,32 @@ class CatalogSessionFlowTest {
     }
 
     @Test
+    fun publicAppLinkSurvivesOfflineRetryAndActivityRecreation() {
+        val calls = AtomicInteger()
+        CatalogRepository.overrideForTesting = CatalogDataSource {
+            if (calls.incrementAndGet() == 1) throw IOException("offline")
+            testCatalog()
+        }
+        val intent = Intent(instrumentation.targetContext, MainActivity::class.java)
+            .setData(android.net.Uri.parse("https://apps.yunle.fun/app/COOK"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
+            clickMatching { nodeText(it) == "重试" }
+            awaitNode { nodeText(it) == "今天来做菜" && it.isHeading }
+            scenario.recreate()
+            awaitNode { nodeText(it) == "今天来做菜" && it.isHeading }
+            assertEquals(2, calls.get())
+            clickMatching { it.contentDescription?.toString() == "返回" }
+            awaitNode { nodeText(it) == "探索应用" }
+        }
+    }
+
+    @Test
     fun wideScreenTwoPaneAndDarkLargeFontAndKeyboardNavigationWork() {
         CatalogRepository.overrideForTesting = CatalogDataSource { testCatalog() }
         val initialDensity = instrumentation.targetContext.resources.displayMetrics.density
-        val wideWidthPx = (960 * initialDensity).toInt().coerceAtLeast(2400)
+        // Expanded window, but less than 840 dp remains after the navigation rail.
+        val wideWidthPx = (880 * initialDensity).toInt()
         val wideHeightPx = (640 * initialDensity).toInt().coerceAtLeast(1500)
         runShell("wm size ${wideWidthPx}x${wideHeightPx}")
         instrumentation.waitForIdleSync()
@@ -584,6 +604,13 @@ class CatalogSessionFlowTest {
             // Keyboard Tab + Enter focus movement works cleanly in Compose catalog
             instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
 
+            // Filter out the spotlight so the selected row is visible at short heights.
+            setNodeText(awaitNode { it.isEditable }, "做菜")
+            awaitNode { it.isEditable && nodeText(it) == "做菜" }
+            if (Build.VERSION.SDK_INT >= 30) {
+                awaitNode { it.isEditable }.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            }
+            awaitNode { nodeText(it) == "搜索结果 · 1" }
             // Select app: both panes visible side-by-side and card marked selected
             clickMatching { nodeText(it) == "今天来做菜" }
             val tryButton = awaitNode { nodeText(it) == "试用" }
@@ -631,7 +658,7 @@ class CatalogSessionFlowTest {
         )
         CatalogRepository.overrideForTesting = null
 
-        val guestApp = CatalogRepository.load().firstOrNull { it.launchUrl != null }
+        val guestApp = CatalogRepository.load().firstOrNull { it.canTryAsGuest }
             ?: error("No guest-accessible public app available in live catalog")
 
         val activity = instrumentation.startActivitySync(
@@ -642,7 +669,7 @@ class CatalogSessionFlowTest {
             clickMatching { nodeText(it) == "工坊" }
             awaitNode(20) { nodeText(it) == "探索应用" }
             setNodeText(awaitNode { it.isEditable }, guestApp.name)
-            clickMatching(15) { nodeText(it) == guestApp.name }
+            clickMatching(15) { !it.isEditable && nodeText(it) == guestApp.name }
             awaitNode { nodeText(it) == "应用详情" }
             clickMatching { nodeText(it) == "试用" }
 

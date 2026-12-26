@@ -38,6 +38,10 @@ internal data class CatalogApp(
     val accessOwnerId: String? = null,
     val isUnavailable: Boolean = false,
 ) {
+    val canTryAsGuest: Boolean
+        get() = launchUrl != null && accessMode == "public" && !requiresMembership && coinCost == 0 &&
+            !isUnavailable && accessWorkshopId == null && accessOwnerId == null && personalMarketOwnerLogin == null
+
     val homeKey: String get() = homeReference ?: id
     val browseCategory: String get() = category.trim().ifBlank { "其他" }
 
@@ -47,7 +51,7 @@ internal data class CatalogApp(
     fun matches(query: String): Boolean {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return true
-        return (listOfNotNull(name, key, slug, category, author, description) + tags)
+        return (listOfNotNull(name, key, slug, browseCategory, author, ownerLogin, description) + tags)
             .any { it.contains(trimmed, ignoreCase = true) }
     }
 

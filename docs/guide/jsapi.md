@@ -168,21 +168,21 @@ if (window.ylf?.inYunleApp) {
 
 ## API 参考
 
-| 方法                      | 级别 | 说明                                                         |
-| ------------------------- | ---- | ------------------------------------------------------------ |
-| `invoke(method, params?)` | —    | 通用调用通道，所有方法的底层入口                             |
-| `canIUse(method)`         | 公开 | 能力探测：方法存在**且当前页面有权调用**才返回 `true`        |
-| `getEnv()`                | 公开 | 宿主环境信息（含展示形态、`trusted` 标记、安全区、胶囊位置） |
+| 方法                       | 级别 | 说明                                                         |
+| -------------------------- | ---- | ------------------------------------------------------------ |
+| `invoke(method, params?)`  | —    | 通用调用通道，所有方法的底层入口                             |
+| `canIUse(method)`          | 公开 | 能力探测：方法存在**且当前页面有权调用**才返回 `true`        |
+| `getEnv()`                 | 公开 | 宿主环境信息（含展示形态、`trusted` 标记、安全区、胶囊位置） |
 | `setAppNavigation(config)` | 授信 | iOS 系统标题栏、标签与应用菜单，传入 `null` 可清除           |
-| `hideCapsule()`           | 公开 | 隐藏胶囊（仅沉浸模式、仅当前文档生效，跳转新页面自动恢复）   |
-| `showCapsule()`           | 公开 | 恢复显示胶囊                                                 |
-| `hideTitleBar()`          | 公开 | 收起标题栏退化为沉浸姿态（仅标题栏模式，会话内持久）         |
-| `showTitleBar()`          | 公开 | 恢复标题栏                                                   |
-| `closeBrowser()`          | 公开 | 关闭浏览器，返回云乐坊                                       |
-| `authorize(params)`       | 授信 | 为精确注册的第一方客户端申请短时、单次 SSO code              |
-| `openAuthSession(params)` | 授信 | 在系统认证组件中完成 GitHub OAuth，并校验固定原生回调        |
-| `haptic(style)`           | 授信 | 触发有界的原生触感反馈；仅接受 light/medium/heavy/success    |
-| `setClipboard(text)`      | 授信 | 写入系统剪贴板（如复制兑换码）                               |
+| `hideCapsule()`            | 公开 | 隐藏胶囊（仅沉浸模式、仅当前文档生效，跳转新页面自动恢复）   |
+| `showCapsule()`            | 公开 | 恢复显示胶囊                                                 |
+| `hideTitleBar()`           | 公开 | 收起标题栏退化为沉浸姿态（仅标题栏模式，会话内持久）         |
+| `showTitleBar()`           | 公开 | 恢复标题栏                                                   |
+| `closeBrowser()`           | 公开 | 关闭浏览器，返回云乐坊                                       |
+| `authorize(params)`        | 授信 | 为精确注册的第一方客户端申请短时、单次 SSO code              |
+| `openAuthSession(params)`  | 授信 | 在系统认证组件中完成 GitHub OAuth，并校验固定原生回调        |
+| `haptic(style)`            | 授信 | 触发有界的原生触感反馈；仅接受 light/medium/heavy/success    |
+| `setClipboard(text)`       | 授信 | 写入系统剪贴板（如复制兑换码）                               |
 
 ```ts
 interface AppNavigationItem {

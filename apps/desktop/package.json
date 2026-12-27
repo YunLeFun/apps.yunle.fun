@@ -18,7 +18,7 @@
   "main": "dist-electron/main.cjs",
   "engines": {
     "node": ">=24.15.0 <25",
-    "pnpm": ">=11 <12"
+    "pnpm": ">=11 <13"
   },
   "config": {
     "forge": "./forge.config.cjs"

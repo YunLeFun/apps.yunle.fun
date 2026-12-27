@@ -31,7 +31,7 @@ overrides:
   '@vue/server-renderer': 3.5.47 # 与根 Vue runtime 保持精确一致
   '@xmldom/xmldom': ^0.8.15 # XML 注入 / DoS
   appdmg@0.6.6>image-size: 2.0.4 # 安全图像解析；appdmg 补丁适配异步 file API
-  axios: ^1.21.0 # SSRF / 原型污染 / MITM（tencentcloud-sdk）
+  axios: ^1.22.0 # VitePress 可选依赖（@vueuse/integrations）
   brace-expansion: ^5.0.12 # DoS（minimatch 链；新告警覆盖所有旧主版本）
   cross-spawn@<7: ^6.0.7
   cross-spawn@>=7.0.0 <7.1.2: ^7.1.2
@@ -50,6 +50,7 @@ overrides:
   ip-address: ^10.7.6 # Address6 XSS
   js-cookie: ^3.0.8 # 原型劫持（@vue/test-utils > js-beautify）
   js-yaml@>=4.0.0 <4.3.2: ^4.3.2 # 原型污染（eslint typegen 链）
+  jsdom@29>parse5: ^8.1.1 # Vitest 的 HTML 解析依赖
   katex: ^0.19.1 # 防止原型污染绕过 trust（Markdown lint 与数学渲染）
   launch-editor@<=2.14.0: ^2.14.1 # Windows UNC 凭据泄露（Nuxt DevTools）
   linkify-it: ^5.0.2 # mailto 校验器二次复杂度 DoS（Markdown 渲染链）

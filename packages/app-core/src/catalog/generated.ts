@@ -162,9 +162,9 @@ export const GENERATED_APPS: YlfAppInfo[] = [
     "emoji": "✨",
     "themeColor": "#7C3AED",
     "websiteUrl": "https://dao.yunle.fun",
-    "description": "愿望补完器生产合成测试目标（隐藏权威记录）",
+    "description": "万物生成器收录了多种在线创意工具。你可以编个借口、画一朵云，或用愿望补完器推演许愿的结果。",
     "category": "AI",
-    "developer": "admin"
+    "developer": "YunYouJun"
   },
   {
     "id": "sponsors",

@@ -129,6 +129,73 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(state["scrollY"] as? Double), 0)
     }
 
+    func testCloudAppNavigationBridgeAndDocumentLifetime() async throws {
+        let launch = try XCTUnwrap(URL(string: "https://chat.yunyoujun.cn/user"))
+        let fixture = try await Fixture(baseURL: launch)
+        defer { fixture.close() }
+        fixture.browser.url = launch
+        let web = fixture.webView
+        let initialFrame = web.frame
+        let installed = try await web.callAsyncJavaScript("""
+            if (!await window.ylf.canIUse('setAppNavigation')) return false;
+            window.events = [];
+            window.addEventListener('ylf:navigation', e => {
+              window.events.push(e.detail.kind + ':' + e.detail.id);
+            });
+            window.options = {
+              version: 1, title: '聊天记录生成器', selectedTab: 'edit', appearance: 'dark',
+              tabs: [
+                {id: 'library', title: '合集', icon: 'square.stack'},
+                {id: 'edit', title: '编辑', icon: 'square.and.pencil'},
+                {id: 'random', title: '随机', icon: 'shuffle'},
+                {id: 'settings', title: '设置', icon: 'gearshape'}
+              ],
+              menu: [{id: 'help', title: '使用说明', icon: 'questionmark.circle'}]
+            };
+            return await window.ylf.setAppNavigation(window.options);
+            """, in: nil, contentWorld: .page)
+        XCTAssertEqual(installed as? Bool, true)
+        XCTAssertEqual(fixture.navigation.navigationBar.overrideUserInterfaceStyle, .dark)
+        XCTAssertEqual(fixture.browser.preferredStatusBarStyle, .lightContent)
+        let bar = try XCTUnwrap(fixture.browser.view.subviews.compactMap { $0 as? UITabBar }.first)
+        XCTAssertEqual(bar.selectedItem?.title, "编辑")
+        XCTAssertEqual(fixture.browser.navigationItem.title, "聊天记录生成器")
+        XCTAssertGreaterThan(bar.bounds.height, 42)
+        XCTAssertEqual(web.frame.maxY, bar.frame.minY, accuracy: 1)
+        XCTAssertLessThan(web.bounds.height, initialFrame.height)
+        let actions = try XCTUnwrap(fixture.browser.navigationItem.rightBarButtonItems)
+        XCTAssertEqual(actions.first?.accessibilityIdentifier, "runtime.more")
+        let help = try XCTUnwrap(actions.last?.menu?.children.first as? UIAction)
+        capture(fixture, "cloud-app-navigation")
+        bar.delegate?.tabBar?(bar, didSelect: try XCTUnwrap(bar.items?.first))
+        UIControl().sendAction(help)
+        let events = try await web.evaluateJavaScript("window.events")
+        XCTAssertEqual(events as? [String], ["tab:library", "menu:help"])
+        let synced = try await web.callAsyncJavaScript("""
+            history.pushState({}, '', '/');
+            return await window.ylf.setAppNavigation({...window.options, selectedTab: 'library'});
+            """, in: nil, contentWorld: .page)
+        XCTAssertEqual(synced as? Bool, true)
+        XCTAssertEqual(bar.selectedItem?.title, "合集")
+        let rejected = try await web.callAsyncJavaScript("""
+            return await window.ylf.setAppNavigation({...window.options, selectedTab: 'unknown'});
+            """, in: nil, contentWorld: .page)
+        XCTAssertEqual(rejected as? Bool, false)
+        XCTAssertEqual(bar.selectedItem?.title, "合集")
+        _ = try await web.callAsyncJavaScript("return await window.ylf.setAppNavigation(null)", in: nil, contentWorld: .page)
+        XCTAssertNil(bar.superview)
+        XCTAssertEqual(fixture.navigation.navigationBar.overrideUserInterfaceStyle, .unspecified)
+        XCTAssertEqual(fixture.browser.overrideUserInterfaceStyle, .unspecified)
+        XCTAssertEqual(web.frame.maxY, initialFrame.maxY, accuracy: 1)
+        XCTAssertEqual(fixture.browser.navigationItem.title, "云应用")
+        _ = try await web.callAsyncJavaScript("return await window.ylf.setAppNavigation(window.options)", in: nil, contentWorld: .page)
+        try await fixture.load(title: "another", baseURL: URL(string: "https://play.yunle.fun/"))
+        XCTAssertFalse(fixture.browser.view.subviews.contains { $0 is UITabBar })
+        XCTAssertEqual(fixture.browser.navigationItem.rightBarButtonItems?.count, 1)
+        let mayInstall = try await web.callAsyncJavaScript("return await window.ylf.canIUse('setAppNavigation')", in: nil, contentWorld: .page)
+        XCTAssertEqual(mayInstall as? Bool, false, "Another trusted origin must not inherit the launch origin's controls")
+    }
+
     func testSystemBarReservesViewportAndUpdatesTitle() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }

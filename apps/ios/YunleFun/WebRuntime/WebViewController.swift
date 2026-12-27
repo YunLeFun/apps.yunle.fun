@@ -199,6 +199,9 @@ class WebViewController: UIViewController {
     private var rightControlTopConstraint: NSLayoutConstraint!
     /// webView / 进度条顶部锚点（标题栏隐藏时在「贴栏底」与「贴屏顶」之间切换）
     private var webViewTopConstraint: NSLayoutConstraint!
+    private var webViewBottomConstraint: NSLayoutConstraint!
+    private var appControls: CloudAppControls?
+    private var appControlsID: UUID?
     private var progressTopConstraint: NSLayoutConstraint!
     private var capsuleDragStartConstant: CGFloat = 6
     private var lastOffsetY: CGFloat = 0
@@ -240,7 +243,13 @@ class WebViewController: UIViewController {
     /// 标题栏内容区高度（safe-area 顶部以下）
     private static let titleBarContentHeight: CGFloat = 44
 
-    override var preferredStatusBarStyle: UIStatusBarStyle { statusBarStyle }
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        switch appControls?.configuration.appearance {
+        case .light: return .darkContent
+        case .dark: return .lightContent
+        case nil: return statusBarStyle
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -322,11 +331,12 @@ class WebViewController: UIViewController {
             ? webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor)
             : titleBar.map { webView.topAnchor.constraint(equalTo: $0.bottomAnchor) }
                 ?? webView.topAnchor.constraint(equalTo: view.topAnchor)
+        webViewBottomConstraint = webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         NSLayoutConstraint.activate([
             webViewTopConstraint,
+            webViewBottomConstraint,
             webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
 
         progressObservation = webView.observe(\.estimatedProgress, options: .new) { [weak self] webView, _ in
@@ -375,7 +385,7 @@ class WebViewController: UIViewController {
 
     private func updateHeaderTitle() {
         let resolved = customTitle.isEmpty ? (webView?.title ?? url?.host ?? "") : customTitle
-        if usesSystemTitleBar { navigationItem.title = resolved }
+        if usesSystemTitleBar { navigationItem.title = appControls?.configuration.title ?? resolved }
         else { titleLabel?.text = resolved }
     }
 
@@ -414,11 +424,76 @@ class WebViewController: UIViewController {
     }
 
     func updateRoomInviteControls() {
-        guard let nativeMoreItem, let nativeRoomInviteItem, let floatingRoomInviteButton else { return }
+        guard nativeRoomInviteItem != nil, let floatingRoomInviteButton else { return }
         let isHidden = roomForInvitation?() == nil
         guard floatingRoomInviteButton.isHidden != isHidden else { return }
         floatingRoomInviteButton.isHidden = isHidden
-        navigationItem.rightBarButtonItems = isHidden ? [nativeMoreItem] : [nativeMoreItem, nativeRoomInviteItem]
+        updateNavigationActions()
+    }
+
+    private func updateNavigationActions() {
+        let invitation = roomForInvitation?() == nil ? nil : nativeRoomInviteItem
+        navigationItem.rightBarButtonItems = [nativeMoreItem, invitation, appControls?.menuItem].compactMap { $0 }
+    }
+
+    // Keep the host's standard back, minimize and more commands. The document
+    // supplies only its own menu and tabs, discarded on the next document commit.
+    private func setAppControls(_ configuration: CloudAppNavigation?, origin: String? = nil) {
+        if let configuration, appControls?.updateSelection(configuration) == true { return }
+        guard configuration != nil || appControls != nil else { return }
+        appControlsID = nil
+        webViewBottomConstraint.isActive = false
+        appControls?.tabBar.removeFromSuperview()
+        appControls = nil
+        if let configuration, let origin {
+            let id = UUID()
+            appControlsID = id
+            let controls = CloudAppControls(configuration: configuration) { [weak self] kind, action in
+                guard let self, self.appControlsID == id, self.supportsAppNavigation(from: origin),
+                      self.view.window != nil else { return }
+                self.webView.callAsyncJavaScript(
+                    "window.dispatchEvent(new CustomEvent('ylf:navigation', {detail: {kind, id}}))",
+                    arguments: ["kind": kind, "id": action], in: nil, in: .page, completionHandler: nil)
+            }
+            appControls = controls
+            let bar = controls.tabBar
+            view.addSubview(bar)
+            NSLayoutConstraint.activate([
+                bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                bar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            ])
+            webViewBottomConstraint = webView.bottomAnchor.constraint(equalTo: bar.topAnchor)
+        } else {
+            webViewBottomConstraint = webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        }
+        webViewBottomConstraint.isActive = true
+        // Limit the page preference to this cloud app. Removing it restores the host's appearance.
+        let style: UIUserInterfaceStyle
+        switch configuration?.appearance {
+        case .light: style = .light
+        case .dark: style = .dark
+        case nil: style = .unspecified
+        }
+        overrideUserInterfaceStyle = style
+        navigationController?.navigationBar.overrideUserInterfaceStyle = style
+        setNeedsStatusBarAppearanceUpdate()
+        navigationController?.setNeedsStatusBarAppearanceUpdate()
+        updateHeaderTitle()
+        updateNavigationActions()
+        view.layoutIfNeeded()
+    }
+
+    private func supportsAppNavigation(from origin: String?) -> Bool {
+        guard usesSystemTitleBar, titleBarVisible, !isDetailSheet, appInfo != nil,
+              !usesGameInteractionPolicy, onGameLifecycleMessage == nil,
+              let origin, let url, let current = webView.url else { return false }
+        return [url, current].allSatisfy { page in
+            guard page.scheme?.lowercased() == "https", let host = page.host?.lowercased(),
+                  page.user == nil, page.password == nil else { return false }
+            let port = page.port ?? 443
+            return origin == "https://\(host)" + (port == 443 ? "" : ":\(port)")
+        }
     }
 
     private func updateHistoryControls() {
@@ -1886,6 +1961,7 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
         [
             "canIUse": .open,
             "getEnv": .open,
+            "setAppNavigation": .trusted,
             "setCapsuleVisible": .open,
             "setTitleBarVisible": .open,
             "close": .open,
@@ -1957,6 +2033,9 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
     ) {
         switch method {
         case "canIUse":
+            if params["method"] as? String == "setAppNavigation" {
+                return reply(trusted && supportsAppNavigation(from: sourceOrigin), nil)
+            }
             if let name = params["method"] as? String, ["authorizeWebsite", "authorizeWebsitePKCE"].contains(name) {
                 let compatible = (name == "authorizeWebsitePKCE") == (webAuthorization?.site.webClient != nil)
                 return reply(trusted && compatible && webAuthorization?.permits(origin: sourceOrigin, document: currentDocumentURL, dataStore: websiteDataStore) == true, nil)
@@ -1986,11 +2065,29 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
                 "capsuleRect": capsuleRectInPage(),
             ], nil)
 
+        case "setAppNavigation":
+            guard let sourceOrigin, supportsAppNavigation(from: sourceOrigin) else {
+                return reply(false, nil)
+            }
+            if params["configuration"] is NSNull {
+                setAppControls(nil)
+            } else {
+                guard let value = params["configuration"] as? [String: Any],
+                      let configuration = CloudAppNavigation(payload: value) else {
+                    return reply(false, nil)
+                }
+                setAppControls(configuration, origin: sourceOrigin)
+            }
+            reply(true, nil)
+
         case "setCapsuleVisible":
             setCapsuleHiddenByPage(!(params["visible"] as? Bool ?? true))
             reply(nil, nil)
 
         case "setTitleBarVisible":
+            if appControls != nil, params["visible"] as? Bool == false {
+                return reply(nil, "Clear app navigation before hiding the title bar")
+            }
             // 仅标题栏模式生效，沉浸模式 no-op 但照常 resolve（页面无需分支）
             setTitleBarVisible(params["visible"] as? Bool ?? true)
             reply(nil, nil)
@@ -2189,6 +2286,7 @@ extension WebViewController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit _: WKNavigation!) {
+        setAppControls(nil)
         // 胶囊隐藏仅对当前文档生效，跳转新页面自动恢复，避免页面把用户困在浏览器里
         setCapsuleHiddenByPage(false)
     }

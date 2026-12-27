@@ -95,6 +95,54 @@ if (env.titleBarVisible) {
 - 不提供切到标题栏模式的能力——标题栏是宿主的信任锚（应用名 + 胶囊），
   只支持「请求更沉浸」这一个方向。用 `canIUse('setTitleBarVisible')` 探测旧版本。
 
+## 原生导航与应用菜单
+
+iOS JSAPI v8 增加可选的 `setAppNavigation`。普通云应用可将底部标签和应用菜单交给系统渲染。系统保留收起、返回、应用详情和「更多」。iOS 26 起由系统决定 Liquid Glass 的外观与辅助功能表现，较早系统使用同一组原生控件。
+
+仅限已授信、与启动 HTTPS 地址同源的顶层页面，且需处于原生系统标题栏模式。游戏、详情页、沉浸页面和普通浏览器继续用网页导航。始终检测能力，以宿主返回 `true` 作为收起网页导航的条件。
+
+以下示例用页面已有的路由器和帮助操作。注册一个事件监听器，每次路由确认后重新同步，包括系统返回和历史跳转。
+
+```ts
+const tabs = [
+  { id: 'library', title: '合集', icon: 'square.stack' },
+  { id: 'edit', title: '编辑', icon: 'square.and.pencil' },
+]
+const menu = [{ id: 'help', title: '使用说明', icon: 'questionmark.circle' }]
+const destinations = new Map([['library', '/'], ['edit', '/user']])
+const host = window.ylf
+let native = false
+
+window.addEventListener('ylf:navigation', (event) => {
+  if (!native || !(event instanceof CustomEvent))
+    return
+  const { kind, id } = event.detail ?? {}
+  const path = destinations.get(id)
+  if (kind === 'tab' && path)
+    router.push(path)
+  if (kind === 'menu' && id === 'help')
+    openGuide()
+})
+
+async function sync(selectedTab: string) {
+  try {
+    native = !!host?.setAppNavigation && await host.canIUse('setAppNavigation')
+      && await host.setAppNavigation({ version: 1, title: '聊天记录生成器', tabs, menu, selectedTab })
+  }
+  catch {
+    native = false
+  }
+  setWebNavigationVisible(!native)
+}
+```
+
+- `version` 是配置格式版本，固定为数字 `1`。标题最多 32 个字符，标签 2–5 个，每个标题最多 12 个字符。菜单可有 0–6 项，每个标题最多 32 个字符。
+- 可选的 `appearance` 为 `'light'` 或 `'dark'`，可让当前应用的系统栏与网页手动选择的外观一致。跟随宿主时省略该字段。清除配置会自动恢复默认外观。
+- 标签和菜单项只接受 `id`、`title` 和 `icon`。ID 在两组中全局唯一，最长 32 位，英文字母开头，后续允许英文字母、数字、下划线和短横线。图标用 SF Symbols 名称，缺失时使用系统占位图。标题用简短纯文本。
+- 只传 UI 描述。网址、路由参数、操作函数、用户资料和草稿保留在网页。收到 `ylf:navigation` 后只处理已声明的 ID。宿主等待网页确认 `selectedTab` 后才更改选中项。
+- 配置不合法时返回 `false` 并保留上一次有效配置。离开适用路由、切回网页或隐藏标题栏前调用 `await host.setAppNavigation(null)`，卸载时移除监听器。新文档提交时宿主自动清除配置，恢复历史页面时重新同步。
+- 原生导航可见时 WebView 已避开上下栏，无需再给底部标签预留空间。横屏继续参考 `getEnv().safeAreaInsets`。
+
 ## 快速上手
 
 ```js
@@ -125,6 +173,7 @@ if (window.ylf?.inYunleApp) {
 | `invoke(method, params?)` | —    | 通用调用通道，所有方法的底层入口                             |
 | `canIUse(method)`         | 公开 | 能力探测：方法存在**且当前页面有权调用**才返回 `true`        |
 | `getEnv()`                | 公开 | 宿主环境信息（含展示形态、`trusted` 标记、安全区、胶囊位置） |
+| `setAppNavigation(config)` | 授信 | iOS 系统标题栏、标签与应用菜单，传入 `null` 可清除           |
 | `hideCapsule()`           | 公开 | 隐藏胶囊（仅沉浸模式、仅当前文档生效，跳转新页面自动恢复）   |
 | `showCapsule()`           | 公开 | 恢复显示胶囊                                                 |
 | `hideTitleBar()`          | 公开 | 收起标题栏退化为沉浸姿态（仅标题栏模式，会话内持久）         |
@@ -136,6 +185,12 @@ if (window.ylf?.inYunleApp) {
 | `setClipboard(text)`      | 授信 | 写入系统剪贴板（如复制兑换码）                               |
 
 ```ts
+interface AppNavigationItem {
+  id: string
+  title: string
+  icon: string
+}
+
 interface YlfJSAPI {
   /** 协议版本，新增能力时递增 */
   version: number
@@ -143,6 +198,14 @@ interface YlfJSAPI {
   inYunleApp: true
   invoke: (method: string, params?: Record<string, unknown>) => Promise<unknown>
   canIUse: (method: string) => Promise<boolean>
+  setAppNavigation?: (config: {
+    version: 1
+    title: string
+    appearance?: 'light' | 'dark'
+    tabs: AppNavigationItem[]
+    menu: AppNavigationItem[]
+    selectedTab: string
+  } | null) => Promise<boolean>
   getEnv: () => Promise<{
     platform: 'ios' | 'android'
     appId: string

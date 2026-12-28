@@ -18,6 +18,7 @@ interface AccountAuthenticating {
     suspend fun exchangeAuthorizationCode(request: OidcSignInRequest, deviceID: String): AuthTokenResponse
     suspend fun refresh(refreshToken: String, deviceID: String): AuthTokenResponse
     suspend fun user(accessToken: String, deviceID: String): AccountUser
+    suspend fun profile(userID: String, deviceID: String): AccountProfile? = null
     suspend fun signOut(accessToken: String, deviceID: String)
     suspend fun uploadAvatar(jpeg: ByteArray, accessToken: String, deviceID: String): String =
         throw AccountException(AccountError.INVALID_RESPONSE)
@@ -29,7 +30,7 @@ interface AccountAuthenticating {
         avatar: String? = null,
         accessToken: String,
         deviceID: String,
-    )
+    ): AccountProfile
 }
 
 data class PkceChallenge(
@@ -152,6 +153,33 @@ class YunleAuthService(
     }
 
     private val managedAvatar = Regex("https://assets[.]yunle[.]fun/avatars/[a-z0-9_-]+[.](webp|png|jpe?g)", RegexOption.IGNORE_CASE)
+    private val providerAvatar = Regex(
+        """https://(avatars[.]githubusercontent[.]com|(thirdwx|wx|thirdqq|q[1-4])[.]qlogo[.]cn|lh[3-6][.]googleusercontent[.]com)/[^\s\\]+""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun parseProfile(raw: String, userID: String): AccountProfile {
+        val json = runCatching { JSONObject(raw) }.getOrNull()
+        if (json == null || json.opt("userId") != userID) throw AccountException(AccountError.INVALID_RESPONSE)
+        fun field(key: String) = (json.opt(key) as? String)?.trim()?.takeIf(String::isNotEmpty)
+        return AccountProfile(
+            userId = userID,
+            nickname = field("nickname"),
+            login = field("login"),
+            avatar = field("avatar")?.takeIf { managedAvatar.matches(it) || providerAvatar.matches(it) },
+            description = json.opt("description") as? String,
+        )
+    }
+
+    override suspend fun profile(userID: String, deviceID: String): AccountProfile {
+        val raw = requestRaw(
+            urlString = "$baseApiOrigin/v1/account/profiles?userId=${encodeForm(userID)}",
+            method = "GET",
+            deviceID = deviceID,
+            timeoutMillis = 2_000,
+        )
+        return parseProfile(raw, userID)
+    }
 
     override suspend fun uploadAvatar(jpeg: ByteArray, accessToken: String, deviceID: String): String {
         if (jpeg.isEmpty() || jpeg.size > 2 * 1024 * 1024) throw AccountException(AccountError.INVALID_RESPONSE)
@@ -170,7 +198,7 @@ class YunleAuthService(
         avatar: String?,
         accessToken: String,
         deviceID: String,
-    ) {
+    ): AccountProfile {
         val body = JSONObject()
             .apply {
                 if (avatar != null) {
@@ -182,7 +210,7 @@ class YunleAuthService(
             .put("description", description)
             .toString()
             .toByteArray(Charsets.UTF_8)
-        requestRaw(
+        val raw = requestRaw(
             urlString = "$baseApiOrigin/v1/account/profiles/me",
             method = "PATCH",
             body = body,
@@ -190,6 +218,7 @@ class YunleAuthService(
             accessToken = accessToken,
             deviceID = deviceID,
         )
+        return parseProfile(raw, userID)
     }
 
     private suspend fun requestTokens(
@@ -238,6 +267,7 @@ class YunleAuthService(
         contentType: String? = null,
         accessToken: String? = null,
         deviceID: String,
+        timeoutMillis: Int? = null,
     ): String {
         val custom = transport
         if (custom != null) {
@@ -255,8 +285,8 @@ class YunleAuthService(
             requestMethod = method
             instanceFollowRedirects = false
             useCaches = false
-            connectTimeout = 20_000
-            readTimeout = 30_000
+            connectTimeout = timeoutMillis ?: 20_000
+            readTimeout = timeoutMillis ?: 30_000
             setRequestProperty("Accept", "application/json")
             setRequestProperty("x-device-id", deviceID)
             if (accessToken != null) {

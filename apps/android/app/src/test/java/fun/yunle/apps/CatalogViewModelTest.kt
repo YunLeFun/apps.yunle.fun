@@ -155,7 +155,7 @@ class CatalogViewModelTest {
         try {
             val restored = recreatedVm.awaitState { it.feed is CatalogFeedState.Loaded }
             assertEquals("做菜", restored.query)
-            assertEquals("生活", restored.selectedCategory)
+            assertEquals("生活方式", restored.selectedCategory)
             assertTrue(restored.sortByName)
             assertEquals(listOf("app_cook"), restored.filteredApps.map { it.id })
             assertEquals(2, recreatedVm.savedListIndex)
@@ -204,22 +204,22 @@ class CatalogViewModelTest {
         )
         try {
             val loaded = viewModel.awaitState { it.feed is CatalogFeedState.Loaded }
-            assertEquals(mapOf("全部" to 2, "效率" to 1, "生活" to 1), loaded.categoryCounts)
+            assertEquals(mapOf("全部" to 2, "效率" to 1, "生活方式" to 1), loaded.categoryCounts)
 
             viewModel.updateCategory("效率")
             viewModel.toggleOfficial()
             val noMatch = viewModel.awaitState { it.selectedCategory == "效率" && it.officialOnly }
             assertTrue(noMatch.filteredApps.isEmpty())
-            assertEquals(mapOf("全部" to 1, "生活" to 1, "效率" to 0), noMatch.categoryCounts)
+            assertEquals(mapOf("全部" to 1, "生活方式" to 1, "效率" to 0), noMatch.categoryCounts)
 
             viewModel.updateCategory("生活")
-            val official = viewModel.awaitState { it.selectedCategory == "生活" && it.officialOnly }
+            val official = viewModel.awaitState { it.selectedCategory == "生活方式" && it.officialOnly }
             assertEquals(listOf("app_cook"), official.filteredApps.map { it.id })
 
             viewModel.updateQuery("笔记")
             viewModel.toggleSort()
             val empty = viewModel.awaitState { it.query == "笔记" && it.sortByName }
-            assertEquals(mapOf("全部" to 0, "生活" to 0), empty.categoryCounts)
+            assertEquals(mapOf("全部" to 0, "生活方式" to 0), empty.categoryCounts)
             viewModel.saveListPosition(5, 20)
             viewModel.resetFilters()
             val all = viewModel.awaitState { !it.hasFilters }
@@ -229,6 +229,19 @@ class CatalogViewModelTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun categoryCountsMergeAliasesBeforeFilteringBySelection() {
+        val (cook, notes) = sampleApps()
+        val apps = listOf(cook.copy(category = "工具"), notes.copy(category = "效率工具"),
+            notes.copy(id = "art", category = "设计"))
+        val state = CatalogUiState(CatalogFeedState.Loaded(apps), selectedCategory = "效率工具")
+        assertEquals(mapOf("全部" to 3, "效率工具" to 2, "创意设计" to 1), state.categoryCounts)
+        assertEquals(apps.take(2), state.filteredApps)
+        val empty = state.copy(query = "创意")
+        assertEquals(mapOf("全部" to 1, "效率工具" to 0, "创意设计" to 1), empty.categoryCounts)
+        assertTrue(empty.filteredApps.isEmpty())
     }
 
     @Test

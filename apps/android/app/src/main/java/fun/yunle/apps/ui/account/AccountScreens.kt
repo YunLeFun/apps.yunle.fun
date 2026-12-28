@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -954,7 +955,7 @@ private fun ProfileEditDialog(
     var error by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
-    var jpeg by remember(user.id) { mutableStateOf<ByteArray?>(null) }
+    var selection by remember(user.id) { mutableStateOf<AvatarSelection?>(null) }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent(),
     ) { uri ->
@@ -963,8 +964,8 @@ private fun ProfileEditDialog(
             error = null
             scope.launch {
                 try {
-                    jpeg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        avatarJpeg(context.contentResolver, uri)
+                    selection = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        prepareAvatar(context.contentResolver, uri)
                     }
                 } catch (_: Exception) {
                     error = "无法读取这张图片，请换一张重试。"
@@ -984,7 +985,16 @@ private fun ProfileEditDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    AccountAvatar(user = user, size = 44.dp)
+                    val preview = selection?.preview
+                    if (preview == null) {
+                        AccountAvatar(user = user, size = 56.dp)
+                    } else {
+                        Image(
+                            bitmap = preview.asImageBitmap(),
+                            contentDescription = "新头像预览",
+                            modifier = Modifier.size(56.dp).clip(CircleShape),
+                        )
+                    }
                     Column {
                         Text(
                             text = user.displayName,
@@ -1000,9 +1010,9 @@ private fun ProfileEditDialog(
                 }
                 Row {
                     TextButton({ picker.launch("image/*") }, enabled = !busy) {
-                        Text(if (jpeg == null) "选择新头像" else "已选择头像，重新选择")
+                        Text(if (selection == null) "选择新头像" else "重新选择")
                     }
-                    if (jpeg != null) TextButton({ jpeg = null }, enabled = !busy) { Text("取消更换") }
+                    if (selection != null) TextButton({ selection = null }, enabled = !busy) { Text("取消更换") }
                 }
                 OutlinedTextField(
                     value = name,
@@ -1037,7 +1047,7 @@ private fun ProfileEditDialog(
                     error = null
                     scope.launch {
                         try {
-                            accounts.updateProfile(name.trim(), description.trim(), jpeg, user.id)
+                            accounts.updateProfile(name.trim(), description.trim(), selection?.jpeg, user.id)
                             onDismiss()
                         } catch (t: Throwable) {
                             error = AccountError.messageFor(t)
@@ -1343,10 +1353,14 @@ internal fun AccountAvatar(
     user: AccountUser,
     size: Dp,
     modifier: Modifier = Modifier,
+    loadBitmap: suspend (String) -> Bitmap? = BoundedHttpsImageLoader::loadBitmap,
 ) {
     val picture = user.picture?.trim()?.takeIf { it.isNotEmpty() }
-    val bitmap by produceState<Bitmap?>(initialValue = null, key1 = picture) {
-        value = if (picture != null) BoundedHttpsImageLoader.loadBitmap(picture) else null
+    // Restarting a producer alone keeps the previous value until the next image arrives.
+    val bitmap by key(user.id, picture) {
+        produceState<Bitmap?>(initialValue = null) {
+            if (picture != null) value = loadBitmap(picture)
+        }
     }
     Box(
         modifier = modifier

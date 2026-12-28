@@ -56,9 +56,10 @@ private class FakeAccountApi : AccountAuthenticating {
         avatar: String?,
         accessToken: String,
         deviceID: String,
-    ) {
+    ): AccountProfile {
         val current = usersByToken[accessToken] ?: throw AccountException(AccountError.EXPIRED_SESSION)
         usersByToken[accessToken] = current.copy(name = name, description = description)
+        return AccountProfile(userID, name, avatar = avatar, description = description)
     }
 }
 

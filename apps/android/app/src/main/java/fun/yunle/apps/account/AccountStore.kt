@@ -27,6 +27,7 @@ class AccountSession(
     private var state: AccountVaultState? = null
     private var dirty = false
     private var revision = 0
+    private var profileRevision = 0
     private var selectionGeneration = 0
     private var signInAttempt: UUID? = null
     private val refreshes = mutableMapOf<String, RefreshFlight>()
@@ -153,8 +154,31 @@ class AccountSession(
         }
     }
 
+    // OAuth userinfo can lag behind a successful profile save. Use the same
+    // account's saved display fields when the optional public lookup is down.
+    private suspend fun displayProfile(user: AccountUser, deviceID: String): AccountUser {
+        val cached = mutex.withLock { loadLocked().accounts.firstOrNull { it.user.id == user.id }?.user }
+        val fallback = if (cached == null) user else user.copy(
+            name = cached.name ?: user.name,
+            username = cached.username ?: user.username,
+            picture = cached.picture ?: user.picture,
+            description = cached.description,
+        )
+        try {
+            val profile = api.profile(user.id, deviceID)
+            if (profile != null) return profile.applyingTo(fallback)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: java.io.IOException) {
+            // The identity itself is still usable.
+        } catch (_: AccountException) {
+            // Profile availability must not prevent authentication.
+        }
+        return fallback
+    }
+
     suspend fun refreshProfile() {
-        val generation = mutex.withLock { selectionGeneration }
+        val (generation, beforeSave) = mutex.withLock { selectionGeneration to profileRevision }
         var identity = authorization(forceRefresh = false)
         val deviceID = mutex.withLock { requestDeviceIDLocked() }
         val user = try {
@@ -182,15 +206,18 @@ class AccountSession(
                 invalidateLocked(identity.userID)
                 throw AccountException(AccountError.BLOCKED_ACCOUNT)
             }
-            val current = loadLocked()
-            val index = current.accounts.indexOfFirst { it.user.id == identity.userID }
-            if (current.activeID != identity.userID || index < 0) {
-                throw AccountException(AccountError.SESSION_CHANGED)
-            }
-            val updatedAccounts = current.accounts.toMutableList()
-            updatedAccounts[index] = updatedAccounts[index].copy(user = user)
-            commitLocked(current.copy(accounts = updatedAccounts))
         }
+        val merged = displayProfile(user, deviceID)
+        mutex.withLock {
+            requireCurrentLocked(identity, generation)
+            if (profileRevision == beforeSave) replaceProfileLocked(merged)
+        }
+    }
+
+    private fun replaceProfileLocked(user: AccountUser) {
+        val current = loadLocked()
+        val accounts = current.accounts.map { if (it.user.id == user.id) it.copy(user = user) else it }
+        commitLocked(current.copy(accounts = accounts))
     }
 
     suspend fun updateProfile(name: String, description: String, jpeg: ByteArray? = null, expectedUser: String? = null) {
@@ -203,7 +230,7 @@ class AccountSession(
         if (expectedUser != null && expectedUser != identity.userID) throw AccountException(AccountError.SESSION_CHANGED)
         val avatar = jpeg?.let { api.uploadAvatar(it, identity.accessToken, deviceID) }
         mutex.withLock { requireCurrentLocked(identity, generation) }
-        api.updateProfile(
+        val saved = api.updateProfile(
             avatar = avatar,
             userID = identity.userID,
             name = name,
@@ -211,8 +238,13 @@ class AccountSession(
             accessToken = identity.accessToken,
             deviceID = deviceID,
         )
-        mutex.withLock { requireCurrentLocked(identity, generation) }
-        refreshProfile()
+        mutex.withLock {
+            requireCurrentLocked(identity, generation)
+            val current = loadLocked().accounts.first { it.user.id == identity.userID }
+            // A successful PATCH may omit a cleared bio in its response.
+            replaceProfileLocked(saved.applyingTo(current.user.copy(description = description)))
+            profileRevision++
+        }
     }
 
     private suspend fun accept(
@@ -224,12 +256,13 @@ class AccountSession(
             if (signInAttempt != attempt) throw AccountException(AccountError.SESSION_CHANGED)
         }
         val credential = response.credential(nowMillis())
-        val user = api.user(accessToken = credential.accessToken, deviceID = deviceID)
+        val identity = api.user(accessToken = credential.accessToken, deviceID = deviceID)
+        if (identity.id != response.subject) throw AccountException(AccountError.INVALID_RESPONSE)
+        if (!identity.isUsable) throw AccountException(AccountError.BLOCKED_ACCOUNT)
+        val user = displayProfile(identity, deviceID)
         currentCoroutineContext().ensureActive()
         return mutex.withLock {
             if (signInAttempt != attempt) throw AccountException(AccountError.SESSION_CHANGED)
-            if (user.id != response.subject) throw AccountException(AccountError.INVALID_RESPONSE)
-            if (!user.isUsable) throw AccountException(AccountError.BLOCKED_ACCOUNT)
             val current = loadLocked()
             val updatedAccounts = buildList {
                 add(SavedAccount(user = user, credential = credential))

@@ -41,7 +41,7 @@ class YunleAuthServiceTest {
                 assertEquals("PATCH", method)
                 assertEquals(url, json.getString("avatar"))
                 writes++
-                200 to "{}"
+                200 to JSONObject().put("userId", "a").put("avatar", url).toString()
             }
         }
         val jpeg = byteArrayOf(1, 2, 3)
@@ -288,7 +288,7 @@ class YunleAuthServiceTest {
                 capturedPatchBody = body?.toString(Charsets.UTF_8)
                 assertEquals("application/json", contentType)
                 assertEquals("dev-1", deviceID)
-                200 to """{"ok":true}"""
+                200 to """{"userId":"uid_oidc_1","nickname":"新昵称","description":"新简介"}"""
             }
         }
         patchService.updateProfile("uid_oidc_1", "新昵称", "新简介", accessToken = "acc_2", deviceID = "dev-1")

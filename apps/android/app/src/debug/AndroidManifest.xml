@@ -4,5 +4,9 @@
 
     <application
         android:usesCleartextTraffic="true"
-        tools:replace="android:usesCleartextTraffic" />
+        tools:replace="android:usesCleartextTraffic">
+        <!-- Isolated Compose host for instrumentation without app startup or network access. -->
+        <activity android:name="androidx.activity.ComponentActivity" android:exported="false"
+            android:theme="@style/AppTheme.NoActionBar" />
+    </application>
 </manifest>

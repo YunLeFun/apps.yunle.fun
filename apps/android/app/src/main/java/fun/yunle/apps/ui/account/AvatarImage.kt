@@ -6,9 +6,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import java.io.ByteArrayOutputStream
 
+internal data class AvatarSelection(val jpeg: ByteArray, val preview: Bitmap)
+
 /** Bound decoded pixels and re-encode the square crop without EXIF location metadata. */
-internal fun avatarJpeg(resolver: ContentResolver, uri: Uri): ByteArray {
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+internal fun prepareAvatar(resolver: ContentResolver, uri: Uri): AvatarSelection {
+    val options = BitmapFactory.Options().apply {
+        inJustDecodeBounds = true
+        inSampleSize = 1
+    }
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     require(options.outWidth in 1..16384 && options.outHeight in 1..16384)
     while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 1536) options.inSampleSize *= 2
@@ -19,6 +24,6 @@ internal fun avatarJpeg(resolver: ContentResolver, uri: Uri): ByteArray {
     val result = Bitmap.createScaledBitmap(square, 512, 512, true)
     return ByteArrayOutputStream().use {
         check(result.compress(Bitmap.CompressFormat.JPEG, 90, it))
-        it.toByteArray()
+        AvatarSelection(it.toByteArray(), result)
     }
 }

@@ -4,6 +4,7 @@ import `fun`.yunle.apps.CatalogApp
 import `fun`.yunle.apps.account.AccountAuthenticating
 import `fun`.yunle.apps.account.AccountError
 import `fun`.yunle.apps.account.AccountException
+import `fun`.yunle.apps.account.AccountProfile
 import `fun`.yunle.apps.account.AccountSession
 import `fun`.yunle.apps.account.AccountStore
 import `fun`.yunle.apps.account.AccountUser
@@ -78,7 +79,7 @@ private class SyncTestAccountApi : AccountAuthenticating {
         avatar: String?,
         accessToken: String,
         deviceID: String,
-    ) {}
+    ): AccountProfile = error("Unexpected profile change during home sync")
 }
 
 private class FakeHomeSyncService(

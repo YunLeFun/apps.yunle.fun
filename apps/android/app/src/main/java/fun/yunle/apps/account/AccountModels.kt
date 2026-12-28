@@ -96,6 +96,25 @@ data class AccountUser(
     }
 }
 
+/** The public profile can update display fields only, never the authenticated identity. */
+data class AccountProfile(
+    val userId: String,
+    val nickname: String?,
+    val login: String? = null,
+    val avatar: String? = null,
+    val description: String? = null,
+) {
+    fun applyingTo(user: AccountUser): AccountUser {
+        if (userId != user.id) throw AccountException(AccountError.INVALID_RESPONSE)
+        return user.copy(
+            name = nickname ?: user.name,
+            username = login ?: user.username,
+            picture = avatar ?: user.picture,
+            description = description ?: user.description,
+        )
+    }
+}
+
 data class AuthTokenResponse(
     val accessToken: String,
     val refreshToken: String,

@@ -20,7 +20,7 @@ Scope covers [issue #78](https://github.com/YunLeFun/apps.yunle.fun/issues/78) a
 
 | Area | Status | Comparison |
 | --- | --- | --- |
-| Catalog browsing and linking | Partial | Matches the independent official filter, category counts, name sort, reset and identity rules in iOS `CatalogView`, `CatalogBrowseResults` and `NativeLink`. Android still uses its own categories and local featured ranking. iOS also has category aliases, tagline search and server-backed discovery sections. |
+| Catalog browsing and linking | Partial | Matches the independent official filter, category counts, name sort, reset and identity rules in iOS `CatalogView`, `CatalogBrowseResults` and `NativeLink`. Android now searches taglines and applies the iOS category aliases and built-in overrides. Legacy category names remain searchable and restored filters use the new labels. Android still ranks featured apps locally. iOS has server-backed discovery sections. |
 | Detail and sharing | Partial | Both offer home actions, reviews, developer pages, sharing and access checks. Android prioritizes guest trial for #78. iOS `ApplicationDetailView` also includes a preview gallery and a dedicated download-cache entry. |
 | Home, search, support | Present | Android has `HomeLookup`, `BrowsingHistory`, `SearchWidget`, backups, sync, help, reports and diagnostics. Both platforms expose scanner and manual link input. |
 | Games and social | Present | Android has offline bundles, LAN QR hosting, recent rooms, sharing, friend invites, guest join, profiles and game links. See `a8007546`, `880f6d1b`, `17640ebe` and `f4becaa5`. Real accounts and multiplayer interoperability need separate validation. |

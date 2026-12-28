@@ -218,3 +218,10 @@ iOS NativeRuntimeSessionTests.testContainerLaunchAndRetainedSessionSamples 在�
 - 云乐坊 7e406bf 加工作区改动。Swift 6.4.2 在 macOS 编译 iOS 工程的账号、OIDC、云居模型和网络服务相关代码，Kotlin 2.3.0、OpenJDK 21.0.12 在 JVM 运行 Android Debug 编译产物。采用任务独占临时驱动，以原生服务生成 apps-native PKCE 授权请求，隔离 Chromium 表单先各做一次公开 canary（不提交），再由 Admin CLI 向驱动交接所选合成号。未手工注入会话或替换认证服务。两轮各两端正常表单 HTTP 200，原生回调解析、换码、userinfo 与 Admin UID 比对、刷新后 subject 一致，schema 3 基线回读相同。
 - 第二轮保留原始配置与版本。Swift 加入临时引用、文件夹与 Dock 后由 Kotlin 读回。相同 mutationId 重试未产生新修订。Kotlin 使用旧 baseRevision 写入收到 HOME_CONFLICT，回读仍是首个新版本。以正确修订提交改名、成员换序、安装顺序与 Dock 换序，Swift 回读相同。两端复核最新修订仍属本轮写入，Swift 携该修订还原，双端回读均匹配还原响应。安装项、文件夹、Dock、最近使用和来源均与初始配置相同，服务端 revision、updatedAt 正常推进。关闭临时浏览器和客户端，回收 808 KiB 驱动及临时布局副本。未注销其他会话。
 - 本次未经过手机系统授权弹窗、系统 URL 分派或 App UI，未验证设备端安全存储、真实断网重连与 A → B → A。单账号服务往返通过，01、02 整项继续保留未勾选。无模拟器新增、无商店操作。
+
+## 2026-12-27 · 03 Android 个人资料
+
+Android 0.1.0 (1)，基线 `2de05604`。对照 iOS 的 `AccountSession.saveProfile` 和 `AvatarPicker`，在「我 → 编辑资料」选图后预览裁剪结果，可撤销。切换账号或更换头像地址时先移除旧图。保存采用同一用户的 PATCH 回执，避免较早发出的资料刷新覆盖刚保存的头像。登录或重开时补读公开资料，若超时则保留同账号已缓存的展示字段。
+
+- 模拟 HTTP 与本地存储复测覆盖保存、重开、清空简介、资料请求超时、身份不匹配、A → B → A 和刷新迟到。JDK 21、Kotlin 2.3.0、JUnit 4.13.2 下 `AccountProfileTest`、`AccountStoreTest`、`YunleAuthServiceTest` 共 13 项通过。未使用真实账号。
+- `AccountAvatarTest` 增加图片延迟、加载失败、选图预览和撤销用例。只读 Pixel 8 API 35 启动时两次遇到系统 watchdog 重启，未执行设备用例。还需复验系统选图、设备端保存重开与换号，03 保持未勾选。

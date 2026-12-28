@@ -7,6 +7,7 @@ import `fun`.yunle.apps.CatalogApp
 import `fun`.yunle.apps.CatalogDataSource
 import `fun`.yunle.apps.CatalogRepository
 import `fun`.yunle.apps.HostSession
+import `fun`.yunle.apps.normalizeCatalogCategory
 import java.text.Collator
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -105,7 +106,7 @@ internal class CatalogViewModel(
         CatalogUiState(
             feed = feed,
             query = query,
-            selectedCategory = category,
+            selectedCategory = normalizeCatalogCategory(category),
             officialOnly = official,
             sortByName = sort,
             minimizedAppName = minimizedName,
@@ -116,7 +117,7 @@ internal class CatalogViewModel(
         initialValue = CatalogUiState(
             feed = feedState.value,
             query = queryFlow.value,
-            selectedCategory = categoryFlow.value,
+            selectedCategory = normalizeCatalogCategory(categoryFlow.value),
             officialOnly = officialFlow.value,
             sortByName = sortFlow.value,
             minimizedAppName = minimizedAppFlow.value,

@@ -7,6 +7,32 @@ import java.io.ByteArrayOutputStream
 import java.net.URI
 import javax.net.ssl.HttpsURLConnection
 
+// Same browse labels as iOS CloudApplication and app-core/appBrowseCategories.
+// Keep the original category available for publisher metadata and legacy searches.
+internal fun normalizeCatalogCategory(value: String): String = when (val label = value.trim()) {
+    "工具" -> "效率工具"
+    "设计" -> "创意设计"
+    "生活" -> "生活方式"
+    "整活" -> "趣味娱乐"
+    "插件", "参与", "实验" -> "开发"
+    "", "应用" -> "其他"
+    else -> label
+}
+
+private fun browseCategoryFor(identifier: String, raw: String): String = when (raw) {
+    "应用" -> when (identifier) {
+        "cook", "go-far-away" -> "生活方式"
+        "ai-sfc" -> "AI"
+        "char-dust", "color-dust", "pixi-painter" -> "创意设计"
+        "birthday" -> "趣味娱乐"
+        else -> "其他"
+    }
+    "全部" -> "其他"
+    "工具" if identifier == "pixi-painter" -> "创意设计"
+    "整活" if identifier == "fc" -> "游戏"
+    else -> normalizeCatalogCategory(raw)
+}
+
 internal data class CatalogApp(
     val id: String,
     val key: String,
@@ -37,13 +63,15 @@ internal data class CatalogApp(
     val isPublic: Boolean = false,
     val accessOwnerId: String? = null,
     val isUnavailable: Boolean = false,
+    val tagline: String? = null,
+    private val hasMarketShortName: Boolean = key != id,
 ) {
     val canTryAsGuest: Boolean
         get() = launchUrl != null && accessMode == "public" && !requiresMembership && coinCost == 0 &&
             !isUnavailable && accessWorkshopId == null && accessOwnerId == null && personalMarketOwnerLogin == null
 
     val homeKey: String get() = homeReference ?: id
-    val browseCategory: String get() = category.trim().ifBlank { "其他" }
+    val browseCategory: String = browseCategoryFor(if (hasMarketShortName) key else slug ?: id, category.trim())
 
     fun withAuthorizedLaunchUrl(): CatalogApp =
         if (launchUrl != null || rawWebsiteUrl == null) this else copy(launchUrl = rawWebsiteUrl)
@@ -51,7 +79,7 @@ internal data class CatalogApp(
     fun matches(query: String): Boolean {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return true
-        return (listOfNotNull(name, key, slug, browseCategory, author, ownerLogin, description) + tags)
+        return (listOfNotNull(name, key, slug, category, browseCategory, author, ownerLogin, description, tagline) + tags)
             .any { it.contains(trimmed, ignoreCase = true) }
     }
 
@@ -104,7 +132,8 @@ internal data class CatalogApp(
                 }
             }
             val id = record.readString("_id")?.takeIf(::validKey) ?: return null
-            val key = record.readString("marketShortName")?.takeIf(::validKey) ?: id
+            val marketShortName = record.readString("marketShortName")?.takeIf(::validKey)
+            val key = marketShortName ?: id
             val slug = record.readString("slug")?.takeIf(::validKey)
             val name = record.readString("name")?.trim()?.takeIf(String::isNotEmpty) ?: return null
             val accessMode = record.readString("accessMode")
@@ -136,12 +165,14 @@ internal data class CatalogApp(
             return CatalogApp(
                 id = id,
                 key = key,
+                hasMarketShortName = marketShortName != null,
                 name = name.take(160),
+                tagline = record.readString("tagline")?.trim()?.takeIf(String::isNotEmpty)?.take(160),
                 description = record.optString("description").take(3000),
                 author = (record.readString("developerName")?.takeIf(String::isNotBlank)
                     ?: record.readString("ownerLogin") ?: "独立开发者").take(100),
                 ownerLogin = record.readString("ownerLogin")?.takeIf(::validKey),
-                category = record.optString("category").take(40),
+                category = record.readString("category").orEmpty().take(40),
                 emoji = record.readString("emoji")?.takeIf(String::isNotBlank)?.take(12) ?: "☁️",
                 launchUrl = launchTarget,
                 logo = logo,

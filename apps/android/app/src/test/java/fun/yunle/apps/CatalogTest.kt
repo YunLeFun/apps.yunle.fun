@@ -50,6 +50,39 @@ class CatalogTest {
     }
 
     @Test
+    fun searchesTaglineAndBothCategoryNamesWithoutRewritingPublishedMetadata() {
+        val app = requireNotNull(CatalogApp.read(record()
+            .put("description", "详细介绍")
+            .put("tagline", "  Quick Lunch  ")
+            .put("category", "  插件  ")))
+        assertTrue(app.matches(" quick LUNCH "))
+        assertTrue(app.matches("详细介绍"))
+        assertTrue(app.matches("插件"))
+        assertTrue(app.matches("开发"))
+        assertEquals("  插件  ", app.category)
+        assertEquals("开发", app.browseCategory)
+        assertTrue(!requireNotNull(CatalogApp.read(record().put("tagline", JSONObject.NULL))).matches("null"))
+    }
+
+    @Test
+    fun legacyCategoriesRespectPublisherLabelsAndMarketNameBeforeSlugAndId() {
+        fun category(json: JSONObject) = requireNotNull(CatalogApp.read(json)).browseCategory
+        val cook = record().put("category", "应用")
+        assertEquals("生活方式", category(cook))
+        assertEquals("开发", category(cook.put("category", "开发")))
+        val painter = record().put("category", "工具").put("slug", "pixi-painter")
+        assertEquals("效率工具", category(painter))
+        painter.remove("marketShortName")
+        assertEquals("创意设计", category(painter))
+        painter.remove("slug")
+        assertEquals("游戏", category(painter.put("_id", "fc").put("category", "整活")))
+        assertEquals("趣味娱乐", category(painter.put("_id", "another")))
+        for (raw in listOf("全部", "应用", "", JSONObject.NULL)) {
+            assertEquals("其他", category(painter.put("category", raw)))
+        }
+    }
+
+    @Test
     fun onlyGuestLaunchesAreTrialsEvenWhenAuthorizedUrlsAreAvailable() {
         val guest = requireNotNull(CatalogApp.read(record()))
         assertTrue(guest.canTryAsGuest)

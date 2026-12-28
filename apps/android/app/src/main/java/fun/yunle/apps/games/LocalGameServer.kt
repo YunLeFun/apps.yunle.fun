@@ -205,10 +205,12 @@ internal class LocalGameServer {
             runCatching { serverSocket?.close() }
             serverSocket = null
             hostSocket.getAndSet(null)?.close()
-            val clients = clientSockets.values.toList()
+            // Concurrent removal can invalidate Kotlin toList()'s size == 1 fast path.
+            // ArrayList copies through the concurrent collection's toArray() instead.
+            val clients = ArrayList(clientSockets.values)
             clientSockets.clear()
             clients.forEach { it.close() }
-            val sockets = allSockets.toList()
+            val sockets = ArrayList(allSockets)
             allSockets.clear()
             sockets.forEach { runCatching { it.close() } }
             executor.shutdownNow()

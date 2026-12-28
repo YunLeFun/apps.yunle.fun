@@ -67,6 +67,7 @@ final class PullRefreshCoordinator: NSObject, ObservableObject {
     private var contentOffsetObservation: NSKeyValueObservation?
     private var refreshBoundsObservation: NSKeyValueObservation?
     private var isExecutingRefresh = false
+    private var userRefreshTask: Task<Void, Never>?
     private var isArmed = false
     private var didPullInCurrentGesture = false
     private var pendingRetryWorkItem: DispatchWorkItem?
@@ -86,6 +87,7 @@ final class PullRefreshCoordinator: NSObject, ObservableObject {
     }
 
     deinit {
+        userRefreshTask?.cancel()
         pendingRetryWorkItem?.cancel()
         contentOffsetObservation?.invalidate()
         refreshBoundsObservation?.invalidate()
@@ -173,6 +175,12 @@ final class PullRefreshCoordinator: NSObject, ObservableObject {
         }
     }
 
+    func cancelAndDetach() {
+        userRefreshTask?.cancel()
+        userRefreshTask = nil
+        detach()
+    }
+
     func detach() {
         pendingRetryWorkItem?.cancel()
         pendingRetryWorkItem = nil
@@ -239,6 +247,24 @@ final class PullRefreshCoordinator: NSObject, ObservableObject {
         }
     }
 
+    /// Entry point for SwiftUI's `.refreshable`. Runs inside a coordinator-owned
+    /// task so state updates that make SwiftUI replace/cancel its refresh task
+    /// mid-flight cannot drop the completion animation or micro-vibration.
+    /// Leaving the view calls `cancelAndDetach()`.
+    func startUserRefresh(_ action: @escaping @MainActor () async -> Void) async {
+        if let existing = userRefreshTask {
+            await existing.value
+            return
+        }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performRefresh(action)
+            self.userRefreshTask = nil
+        }
+        userRefreshTask = task
+        await task.value
+    }
+
     func performRefresh(_ action: @MainActor () async -> Void) async {
         guard !isExecutingRefresh else { return }
         isExecutingRefresh = true
@@ -265,11 +291,18 @@ final class PullRefreshCoordinator: NSObject, ObservableObject {
         let shouldAnimate = !timing.enforceAnimationsEnabled || UIView.areAnimationsEnabled
         guard shouldAnimate else { return }
 
+        // Re-warm Taptic Engine right as the request finishes so slow network
+        // calls still deliver a crisp completion micro-vibration.
+        haptics.prepareCompletion()
+
         let elapsed = Date().timeIntervalSince(start)
         let remaining = timing.minimumDuration - elapsed
         if remaining > 0 {
             do { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) }
             catch { return }
+            guard !Task.isCancelled else { return }
+        } else {
+            await Task.yield()
             guard !Task.isCancelled else { return }
         }
 
@@ -453,7 +486,7 @@ private struct PullRefreshAnchor: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: PullRefreshAnchorView, coordinator: ()) {
-        uiView.coordinator?.detach()
+        uiView.coordinator?.cancelAndDetach()
     }
 }
 
@@ -504,7 +537,7 @@ private struct PullRefreshableModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .refreshable {
-                await coordinator.performRefresh(action)
+                await coordinator.startUserRefresh(action)
             }
             .background(
                 PullRefreshAnchor(coordinator: coordinator)

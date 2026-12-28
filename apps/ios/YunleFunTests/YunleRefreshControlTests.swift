@@ -6,10 +6,12 @@ import XCTest
 @MainActor
 private final class MockPullRefreshHaptics: PullRefreshHapticPlaying {
     var prepareCount = 0
+    var prepareCompletionCount = 0
     var detentCount = 0
     var completionCount = 0
 
     func prepare() { prepareCount += 1 }
+    func prepareCompletion() { prepareCompletionCount += 1 }
     func playThresholdDetent() { detentCount += 1 }
     func playCompletion() { completionCount += 1 }
 }
@@ -116,8 +118,51 @@ final class YunleRefreshControlTests: XCTestCase {
         let elapsed = Date().timeIntervalSince(started)
         XCTAssertEqual(phaseDuringAction, .refreshing)
         XCTAssertEqual(coordinator.phase, .idle)
+        XCTAssertEqual(haptics.prepareCompletionCount, 1)
         XCTAssertEqual(haptics.completionCount, 1)
         XCTAssertGreaterThanOrEqual(elapsed, 0.04)
+    }
+
+    func testStartUserRefreshSurvivesOuterSwiftUICancellationUntilCancelAndDetach() async {
+        let haptics = MockPullRefreshHaptics()
+        let coordinator = PullRefreshCoordinator(
+            indicator: YunleRefreshLogoView(),
+            haptics: haptics,
+            timing: fastTiming,
+            isVisibleWindow: { true }
+        )
+        let entered = expectation(description: "User refresh started")
+        let gate = expectation(description: "Release user refresh")
+
+        let outer = Task { @MainActor in
+            await coordinator.startUserRefresh {
+                entered.fulfill()
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                gate.fulfill()
+            }
+        }
+        await fulfillment(of: [entered], timeout: 2)
+        outer.cancel()
+        await fulfillment(of: [gate], timeout: 2)
+        await outer.value
+
+        XCTAssertEqual(haptics.prepareCompletionCount, 1)
+        XCTAssertEqual(haptics.completionCount, 1, "Outer SwiftUI refresh task cancellation must not drop completion haptic")
+        XCTAssertEqual(coordinator.phase, .idle)
+
+        // Dismantling the view must cancel an in-flight user refresh without haptic.
+        let enteredSecond = expectation(description: "Second refresh started")
+        let second = Task { @MainActor in
+            await coordinator.startUserRefresh {
+                enteredSecond.fulfill()
+                do { try await Task.sleep(nanoseconds: 1_000_000_000) }
+                catch {}
+            }
+        }
+        await fulfillment(of: [enteredSecond], timeout: 2)
+        coordinator.cancelAndDetach()
+        await second.value
+        XCTAssertEqual(haptics.completionCount, 1, "cancelAndDetach must suppress completion haptic")
     }
 
     func testCancelledRefreshSkipsCompletionHaptic() async {
@@ -322,6 +367,101 @@ final class YunleRefreshControlTests: XCTestCase {
         control.sendActions(for: .valueChanged)
         await fulfillment(of: [refreshed], timeout: 3)
         XCTAssertTrue(indicator.receivedPhases.contains(.refreshing))
+    }
+
+    func testHomeViewRefreshReachesCompletingPhaseWithAnimationsEnabled() async throws {
+        struct DelayedCatalog: CatalogServing {
+            func applications() async throws -> [CloudApplication] {
+                try await Task.sleep(nanoseconds: 120_000_000)
+                return [
+                    CloudApplication(id: "app-1", name: "云空调", websiteUrl: "https://ac.yunyoujun.cn", emoji: "❄️"),
+                    CloudApplication(id: "app-2", name: "万物生成", websiteUrl: "https://gen.yunle.fun", emoji: "✨"),
+                ]
+            }
+        }
+        struct NoopHomeSync: HomeSyncServing {
+            func load(identity: AuthorizedAccount) async throws -> RemoteHomeScreen {
+                try await Task.sleep(nanoseconds: 200_000_000)
+                return RemoteHomeScreen(revision: String(repeating: "a", count: 64),
+                                        configuration: HomeConfiguration(installedApps: [.init(appId: "app-1")]))
+            }
+            func save(_ write: HomeScreenWrite, identity: AuthorizedAccount) async throws -> RemoteHomeScreen {
+                RemoteHomeScreen(revision: String(repeating: "b", count: 64), configuration: write.configuration)
+            }
+        }
+
+        let wasAnimated = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(true)
+        defer { UIView.setAnimationsEnabled(wasAnimated) }
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let authHost = UUID().uuidString.lowercased() + ".home-refresh-diag.test"
+        let auth = AuthHTTPFixture(replies: [(200, #"{"sub":"diag-user","status":"ACTIVE"}"#)])
+        AuthHTTPProtocol.register(authHost, fixture: auth)
+        defer { AuthHTTPProtocol.unregister(authHost) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [AuthHTTPProtocol.self]
+        var state = AccountVaultState()
+        state.activeID = "diag-user"
+        state.accounts = [SavedAccount(
+            user: AccountUser(id: "diag-user"),
+            credential: AccountCredential(accessToken: "diag-only", refreshToken: "not-used", expiresAt: Date().addingTimeInterval(3600))
+        )]
+        let authURL = URL(string: "https://\(authHost)")!
+        let accounts = AccountStore(session: AccountSession(
+            api: YunleAuthService(session: URLSession(configuration: config), authOrigin: authURL, apiOrigin: authURL),
+            vault: BillingMemoryVault(data: try JSONEncoder().encode(state))
+        ))
+        await accounts.restore()
+
+        let catalog = CatalogStore(service: DelayedCatalog(), cacheURL: dir.appendingPathComponent("catalog.json"))
+        let library = HomeLibrary(directory: dir.appendingPathComponent("home"), accountID: "diag-user")
+        library.setAutoSyncEnabled(false)
+        library.add(CloudApplication(id: "app-1", name: "云空调", websiteUrl: "https://ac.yunyoujun.cn", emoji: "❄️"))
+        let runtime = NativeWebRuntime()
+        let sync = HomeSyncCoordinator(accounts: accounts, library: library, service: NoopHomeSync(), monitorNetwork: false)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKey = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let host = UIHostingController(rootView:
+            NavigationStack {
+                HomeView {}
+            }
+            .environmentObject(catalog)
+            .environmentObject(library)
+            .environmentObject(runtime)
+            .environmentObject(accounts)
+            .environmentObject(sync)
+            .environmentObject(WalletStore(accounts: accounts, service: AssistantWalletFixture(member: false)))
+            .environmentObject(AssistantRolloutStore())
+        )
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            sync.identityChanged()
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKey?.makeKeyAndVisible()
+        }
+
+        let (control, logo) = try await waitForRefreshControl(in: host.view, as: YunleRefreshLogoView.self)
+        var observed: [PullRefreshPhase] = [logo.currentPhase]
+        var windowNilSeen = false
+        control.sendActions(for: .valueChanged)
+        let deadline = Date().addingTimeInterval(1.4)
+        while Date() < deadline {
+            if control.window == nil { windowNilSeen = true }
+            let current = logo.currentPhase
+            if observed.last != current { observed.append(current) }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertFalse(windowNilSeen, "Refresh control detached from window during Home refresh")
+        XCTAssertTrue(observed.contains(.refreshing), "Observed phases: \(observed)")
+        XCTAssertTrue(observed.contains(.completing), "HomeView refresh skipped .completing! Observed phases: \(observed)")
     }
 
     func testLogoSnapshotsLightAndDark() throws {

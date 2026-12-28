@@ -124,20 +124,26 @@ struct PressableButtonStyle: ButtonStyle {
 @MainActor
 protocol PullRefreshHapticPlaying: AnyObject {
     func prepare()
+    func prepareCompletion()
     func playThresholdDetent()
     func playCompletion()
 }
 
-/// Plays a crisp rigid detent when crossing the pull threshold and a single
-/// soft micro-vibration when the refresh finishes.
+/// Plays a crisp rigid detent when crossing the pull threshold and a clear
+/// single light micro-tap when the refresh finishes.
 @MainActor
 final class PullRefreshHaptics: PullRefreshHapticPlaying {
     private let detentGenerator = UIImpactFeedbackGenerator(style: .rigid)
-    private let completionGenerator = UIImpactFeedbackGenerator(style: .soft)
+    private let completionGenerator = UIImpactFeedbackGenerator(style: .light)
 
     func prepare() {
         guard UIView.areAnimationsEnabled else { return }
         detentGenerator.prepare()
+        completionGenerator.prepare()
+    }
+
+    func prepareCompletion() {
+        guard UIView.areAnimationsEnabled else { return }
         completionGenerator.prepare()
     }
 
@@ -149,6 +155,6 @@ final class PullRefreshHaptics: PullRefreshHapticPlaying {
 
     func playCompletion() {
         guard UIView.areAnimationsEnabled else { return }
-        completionGenerator.impactOccurred(intensity: 0.72)
+        completionGenerator.impactOccurred(intensity: 0.9)
     }
 }

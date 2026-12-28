@@ -166,15 +166,15 @@ final class YunleRefreshLogoView: UIView, PullRefreshIndicatorView {
 
     private func updateColors(active: Bool) {
         let frameColor: UIColor = active ? .label : .secondaryLabel
-        let accentColor: UIColor = active ? (tintColor ?? .systemBlue) : .secondaryLabel
+        let eyeColor: UIColor = .secondaryLabel
         let resolvedFrame = frameColor.resolvedColor(with: traitCollection).cgColor
-        let resolvedAccent = accentColor.resolvedColor(with: traitCollection).cgColor
+        let resolvedEye = eyeColor.resolvedColor(with: traitCollection).cgColor
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frameBars.forEach { $0.fillColor = resolvedFrame }
-        playTriangle.fillColor = resolvedAccent
-        actionCircle.fillColor = resolvedAccent
+        playTriangle.fillColor = resolvedEye
+        actionCircle.fillColor = resolvedEye
         CATransaction.commit()
     }
 

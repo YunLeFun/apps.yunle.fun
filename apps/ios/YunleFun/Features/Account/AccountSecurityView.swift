@@ -84,7 +84,7 @@ struct AccountSecurityView: View {
         }
         .navigationTitle("账号与安全")
         .task { await availability.load() }
-        .refreshable { await accounts.restore(); await availability.load(force: true) }
+        .yunleRefreshable { await accounts.restore(); await availability.load(force: true) }
         .onChange(of: accounts.identityGeneration) { _ in center = nil }
         .sheet(item: $center, onDismiss: { Task { await accounts.restore() } }) { center in
             SafariView(url: center.id).ignoresSafeArea()

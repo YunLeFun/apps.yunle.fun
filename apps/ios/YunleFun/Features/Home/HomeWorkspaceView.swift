@@ -181,11 +181,12 @@ struct HomeWorkspacePicker: View {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
             .task { await workshops.loadIfNeeded() }
-            .refreshable {
+            .yunleRefreshable {
                 isRefreshing = true
                 defer { isRefreshing = false }
                 await workshops.refresh()
             }
+            .haptic(.selection, trigger: selectedID)
             .onChange(of: selectedID) { _ in dismiss() }
             .sheet(isPresented: $showLogin) { LoginView(continuationMessage: "登录后可在云居切换工坊。") }
         }
@@ -259,7 +260,7 @@ struct HomeWorkshopView: View {
         .navigationTitle("云居")
         .task(id: accounts.identityGeneration) { await model.loadIfNeeded(maxAge: 300) }
         .onChange(of: scenePhase) { if $0 == .active { Task { await model.refreshIfStale() } } }
-        .refreshable {
+        .yunleRefreshable {
             isRefreshing = true
             defer { isRefreshing = false }
             await model.refresh()

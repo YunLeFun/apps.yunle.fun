@@ -114,6 +114,12 @@ struct MeView: View {
         .accessibilityIdentifier("me.root")
         .navigationTitle("我的")
         .navigationBarTitleDisplayMode(.inline)
+        .yunleRefreshable {
+            await accounts.restore()
+            if accounts.user?.isUsable == true {
+                await badges.refresh(accounts, service: runtime.roomInviteService)
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 NavigationLink {

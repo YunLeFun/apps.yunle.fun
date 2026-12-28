@@ -14,6 +14,7 @@ struct ApplicationDetailView: View {
     @State private var addedHere = false
     @State private var sharing = false
     @State private var recordedVisit = false
+    @State private var removals = 0
     private var app: CloudApplication { application.refreshingPublicMetadata(with: catalog.application(id: application.id)) }
 
     var body: some View {
@@ -113,7 +114,10 @@ struct ApplicationDetailView: View {
             }
             if library.contains(app) {
                 Section {
-                    Button("从云居移除", role: .destructive) { library.remove(app) }
+                    Button("从云居移除", role: .destructive) {
+                        library.remove(app)
+                        removals += 1
+                    }
                 }
             }
         }
@@ -133,6 +137,7 @@ struct ApplicationDetailView: View {
             }
         }
         .sheet(isPresented: $sharing) { ApplicationShareView(application: app) }
+        .haptic(.impact, trigger: removals)
     }
 
     @ViewBuilder private var action: some View {

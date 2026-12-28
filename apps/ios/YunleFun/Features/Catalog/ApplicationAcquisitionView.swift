@@ -49,7 +49,7 @@ struct ApplicationAcquisitionView: View {
             .navigationTitle(intent == .install ? "获取应用" : "打开应用")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
-            .refreshable { await store.refresh() }
+            .yunleRefreshable { await store.refresh() }
             .task(id: accounts.identityGeneration) { showConfirmation = false; confirmation = nil; await store.refresh() }
         }
         .sheet(isPresented: $showLogin) { LoginView(continuationMessage: "登录后继续获取与打开应用。") }

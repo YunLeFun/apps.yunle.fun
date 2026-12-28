@@ -56,7 +56,7 @@ private struct MyWorkshopsContent: View {
                 isLoading: model.isLoading && !model.hasLoaded && !isRefreshing)
         }
         .task { await model.loadIfNeeded() }
-        .refreshable {
+        .yunleRefreshable {
             isRefreshing = true
             defer { isRefreshing = false }
             await model.refresh()

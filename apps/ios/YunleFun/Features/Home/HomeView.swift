@@ -115,7 +115,7 @@ struct HomeView: View {
             if count > 0 { ContextualTipsCoordinator.recordRunningSessionAvailable() }
         }
         .haptic(.selection, trigger: pinChanges)
-        .refreshable { await refreshHome() }
+        .yunleRefreshable { await refreshHome() }
         .navigationTitle("云居")
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always),
                     prompt: Text(dynamicTypeSize.isAccessibilitySize ? "搜索" : "搜索应用、游戏、用户和功能"))

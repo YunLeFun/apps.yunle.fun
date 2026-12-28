@@ -51,7 +51,7 @@ private struct PageLoadingModifier: ViewModifier {
             }
         }
         if let refresh {
-            page.refreshable {
+            page.yunleRefreshable {
                 isRefreshing = true
                 defer { isRefreshing = false }
                 await refresh()

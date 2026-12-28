@@ -39,7 +39,7 @@ struct WalletView: View {
         .sheet(isPresented: $showLogin) { LoginView(continuationMessage: "登录后查看云币、会员与购买记录。") }
         .modifier(PurchaseConfirmationModifier(confirmation: $legacyConfirmation))
         .onChange(of: accounts.identityGeneration) { _ in showLogin = false }
-        .refreshable { await wallet.reconcileAndRefresh() }
+        .yunleRefreshable { await wallet.reconcileAndRefresh() }
         .task(id: accounts.identityGeneration) {
             guard accounts.user != nil else { return }
             await wallet.reconcileAndRefresh()
@@ -162,7 +162,7 @@ struct MembershipView: View {
         .sheet(isPresented: $showLogin) { LoginView(continuationMessage: "登录后查看云币、会员与购买记录。") }
         .modifier(PurchaseConfirmationModifier(confirmation: $legacyConfirmation))
         .onChange(of: accounts.identityGeneration) { _ in showLogin = false }
-        .refreshable { await wallet.refreshAccount() }
+        .yunleRefreshable { await wallet.refreshAccount() }
         .task(id: accounts.identityGeneration) {
             guard accounts.user != nil else { return }
             await wallet.refreshAccount(); await purchases.loadProducts(); await purchases.processUnfinished()

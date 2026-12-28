@@ -119,3 +119,36 @@ struct PressableButtonStyle: ButtonStyle {
             .animation(Motion.press, value: configuration.isPressed)
     }
 }
+
+/// Low-latency UIKit haptic player dedicated to pull-to-refresh gestures.
+@MainActor
+protocol PullRefreshHapticPlaying: AnyObject {
+    func prepare()
+    func playThresholdDetent()
+    func playCompletion()
+}
+
+/// Plays a crisp rigid detent when crossing the pull threshold and a single
+/// soft micro-vibration when the refresh finishes.
+@MainActor
+final class PullRefreshHaptics: PullRefreshHapticPlaying {
+    private let detentGenerator = UIImpactFeedbackGenerator(style: .rigid)
+    private let completionGenerator = UIImpactFeedbackGenerator(style: .soft)
+
+    func prepare() {
+        guard UIView.areAnimationsEnabled else { return }
+        detentGenerator.prepare()
+        completionGenerator.prepare()
+    }
+
+    func playThresholdDetent() {
+        guard UIView.areAnimationsEnabled else { return }
+        detentGenerator.impactOccurred(intensity: 0.45)
+        completionGenerator.prepare()
+    }
+
+    func playCompletion() {
+        guard UIView.areAnimationsEnabled else { return }
+        completionGenerator.impactOccurred(intensity: 0.72)
+    }
+}

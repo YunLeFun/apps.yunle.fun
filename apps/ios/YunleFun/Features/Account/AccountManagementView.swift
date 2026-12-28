@@ -125,7 +125,7 @@ struct AccountProfileView: View {
             }
         }
         .navigationTitle("个人资料")
-        .refreshable { await accounts.restore() }
+        .yunleRefreshable { await accounts.restore() }
     }
 }
 

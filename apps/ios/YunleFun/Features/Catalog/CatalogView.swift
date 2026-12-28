@@ -63,6 +63,8 @@ struct CatalogView: View {
         }
         .animation(Motion.standard(reduceMotion: reduceMotion), value: category)
         .haptic(.selection, trigger: category)
+        .haptic(.selection, trigger: officialOnly)
+        .haptic(.selection, trigger: sortOption)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { showScanner = true } label: { Label("扫描工坊二维码", systemImage: "qrcode.viewfinder") }

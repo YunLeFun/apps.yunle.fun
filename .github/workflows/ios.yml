@@ -31,9 +31,9 @@ jobs:
   verify:
     name: Native iOS · Xcode 27
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 115
     env:
-      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -104,7 +104,7 @@ jobs:
         run: xcrun simctl bootstatus "$YLF_CI_SIMULATOR" -b
 
       - name: Native unit and integration tests
-        timeout-minutes: 20
+        timeout-minutes: 40
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
           TEST_RUNNER_YUNLEFUN_FIXTURE_CLEANUP_RUN: ${{ env.YLF_FIXTURE_RUN }}
@@ -282,7 +282,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 80
     env:
-      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

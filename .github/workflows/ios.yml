@@ -111,16 +111,31 @@ jobs:
           TEST_RUNNER_YUNLEFUN_FIXTURE_CLEANUP_PHASE: collect
           TEST_RUNNER_YUNLEFUN_FIXTURE_SIMULATOR: ${{ steps.simulator.outputs.id }}
         run: |
-          set -o pipefail
-          xcodebuild -xctestrun "$YLF_XCTESTRUN" \
-            -destination "platform=iOS Simulator,id=$YLF_CI_SIMULATOR" \
-            -only-testing:YunleFunTests \
-            -resultBundlePath "$YLF_CI_OUTPUT/native-unit-tests.xcresult" \
-            -collect-test-diagnostics never \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
-            -maximum-test-execution-time-allowance 300 \
-            -parallel-testing-enabled NO test-without-building \
-            2>&1 | tee "$YLF_CI_OUTPUT/tests.log"
+          set -eo pipefail
+          # A fresh test host releases WebKit processes and rendering caches between suites.
+          bundles=()
+          remaining=(-only-testing:YunleFunTests)
+          run_suite() {
+            local name="$1"
+            shift
+            local bundle="$YLF_CI_OUTPUT/$name.xcresult"
+            xcodebuild -xctestrun "$YLF_XCTESTRUN" \
+              -destination "platform=iOS Simulator,id=$YLF_CI_SIMULATOR" \
+              "$@" -resultBundlePath "$bundle" \
+              -collect-test-diagnostics never \
+              -test-timeouts-enabled YES -default-test-execution-time-allowance 120 \
+              -maximum-test-execution-time-allowance 300 \
+              -parallel-testing-enabled NO test-without-building \
+              2>&1 | tee "$YLF_CI_OUTPUT/$name.log"
+            bundles+=("$bundle")
+          }
+          for suite in NativeGameRuntimeTests NativeRuntimeSessionTests NativeWebNavigationTests HomeLayoutVisualTests; do
+            run_suite "$suite" "-only-testing:YunleFunTests/$suite"
+            remaining+=("-skip-testing:YunleFunTests/$suite")
+          done
+          # Include every other test, including newly added suites.
+          run_suite remaining "${remaining[@]}"
+          xcrun xcresulttool merge --output-path "$YLF_CI_OUTPUT/native-unit-tests.xcresult" "${bundles[@]}"
 
       - name: Verify fixture storage cleanup in a fresh app process
         if: success() && steps.simulator.outputs.id != ''

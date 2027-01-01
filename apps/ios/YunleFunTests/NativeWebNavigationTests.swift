@@ -490,8 +490,11 @@ final class NativeWebNavigationTests: XCTestCase {
         }
 
         XCTAssertNotNil(find("web.launch-loading", in: browser.view), "Non-game apps must show universal loading overlay before first frame")
-        let deadline = Date().addingTimeInterval(15)
-        while Date() < deadline, find("games.loading-failure", in: browser.view) == nil {
+        // A cold WebContent process can take longer than the network failure itself on CI.
+        let deadline = ContinuousClock.now + .seconds(90)
+        while ContinuousClock.now < deadline {
+            if find("games.loading-failure", in: browser.view) != nil,
+               find("web.launch-loading", in: browser.view) == nil { break }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertNotNil(find("games.loading-failure", in: browser.view), "Non-game apps must recover with the retry screen on navigation failure")

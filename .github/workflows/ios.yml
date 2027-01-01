@@ -31,7 +31,7 @@ jobs:
   verify:
     name: Native iOS · Xcode 27
     runs-on: xcode-27
-    timeout-minutes: 55
+    timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
     steps:
@@ -72,11 +72,10 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("id=" + simulator + "\n")
           print("Created isolated iOS 27 test simulator: " + simulator)
-          subprocess.run(["xcrun", "simctl", "bootstatus", simulator, "-b"], check=True)
           PY
 
       - name: Build for testing
-        timeout-minutes: 18
+        timeout-minutes: 35
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
         run: |
@@ -86,7 +85,7 @@ jobs:
             -derivedDataPath "$YLF_CI_OUTPUT/debug" \
             -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages" \
             -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
-            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build-for-testing \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build-for-testing \
             2>&1 | tee "$YLF_CI_OUTPUT/build-for-testing.log"
 
           # Test the exact products above without resolving the package graph again.
@@ -96,6 +95,13 @@ jobs:
             exit 1
           fi
           echo "YLF_XCTESTRUN=${runs[0]}" >> "$GITHUB_ENV"
+
+      # Keep CoreSimulator out of the cold build's memory footprint.
+      - name: Boot test simulator
+        timeout-minutes: 5
+        env:
+          YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
+        run: xcrun simctl bootstatus "$YLF_CI_SIMULATOR" -b
 
       - name: Native unit and integration tests
         timeout-minutes: 20
@@ -238,7 +244,7 @@ jobs:
           retention-days: 7
 
       - name: Compile native Release for simulator
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: |
           set -o pipefail
           xcodebuild -project apps/ios/YunleFun.xcodeproj -scheme YunleFun \
@@ -246,7 +252,7 @@ jobs:
             -derivedDataPath "$YLF_CI_OUTPUT/release" \
             -clonedSourcePackagesDirPath "$YLF_CI_OUTPUT/packages" \
             -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
-            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build \
             2>&1 | tee "$YLF_CI_OUTPUT/release.log"
 
       - name: Upload failure diagnostics
@@ -274,7 +280,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.run_full_ui) ||
       (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:ios-full-ui'))
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 80
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
     steps:
@@ -314,11 +320,10 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("id=" + simulator + "\n")
           print("Created isolated iOS 27 full UI test simulator: " + simulator)
-          subprocess.run(["xcrun", "simctl", "bootstatus", simulator, "-b"], check=True)
           PY
 
       - name: Build for testing
-        timeout-minutes: 15
+        timeout-minutes: 35
         env:
           YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
         run: |
@@ -333,8 +338,15 @@ jobs:
             -only-testing:YunleFunUITests/NativeSupportUITests \
             -only-testing:YunleFunUITests/ApplicationShareUITests \
             -only-testing:YunleFunUITests/AssistantComposerUITests \
-            CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build-for-testing \
+            COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build-for-testing \
             2>&1 | tee "$YLF_CI_OUTPUT/build-for-testing.log"
+
+      # Keep CoreSimulator out of the cold build's memory footprint.
+      - name: Boot test simulator
+        timeout-minutes: 5
+        env:
+          YLF_CI_SIMULATOR: ${{ steps.simulator.outputs.id }}
+        run: xcrun simctl bootstatus "$YLF_CI_SIMULATOR" -b
 
       - name: Native guest full UI tests
         timeout-minutes: 30

@@ -108,7 +108,9 @@ struct ApplicationDraft: Codable, Equatable {
             if !PublishingValue.https(value) { return "\(label)须为不含账号密码的 HTTPS 网址。" }
         }
         if audience == .public, let host = URL(string: websiteUrl.trimmed)?.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
-           host != "yunle.fun" && !host.hasSuffix(".yunle.fun") { return "公开作品的应用网址需属于 yunle.fun；外部站点可用于仅本人或工坊可见的作品。" }
+           !["yunle.fun", "yunyoujun.cn"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+            return "公开作品的应用网址需属于 yunle.fun 或 yunyoujun.cn。其他站点可用于仅本人或工坊可见的作品。"
+        }
         if !backupUrl.trimmed.isEmpty && !PublishingValue.https(backupUrl) { return "备用链接须为 HTTPS 网址。" }
         if !githubRepo.trimmed.isEmpty && githubRepo.trimmed.range(of: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", options: .regularExpression) == nil { return "GitHub 仓库格式为 owner/repo。" }
         if themeColor.trimmed.range(of: "^#[A-Fa-f0-9]{6}$", options: .regularExpression) == nil { return "主题色格式为 #RRGGBB。" }

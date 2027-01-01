@@ -65,7 +65,7 @@ struct ApplicationEditorView: View {
                     Picker("访问方式", selection: $model.draft.accessMode) { ForEach(ApplicationAccessMode.allCases) { Text($0.label).tag($0) } }
                     Picker("发布阶段", selection: $model.draft.releaseStage) { ForEach(ApplicationReleaseStage.allCases) { Text($0.label).tag($0) } }
                     if model.draft.audience == .workshop { NavigationLink("创建或管理个人工坊") { MyWorkshopsView() } }
-                } footer: { Text("公开作品的网址需属于 yunle.fun。工坊可见需先创建个人工坊；仅本人和工坊作品可以使用外部站点。访问方式用于说明网站的登录或邀请要求。") }
+                } footer: { Text("公开作品需使用 yunle.fun、yunyoujun.cn 或其子域名。工坊可见需先创建个人工坊；仅本人和工坊作品可以使用外部站点。访问方式用于说明网站的登录或邀请要求。") }
                 Section("应用图标") {
                     ForEach(ApplicationIconSlot.all) { slot in iconField(slot) }
                     urlField("旧版 Logo 链接（可选）", text: $model.draft.logo)

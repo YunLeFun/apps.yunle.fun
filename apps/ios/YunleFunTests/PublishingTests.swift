@@ -295,6 +295,18 @@ final class PublishingStoreTests: XCTestCase {
 }
 @MainActor
 final class ApplicationDraftAndIconTests: XCTestCase {
+    func testPublicWebsiteDomainBoundaries() {
+        var draft = publishingDraft()
+        for host in ["yunle.fun", "yunyoujun.cn", "vtuber.yunyoujun.cn", "docs.vtuber.yunyoujun.cn"] {
+            draft.websiteUrl = "https://\(host)/"
+            XCTAssertNil(draft.validationIssue, host)
+        }
+        for host in ["notyunyoujun.cn", "yunyoujun.cn.example.com", "yunle.fun.example.com"] {
+            draft.websiteUrl = "https://\(host)/"
+            XCTAssertNotNil(draft.validationIssue, host)
+        }
+    }
+
     func testTaglineRoundTripAndCatalogFallback() throws {
         var draft = publishingDraft()
         draft.description = "完整的菜谱说明"

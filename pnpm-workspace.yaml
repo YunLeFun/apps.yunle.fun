@@ -44,19 +44,19 @@ overrides:
   form-data@>=3.0.0 <3.0.5: ^3.0.5 # multipart 字段名 CRLF 注入（腾讯云 SDK）
   form-data@>=4.0.0 <4.0.6: ^4.0.6 # multipart 字段名 CRLF 注入
   get-uri@6.0.5>basic-ftp: 6.2.3 # FTP 响应 header 注入；保留 Client API 并限制跨 host 传输
-  glob@<14.0.6: ^14.0.7 # 统一文件遍历与绝对路径排除规则
+  glob@<15.0.14: ^15.0.14 # 统一文件遍历与绝对路径排除规则
   h3@>=1.0.0 <1.15.11: ^1.15.11 # 仅修复 H3 1；保留 devframe 所需的 H3 2
   immutable: ^5.1.9 # trie 溢出 / 哈希碰撞 DoS（sass）
   ip-address: ^10.7.6 # Address6 XSS
   js-cookie: ^3.0.8 # 原型劫持（@vue/test-utils > js-beautify）
-  js-yaml@>=4.0.0 <4.3.2: ^4.3.2 # 原型污染（eslint typegen 链）
+  js-yaml@>=4.0.0 <4.3.3: ^4.3.3 # 原型污染（eslint typegen 链）
   jsdom@29>parse5: ^8.1.1 # Vitest 的 HTML 解析依赖
   katex: ^0.19.1 # 防止原型污染绕过 trust（Markdown lint 与数学渲染）
   launch-editor@<=2.14.0: ^2.14.1 # Windows UNC 凭据泄露（Nuxt DevTools）
   linkify-it: ^5.0.2 # mailto 校验器二次复杂度 DoS（Markdown 渲染链）
   lodash: ^4.18.1 # 代码注入 / 原型污染
-  minimatch@<11.0.8: ^11.0.8 # 修复 globParts 放大；旧 CJS 消费者由兼容补丁保留可调用入口
-  node-forge: ^1.4.4 # 使用上游正式安全版本，移除临时 RSA 补丁
+  minimatch@<11.0.25: ^11.0.25 # 修复 globParts 放大；旧 CJS 消费者由兼容补丁保留可调用入口
+  node-forge: ^1.5.0 # 使用上游正式安全版本，移除临时 RSA 补丁
   picomatch@<2.3.2: ^2.3.2 # ReDoS（workbox 链）
   picomatch@>=4.0.0 <4.0.5: ^4.0.7 # ReDoS / fdir peer（typescript-eslint、Nuxt 链）
   postcss: ^8.5.32 # source map 路径穿越 / CSS stringify XSS（vite）
@@ -69,7 +69,7 @@ overrides:
   shelljs: ^0.8.5 # 提权
   simple-git: ^3.36.0 # RCE（@nuxt/devtools）
   svgo: ^4.1.0 # removeScripts 绕过（Nuxt CSS 压缩链）
-  tar: ^8.0.0 # 路径穿越 / 符号链接 / 栈溢出（node-pre-gyp）
+  tar: ^8.2.1 # 路径穿越 / 符号链接 / 栈溢出（node-pre-gyp）
   terser@>=5.0.0 <5.51.3: ^5.51.3
   tinypool@>=2.0.0 <2.1.2: ^2.2.0 # oxfmt worker options 原型污染 RCE
   tmp: ^0.2.7 # 路径穿越
@@ -80,7 +80,7 @@ overrides:
   vite@>=8.0.0 <8.4.4: 8.4.4 # GHSA-p4f5-76q4-ffq7（vite-node > vite）
   vitepress@1.6.4>vite: 6.4.6 # 稳定版 VitePress 的 plugin-vue 5 支持 Vite 6
   vue: 3.5.47 # 根应用、Nuxt 与 VitePress 统一 Vue patch 版本
-  ws: ^8.23.0 # 未初始化内存泄露
+  ws: ^8.23.4 # 未初始化内存泄露
   yaml: ^2.9.1 # 栈溢出（@antfu/eslint-config > eslint-plugin-pnpm）
 patchedDependencies:
   '@electron/asar@3.4.1': patches/@electron__asar@3.4.1.patch

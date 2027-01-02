@@ -181,17 +181,21 @@ private struct QRScannerContent: View {
         pickingPhoto = true
     }
 
+    @ViewBuilder private var photoMenuItems: some View {
+        Button(action: pickPhoto) { Label("从相册选择", systemImage: "photo") }
+        Button {
+            model.readPhoto {
+                guard let data = UIPasteboard.general.data(forPasteboardType: "public.png")
+                        ?? UIPasteboard.general.data(forPasteboardType: "public.jpeg")
+                        ?? UIPasteboard.general.image?.pngData() else { throw ScanImageError.invalidImage }
+                return data
+            }
+        } label: { Label("识别剪贴板图片", systemImage: "doc.on.clipboard") }
+    }
+
     private var photoButton: some View {
         Menu {
-            Button(action: pickPhoto) { Label("从相册选择", systemImage: "photo") }
-            Button {
-                model.readPhoto {
-                    guard let data = UIPasteboard.general.data(forPasteboardType: "public.png")
-                            ?? UIPasteboard.general.data(forPasteboardType: "public.jpeg")
-                            ?? UIPasteboard.general.image?.pngData() else { throw ScanImageError.invalidImage }
-                    return data
-                }
-            } label: { Label("识别剪贴板图片", systemImage: "doc.on.clipboard") }
+            photoMenuItems
         } label: {
             Label("相册", systemImage: "photo.on.rectangle")
         } primaryAction: {
@@ -201,8 +205,22 @@ private struct QRScannerContent: View {
         .accessibilityLabel("从相册选择").disabled(model.isReadingPhoto).accessibilityIdentifier("scanner.photos")
     }
 
+    private var photoToolButton: some View {
+        Button(action: pickPhoto) {
+            Label("相册", systemImage: "photo.on.rectangle")
+        }
+        .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contextMenu {
+            if !model.isReadingPhoto {
+                photoMenuItems
+            }
+        }
+        .accessibilityHint("长按可识别剪贴板图片")
+        .accessibilityLabel("从相册选择").disabled(model.isReadingPhoto).accessibilityIdentifier("scanner.photos")
+    }
+
     private var tools: some View {
-        HStack(spacing: 20) {
+        HStack(alignment: .top, spacing: 20) {
             Button {
                 if purpose == .room || purpose == .friend { dismiss() }
                 else { model.beginInput(); manual = true }
@@ -217,7 +235,7 @@ private struct QRScannerContent: View {
                 .accessibilityLabel(model.torchOn ? "关闭手电筒" : "打开手电筒")
                 .accessibilityIdentifier("scanner.torch")
             }
-            photoButton
+            photoToolButton
         }
         .labelStyle(ScannerToolLabel()).buttonStyle(.plain)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -420,7 +438,10 @@ private struct ScannerEntryView: View {
 private struct ScannerToolLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(spacing: 5) {
-            let icon = configuration.icon.font(.title2.weight(.medium)).frame(width: 56, height: 56)
+            let icon = configuration.icon
+                .font(.title2.weight(.medium))
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 56, height: 56)
             if #available(iOS 26, *) {
                 icon.glassEffect(.regular.interactive(), in: Circle())
             } else {

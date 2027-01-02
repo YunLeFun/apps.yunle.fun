@@ -60,23 +60,39 @@ final class AdminWebAuthorizationTests: XCTestCase {
         let state = String(repeating: "s", count: 43)
         let params = ["state": state, "challenge": String(repeating: "v", count: 43)]
         XCTAssertNil(WebsitePKCE(site: .admin, params: params))
-        for site in [WebAuthorizationSite.drive, .cms, .home] {
+        let cases: [(site: WebAuthorizationSite, client: String, resource: String, scope: String, callbackHost: String)] = [
+            (.drive, "drive-web", "https://drive.yunle.fun", "openid profile", "drive"),
+            (.cms, "cms-web", "https://cms.yunle.fun", "openid profile", "cms"),
+            (.home, "home-web", "https://home.yunle.fun", "openid profile offline_access", "home"),
+            (.resume, "web-resume-web", "https://api.yunle.fun", "openid profile email", "resume"),
+        ]
+        for expected in cases {
+            let site = expected.site
             let request = try XCTUnwrap(WebsitePKCE(site: site, params: params))
             XCTAssertTrue(site.allows(document: URL(string: site.origin + "/")))
             XCTAssertFalse(site.allows(document: URL(string: site.origin + "/auth/callback")))
             XCTAssertNil(WebsitePKCE(site: site, params: ["state": state, "challenge": "bad"]))
             let query = try XCTUnwrap(URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems)
-            XCTAssertTrue(query.contains(.init(name: "resource", value: site.origin)))
-            XCTAssertTrue(query.contains(.init(name: "client_id", value: site.webClient)))
-            let host = site.rawValue.split(separator: ".")[0]
-            let callback = "yunlefun://\(host)/oidc?code=abc&state=ylf_ios_\(state)&iss=https://auth.yunle.fun/api/auth"
+            XCTAssertTrue(query.contains(.init(name: "resource", value: expected.resource)))
+            XCTAssertTrue(query.contains(.init(name: "scope", value: expected.scope)))
+            XCTAssertTrue(query.contains(.init(name: "client_id", value: expected.client)))
+            XCTAssertTrue(query.contains(.init(name: "redirect_uri", value: "https://\(expected.callbackHost).yunle.fun/auth/callback")))
+            let callback = "yunlefun://\(expected.callbackHost)/oidc?code=abc&state=ylf_ios_\(state)&iss=https://auth.yunle.fun/api/auth"
             XCTAssertEqual(try request.code(from: URL(string: callback)!), "abc")
             for invalid in [callback + "&code=xyz", callback.replacingOccurrences(of: "auth.yunle.fun", with: "other.test"),
                             callback.replacingOccurrences(of: "ylf_ios_", with: "mismatch"),
-                            callback.replacingOccurrences(of: "//\(host)/", with: "//admin/")] {
+                            callback.replacingOccurrences(of: "//\(expected.callbackHost)/", with: "//admin/")] {
                 XCTAssertThrowsError(try request.code(from: URL(string: invalid)!))
             }
         }
+        let resume = WebAuthorizationSite.resume
+        for path in ["/user", "/editor", "/explore", "/settings"] {
+            XCTAssertTrue(resume.allows(document: URL(string: resume.origin + path)))
+        }
+        for path in ["/auth/callback", "/api/session", "/unknown"] {
+            XCTAssertFalse(resume.allows(document: URL(string: resume.origin + path)))
+        }
+        XCTAssertFalse(resume.allows(document: URL(string: "https://drive.yunle.fun/user")))
     }
 
     func testOriginAndPKCE() throws {

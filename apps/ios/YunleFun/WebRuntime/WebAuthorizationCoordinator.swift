@@ -143,7 +143,7 @@ final class WebAuthorizationCoordinator {
                 guard current() else { return }
                 let cookie: HTTPCookie
                 switch site {
-                case .drive, .cms, .home:
+                case .drive, .cms, .home, .resume:
                     guard let request = self?.webRequest else { return }
                     let callback = try await OidcBrowserSession.authenticate(
                         url: request.url, prefersEphemeralSession: ephemeral)

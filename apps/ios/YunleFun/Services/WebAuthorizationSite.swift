@@ -6,6 +6,7 @@ enum WebAuthorizationSite: String {
     case drive = "drive.yunle.fun"
     case cms = "cms.yunle.fun"
     case home = "home.yunle.fun"
+    case resume = "resume.yunle.fun"
     case admin = "admin.yunle.fun"
     case support = "support.yunle.fun"
 
@@ -21,6 +22,7 @@ enum WebAuthorizationSite: String {
         case .drive: return "云乐网盘"
         case .cms: return "云栈"
         case .home: return "云居"
+        case .resume: return "云乐简历"
         case .admin: return "管理后台"
         case .support: return "支持中心"
         }
@@ -28,7 +30,7 @@ enum WebAuthorizationSite: String {
 
     var cookieName: String {
         switch self {
-        case .drive, .cms, .home: return ""
+        case .drive, .cms, .home, .resume: return ""
         case .admin: return "nuxt-session"
         case .support: return SupportCenterService.cookieName
         }
@@ -38,6 +40,7 @@ enum WebAuthorizationSite: String {
         switch self {
         case .drive, .cms: return "账号标识、昵称、头像和手机号验证状态"
         case .home: return "账号标识、昵称和头像，允许云居保持登录。"
+        case .resume: return "账号标识、昵称、头像、邮箱和手机号验证状态"
         case .admin: return "账号标识、昵称、头像、邮箱和手机号验证状态"
         case .support: return "账号标识、昵称和头像，用于查看和提交你的工单。"
         }
@@ -46,6 +49,7 @@ enum WebAuthorizationSite: String {
     var notice: String {
         switch self {
         case .drive, .cms, .home: return "将通过系统浏览器核对当前账号。首次使用或撤销授权后，需再次确认应用权限。"
+        case .resume: return "将通过系统浏览器核对当前账号。登录不会上传本地简历，也不会覆盖本地联系资料。"
         case .admin: return "将通过系统浏览器核对账号和管理员权限。使用其他账号会切换云乐坊当前账号。"
         case .support: return "使用其他账号会切换云乐坊当前账号。"
         }
@@ -57,6 +61,8 @@ enum WebAuthorizationSite: String {
         case .drive, .cms, .home:
             return document.path.isEmpty || document.path == "/" || document.path == "/login"
                 || (self == .cms && ["/desktop-link", "/ios-link"].contains(document.path))
+        case .resume:
+            return ["", "/", "/user", "/editor", "/explore", "/settings"].contains(document.path)
         case .admin: return document.path == "/login"
         case .support:
             guard SupportCenterService.origin.absoluteString == origin else { return false }
@@ -82,8 +88,28 @@ extension WebAuthorizationSite {
         case .drive: return "drive-web"
         case .cms: return "cms-web"
         case .home: return "home-web"
+        case .resume: return "web-resume-web"
         case .admin, .support: return nil
         }
+    }
+
+    var webResource: String {
+        switch self {
+        case .resume: return "https://api.yunle.fun"
+        default: return origin
+        }
+    }
+
+    var webScope: String {
+        switch self {
+        case .home: return "openid profile offline_access"
+        case .resume: return "openid profile email"
+        default: return "openid profile"
+        }
+    }
+
+    var callbackHost: String {
+        String(rawValue.split(separator: ".")[0])
     }
 }
 
@@ -105,10 +131,10 @@ struct WebsitePKCE {
         var parts = URLComponents(string: Self.issuer + "/oauth2/authorize")!
         parts.queryItems = [
             .init(name: "client_id", value: client),
-            .init(name: "resource", value: site.origin),
+            .init(name: "resource", value: site.webResource),
             .init(name: "redirect_uri", value: site.origin + "/auth/callback"),
             .init(name: "response_type", value: "code"),
-            .init(name: "scope", value: site == .home ? "openid profile offline_access" : "openid profile"),
+            .init(name: "scope", value: site.webScope),
             .init(name: "state", value: "ylf_ios_" + state),
             .init(name: "code_challenge_method", value: "S256"),
             .init(name: "code_challenge", value: challenge)
@@ -116,7 +142,7 @@ struct WebsitePKCE {
         guard let url = parts.url else { return nil }
         self.url = url
         self.state = state
-        host = String(client.dropLast(4))
+        host = site.callbackHost
     }
 
     func code(from callback: URL) throws -> String {

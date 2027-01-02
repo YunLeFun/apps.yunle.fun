@@ -35,7 +35,7 @@ const result = await window.ylf?.authorizeWebsite?.() ?? 'unsupported'
 | -------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | 管理后台             | `/login` 确认缺少会话且收到 `login_required` 时自动请求一次，或点击授权按钮 | 系统浏览器 OIDC + PKCE，服务端核对 UID、手机号验证状态与管理员权限 |
 | 支持中心             | 在工单、管理、联系、反馈和信任安全页面点击登录                              | 确认后使用已有原生 Support 服务建立当前账号的独立站点会话          |
-| 云乐网盘、云栈、云居 | 点击各站登录按钮                                                            | 使用下方的网页 PKCE 流程，授权范围由宿主固定                       |
+| 云乐网盘、云栈、云居、云乐简历 | 点击各站登录按钮                                                            | 使用下方的网页 PKCE 流程，授权范围由宿主固定                       |
 | Play                 | 沿用游戏启动时的会话交换                                                    | 独立路径，不开放此授权入口                                         |
 
 ### 站点 SDK 与会话边界
@@ -43,12 +43,12 @@ const result = await window.ylf?.authorizeWebsite?.() ?? 'unsupported'
 Admin 和 Support 共用 `@yunlefun/auth/host` 的 `createHostLogin`。每个登录界面持有一个实例，通过 `verifySession` 获取最新站点会话，
 通过 `isCurrent` 标记页面离开。并发点击共享一个请求。与底层 JSAPI 相比，SDK 的 `ok` 还要求站点会话复核成功。
 
-Drive、CMS 和 Home 使用 `@yunlefun/auth/host` 的 `startWebsiteLogin` 和 `receiveWebsiteLogin`。
+Drive、CMS、Home 和 Web Resume 均使用 `@yunlefun/auth/host` 接入 `authorizeWebsitePKCE`（前三者使用 `startWebsiteLogin`，Web Resume 使用 `canUseWebsiteLogin` 与 `requestWebsiteLogin` 原地完成授权，回调页统一复用 `receiveWebsiteLogin`）。
 网站持有 verifier，只将 state 和 S256
 挑战交给 `authorizeWebsitePKCE`。宿主按当前顶层文档和独立数据仓确定站点，打开公共面板和系统浏览器。
 网站回调页只把带有专属 state 前缀、签发方匹配的结果交给对应的系统会话。原生再次校验回调来源、
 state 与当前身份，向原文档返回一次性授权码、原 state 和账号绑定摘要。网页使用站点自己的 verifier 换码，
-Drive 和 CMS 在服务端建立会话前校验账号，Home 在本地保存前校验。摘要仅用于防止错绑，服务端以认证中心
+Drive、CMS 和 Web Resume 在服务端建立会话前校验账号，Home 在本地保存前校验。摘要仅用于防止错绑，服务端以认证中心
 返回的用户信息决定身份和权限。用户取消后停留在原页面，缺少宿主能力时按普通网页流程登录。
 
 原生授权和浏览器静默登录分开处理。站点有有效会话时直接使用。只有浏览器能访问认证中心的会话且无需交互时，

@@ -572,7 +572,14 @@ class WebViewController: UIViewController {
             if titleBarVisible && appBars[.header] == nil {
                 let mask = background.mask ?? UIView()
                 mask.backgroundColor = .black
-                mask.frame = webView.convert(webView.bounds, to: background)
+                let webRect = webView.convert(webView.bounds, to: background)
+                let bottomY = appControls == nil ? webRect.maxY : background.bounds.maxY
+                mask.frame = CGRect(
+                    x: webRect.minX,
+                    y: webRect.minY,
+                    width: webRect.width,
+                    height: max(0, bottomY - webRect.minY)
+                )
                 if background.mask == nil { background.mask = mask }
             } else {
                 background.mask = nil

@@ -164,6 +164,12 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertGreaterThan(bar.bounds.height, 42)
         XCTAssertEqual(web.frame.maxY, bar.frame.minY, accuracy: 1)
         XCTAssertLessThan(web.bounds.height, initialFrame.height)
+        if #available(iOS 26, *) {
+            let background = try XCTUnwrap(web.superview)
+            let mask = try XCTUnwrap(background.mask)
+            XCTAssertEqual(mask.frame.minY, web.frame.minY, accuracy: 1)
+            XCTAssertEqual(mask.frame.maxY, background.bounds.maxY, accuracy: 1)
+        }
         let actions = try XCTUnwrap(fixture.browser.navigationItem.rightBarButtonItems)
         XCTAssertEqual(actions.first?.accessibilityIdentifier, "runtime.more")
         let help = try XCTUnwrap(actions.last?.menu?.children.first as? UIAction)
@@ -188,6 +194,11 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertEqual(fixture.navigation.navigationBar.overrideUserInterfaceStyle, .unspecified)
         XCTAssertEqual(fixture.browser.overrideUserInterfaceStyle, .unspecified)
         XCTAssertEqual(web.frame.maxY, initialFrame.maxY, accuracy: 1)
+        if #available(iOS 26, *) {
+            let background = try XCTUnwrap(web.superview)
+            let mask = try XCTUnwrap(background.mask)
+            XCTAssertEqual(mask.frame, web.frame)
+        }
         XCTAssertEqual(fixture.browser.navigationItem.title, "云应用")
         _ = try await web.callAsyncJavaScript("return await window.ylf.setAppNavigation(window.options)", in: nil, contentWorld: .page)
         try await fixture.load(title: "another", baseURL: URL(string: "https://play.yunle.fun/"))

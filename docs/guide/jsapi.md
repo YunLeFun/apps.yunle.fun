@@ -149,11 +149,11 @@ iOS JSAPI v9 为同一批授信应用提供可选的 `bars` 和 `setAppPanel`。
 
 在 `setAppNavigation` 中传入 `bars` 可在 WebView 内的指定位置放置最多三条原生栏，每类最多一条。只在 `host.version >= 9` 时添加此字段。旧版沿用只含标签和菜单的配置。每次更新提交完整配置，省略 `bars` 就能移除已安装的栏。
 
-| `kind` | 用途 | 项目约束 |
-| --- | --- | --- |
-| `header` | 当前位置与右侧按钮 | 2–4 项，首项显示标题，其余显示图标 |
-| `segments` | 切换并列视图 | 2–10 项，恰好一项选中，每项标题最多 12 个字符 |
-| `tools` | 场景操作 | 1–10 项，图标按钮可以独立选中或禁用 |
+| `kind`     | 用途               | 项目约束                                      |
+| ---------- | ------------------ | --------------------------------------------- |
+| `header`   | 当前位置与右侧按钮 | 2–4 项，首项显示标题，其余显示图标            |
+| `segments` | 切换并列视图       | 2–10 项，恰好一项选中，每项标题最多 12 个字符 |
+| `tools`    | 场景操作           | 1–10 项，图标按钮可以独立选中或禁用           |
 
 每条栏的 `frame` 使用视口内的整数 CSS 像素，`x`、`y` 取值为 0–2048，宽度为 44–2048，高度为 44–56。标题栏还需预留 80 点文字宽度和每个图标 44 点。可通过 `ResizeObserver` 重新测量占位元素，接管后用 `visibility: hidden` 保留占位。旋转期间越出 WebView 的栏会暂时隐藏。每条栏内 ID 唯一。点击后通过 `ylf:navigation` 返回 `{ kind, id }`，网页确认操作后更新选中状态。
 
@@ -163,7 +163,9 @@ iOS JSAPI v9 为同一批授信应用提供可选的 `bars` 和 `setAppPanel`。
 const host = window.ylf
 async function syncLights(brightness) {
   const config = {
-    version: 1, id: 'lights', title: '分区灯光',
+    version: 1,
+    id: 'lights',
+    title: '分区灯光',
     sections: [{ rows: [
       { kind: 'slider', id: 'brightness', title: '亮度', min: 10, max: 100, step: 5, value: brightness },
     ] }],
@@ -178,8 +180,10 @@ async function syncLights(brightness) {
 }
 
 function onPanel({ detail }) {
-  if (detail?.panel !== 'lights') return
-  if (detail.kind === 'dismiss') return closeLights()
+  if (detail?.panel !== 'lights')
+    return
+  if (detail.kind === 'dismiss')
+    return closeLights()
   const { id, kind, value } = detail
   if (kind === 'slider' && id === 'brightness'
     && Number.isInteger(value) && value >= 10 && value <= 100 && value % 5 === 0) {
@@ -226,7 +230,7 @@ if (window.ylf?.inYunleApp) {
 | `canIUse(method)`          | 公开 | 能力探测：方法存在**且当前页面有权调用**才返回 `true`        |
 | `getEnv()`                 | 公开 | 宿主环境信息（含展示形态、`trusted` 标记、安全区、胶囊位置） |
 | `setAppNavigation(config)` | 授信 | iOS 系统标题栏、标签与应用菜单，传入 `null` 可清除           |
-| `setAppPanel(config)`      | 授信 | iOS 原生交互面板，传入 `null` 仅清空当前面板                  |
+| `setAppPanel(config)`      | 授信 | iOS 原生交互面板，传入 `null` 仅清空当前面板                 |
 | `hideCapsule()`            | 公开 | 隐藏胶囊（仅沉浸模式、仅当前文档生效，跳转新页面自动恢复）   |
 | `showCapsule()`            | 公开 | 恢复显示胶囊                                                 |
 | `hideTitleBar()`           | 公开 | 收起标题栏退化为沉浸姿态（仅标题栏模式，会话内持久）         |

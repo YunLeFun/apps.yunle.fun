@@ -21,6 +21,8 @@ enum YunleHostBridgeScript {
         getEnv: function () { return invoke('getEnv') },
         setAppNavigation: function (configuration) { return invoke('setAppNavigation', { configuration: configuration }) },
         setAppPanel: function (configuration) { return invoke('setAppPanel', { configuration: configuration }) },
+        showActionSheet: function (configuration) { return invoke('showActionSheet', { configuration: configuration }) },
+        showConfirm: function (configuration) { return invoke('showConfirm', { configuration: configuration }) },
         hideCapsule: function () { return invoke('setCapsuleVisible', { visible: false }) },
         showCapsule: function () { return invoke('setCapsuleVisible', { visible: true }) },
         hideTitleBar: function () { return invoke('setTitleBarVisible', { visible: false }) },

@@ -219,6 +219,7 @@ class WebViewController: UIViewController {
     private var appPanel: UIHostingController<CloudAppPanelView>?
     private var appPanelID: UUID?
     private var panelExit: UIViewPropertyAnimator?
+    private let overlayPresenter = CloudAppOverlayPresenter()
     private var progressTopConstraint: NSLayoutConstraint!
     private var capsuleDragStartConstant: CGFloat = 6
     private var lastOffsetY: CGFloat = 0
@@ -682,6 +683,22 @@ class WebViewController: UIViewController {
         }
         panelExit = animator
         animator.startAnimation()
+    }
+
+    private func nativeCapabilities(from sourceOrigin: String?, trusted: Bool) -> [String] {
+        guard trusted, supportsAppNavigation(from: sourceOrigin) else { return [] }
+        return [
+            "native.navigation",
+            "native.bar.header",
+            "native.bar.segments",
+            "native.bar.tools",
+            "native.panel",
+            "native.panel.row.action",
+            "native.panel.row.choice",
+            "native.panel.row.slider",
+            "native.overlay.actionSheet",
+            "native.overlay.confirm",
+        ]
     }
 
     private func supportsAppNavigation(from origin: String?) -> Bool {
@@ -2015,6 +2032,7 @@ class WebViewController: UIViewController {
     }
 
     func cancelPendingAuthorizations() {
+        overlayPresenter.cancel()
         rejectPendingAuthorizations("browser closed")
     }
 
@@ -2237,7 +2255,8 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
     ) {
         switch method {
         case "canIUse":
-            if let name = params["method"] as? String, ["setAppNavigation", "setAppPanel"].contains(name) {
+            if let name = params["method"] as? String,
+               ["setAppNavigation", "setAppPanel", "showActionSheet", "showConfirm"].contains(name) {
                 return reply(trusted && supportsAppNavigation(from: sourceOrigin), nil)
             }
             if let name = params["method"] as? String, ["authorizeWebsite", "authorizeWebsitePKCE"].contains(name) {
@@ -2256,6 +2275,7 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
                 "appId": appInfo?.id ?? "",
                 "displayMode": displayMode.rawValue,
                 "trusted": trusted,
+                "capabilities": nativeCapabilities(from: sourceOrigin, trusted: trusted),
                 "capsuleVisible": !capsuleHiddenByPage,
                 "paperStarMenuAvailable": paperStarMenuOrigin.map { $0 == sourceOrigin } ?? false,
                 // 标题栏当前是否在显示（沉浸模式恒为 false：无标题栏）
@@ -2297,6 +2317,26 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
                 showAppPanel(panel, origin: sourceOrigin)
             }
             reply(true, nil)
+
+        case "showActionSheet":
+            guard trusted, let sourceOrigin, supportsAppNavigation(from: sourceOrigin),
+                  let payload = params["configuration"] as? [String: Any],
+                  let sheet = CloudAppActionSheet(payload: payload) else {
+                return reply(nil, "unsupported")
+            }
+            if !overlayPresenter.presentActionSheet(sheet, from: self, reply: { reply($0, nil) }) {
+                reply(nil, "busy")
+            }
+
+        case "showConfirm":
+            guard trusted, let sourceOrigin, supportsAppNavigation(from: sourceOrigin),
+                  let payload = params["configuration"] as? [String: Any],
+                  let dialog = CloudAppConfirmDialog(payload: payload) else {
+                return reply(nil, "unsupported")
+            }
+            if !overlayPresenter.presentConfirm(dialog, from: self, reply: { reply($0, nil) }) {
+                reply(nil, "busy")
+            }
 
         case "setCapsuleVisible":
             setCapsuleHiddenByPage(!(params["visible"] as? Bool ?? true))
@@ -2492,12 +2532,14 @@ private final class GameLifecycleMessageHandler: NSObject, WKScriptMessageHandle
 
 extension WebViewController: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        overlayPresenter.cancel()
         setAppControls(nil)
         progressView.isHidden = true
         showLoadingFailure()
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation _: WKNavigation!) {
+        overlayPresenter.cancel()
         webAuthorization?.cancel()
         hideLoadingFailure()
         progressView.isHidden = launchLoadingView != nil
@@ -2505,6 +2547,7 @@ extension WebViewController: WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit _: WKNavigation!) {
+        overlayPresenter.cancel()
         setAppControls(nil)
         // 胶囊隐藏仅对当前文档生效，跳转新页面自动恢复，避免页面把用户困在浏览器里
         setCapsuleHiddenByPage(false)

@@ -289,9 +289,13 @@ private struct QRScannerContent: View {
             guard candidates.count == 1, initialImage == nil else { return }
             switch candidates[0].result {
             case .room(let room): onRoom?(room)
-            case .route(let route):
-                if case .applicationLaunch = route { return }
-                onRoute?(route)
+            case .route(let route): onRoute?(route)
+            case .website(let url):
+                if let onRoute, let matched = NativeLink.publicApplicationMatch(for: url, in: catalog.applications) {
+                    onRoute(.applicationLaunch(matched.intent))
+                } else {
+                    return
+                }
             case .destination(let destination): navigate(destination)
             default: return
             }

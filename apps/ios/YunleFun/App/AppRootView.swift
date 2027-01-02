@@ -511,7 +511,7 @@ struct AppRootView: View {
         screenshotFeedback.cancelPendingLogin()
         feedbackLogin.cancel()
 
-        if let app = NativeLink.publicApplicationForLaunch(key: intent.applicationKey, in: catalog.applications) {
+        if let app = NativeLink.catalogApplicationForLaunch(key: intent.applicationKey, in: catalog.applications) {
             guard let targetURL = intent.resolvedTargetURL(for: app) else {
                 runtime.issue = RuntimeIssue(title: "无法打开链接", message: "目标页面不属于该应用。")
                 return
@@ -522,27 +522,37 @@ struct AppRootView: View {
             return
         }
 
-        guard catalog.applications.isEmpty || catalog.isLoading else {
+        if catalog.applications.isEmpty || catalog.isLoading {
+            let boundary = accountBoundary
+            let selection = accounts.selectionOperationGeneration
+            Task { @MainActor in
+                await catalog.load()
+                guard boundary == accountBoundary, selection == accounts.selectionOperationGeneration else { return }
+                guard let app = NativeLink.publicApplicationForLaunch(key: intent.applicationKey, in: catalog.applications) else {
+                    runtime.issue = RuntimeIssue(title: "未找到这个公开应用", message: "应用可能已停止公开，请确认链接后再试。")
+                    return
+                }
+                guard let targetURL = intent.resolvedTargetURL(for: app) else {
+                    runtime.issue = RuntimeIssue(title: "无法打开链接", message: "目标页面不属于该应用。")
+                    return
+                }
+                runtime.revealHostForNavigation {
+                    runtime.open(app, targetURL: targetURL, catalog: catalog, library: library)
+                }
+            }
+            return
+        }
+
+        guard let app = NativeLink.publicApplicationForLaunch(key: intent.applicationKey, in: catalog.applications) else {
             runtime.issue = RuntimeIssue(title: "未找到这个公开应用", message: "应用可能已停止公开，请确认链接后再试。")
             return
         }
-
-        let boundary = accountBoundary
-        let selection = accounts.selectionOperationGeneration
-        Task { @MainActor in
-            await catalog.load()
-            guard boundary == accountBoundary, selection == accounts.selectionOperationGeneration else { return }
-            guard let app = NativeLink.publicApplicationForLaunch(key: intent.applicationKey, in: catalog.applications) else {
-                runtime.issue = RuntimeIssue(title: "未找到这个公开应用", message: "应用可能已停止公开，请确认链接后再试。")
-                return
-            }
-            guard let targetURL = intent.resolvedTargetURL(for: app) else {
-                runtime.issue = RuntimeIssue(title: "无法打开链接", message: "目标页面不属于该应用。")
-                return
-            }
-            runtime.revealHostForNavigation {
-                runtime.open(app, targetURL: targetURL, catalog: catalog, library: library)
-            }
+        guard let targetURL = intent.resolvedTargetURL(for: app) else {
+            runtime.issue = RuntimeIssue(title: "无法打开链接", message: "目标页面不属于该应用。")
+            return
+        }
+        runtime.revealHostForNavigation {
+            runtime.open(app, targetURL: targetURL, catalog: catalog, library: library)
         }
     }
 

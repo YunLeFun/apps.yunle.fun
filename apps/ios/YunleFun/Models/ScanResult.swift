@@ -198,8 +198,30 @@ enum NativeLink {
         ),
     ]
 
-    static func publicApplicationForLaunch(key: String, in applications: [CloudApplication]) -> CloudApplication? {
+    static func catalogApplicationForLaunch(key: String, in applications: [CloudApplication]) -> CloudApplication? {
         if let found = publicApplication(key: key, in: applications) {
+            return found
+        }
+        let lower = key.lowercased()
+        guard let reserved = reservedFirstPartyApplications.first(where: {
+            $0.id.lowercased() == lower || $0.marketShortName?.lowercased() == lower
+        }) else {
+            return nil
+        }
+        if let shortName = reserved.marketShortName,
+           let byMarket = publicApplication(key: shortName, in: applications) {
+            return byMarket
+        }
+        if let launchURL = reserved.launchURL,
+           let matched = publicApplicationMatch(for: launchURL, in: applications)?.application,
+           applications.contains(where: { $0.id == matched.id }) {
+            return matched
+        }
+        return nil
+    }
+
+    static func publicApplicationForLaunch(key: String, in applications: [CloudApplication]) -> CloudApplication? {
+        if let found = catalogApplicationForLaunch(key: key, in: applications) {
             return found
         }
         let lower = key.lowercased()

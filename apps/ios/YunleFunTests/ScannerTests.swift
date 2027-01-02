@@ -388,6 +388,20 @@ final class ScanRoutingTests: XCTestCase {
         let escapeIntent = CloudApplicationLaunchIntent(applicationKey: "gomoku", relativePath: "/other", query: nil, fragment: nil)
         XCTAssertNil(escapeIntent.resolvedTargetURL(for: subApp))
     }
+
+    func testCatalogApplicationForLaunchPrefersRealEntryAndResolvesLegacyAlias() throws {
+        let realHome = CloudApplication(
+            id: "app_632f3fe2419547dc8187f8420418cdc0",
+            name: "云之彼端",
+            slug: "home",
+            marketShortName: "home",
+            websiteUrl: "https://home.yunle.fun/"
+        )
+        XCTAssertEqual(NativeLink.catalogApplicationForLaunch(key: "home", in: [realHome])?.id, realHome.id)
+        XCTAssertEqual(NativeLink.catalogApplicationForLaunch(key: "yun-home", in: [realHome])?.id, realHome.id)
+        XCTAssertNil(NativeLink.catalogApplicationForLaunch(key: "home", in: []))
+        XCTAssertEqual(NativeLink.publicApplicationForLaunch(key: "home", in: [])?.id, "yun-home")
+    }
 }
 
 final class PhotoQRCodeTests: XCTestCase {

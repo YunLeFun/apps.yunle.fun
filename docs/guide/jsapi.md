@@ -286,7 +286,7 @@ interface AppPanel {
 interface YlfJSAPI {
   /** 协议版本，新增能力时递增 */
   version: number
-  /** 恒为 true，用于检测是否运行在云乐坊 App 沉浸式浏览器内 */
+  /** 恒为 true，用于检测是否运行在云乐坊 App 内嵌浏览器内 */
   inYunleApp: true
   invoke: (method: string, params?: Record<string, unknown>) => Promise<unknown>
   canIUse: (method: string) => Promise<boolean>

@@ -155,7 +155,9 @@ iOS JSAPI v9 为同一批授信应用提供可选的 `bars` 和 `setAppPanel`。
 | `segments` | 切换并列视图       | 2–10 项，恰好一项选中，每项标题最多 12 个字符 |
 | `tools`    | 场景操作           | 1–10 项，图标按钮可以独立选中或禁用           |
 
-每条栏的 `frame` 使用视口内的整数 CSS 像素，`x`、`y` 取值为 0–2048，宽度为 44–2048，高度为 44–56。标题栏还需预留 80 点文字宽度和每个图标 44 点。可通过 `ResizeObserver` 重新测量占位元素，接管后用 `visibility: hidden` 保留占位。旋转期间越出 WebView 的栏会暂时隐藏。每条栏内 ID 唯一。点击后通过 `ylf:navigation` 返回 `{ kind, id }`，网页确认操作后更新选中状态。
+固定在视口边缘的控件优先使用语义化布局。仅当 `getEnv().capabilities` 同时包含 `native.bar.placement` 和对应栏类型时才发送 `placement: 'top' | 'bottom'`。例如 `{ kind: 'segments', placement: 'top', items }`。宿主按标题、分段、工具的顺序排布，自动避让安全区和导航，宽横屏时同侧标题和分段并排。旋转、滚动无需向 Web 请求位置。缺少能力时保留原 Web 控件。页面内的热点、摇杆、编辑器和随镜头移动的内容继续用 Web，避免跨桥逐帧同步。
+
+`placement` 与 `frame` 必须且只能提供一个。需要精确对齐 DOM 的旧版栏可继续使用 `frame`。`frame` 使用视口内的整数 CSS 像素，`x`、`y` 取值为 0–2048，宽度为 44–2048，高度为 44–56。标题栏还需预留 80 点文字宽度和每个图标 44 点。可通过 `ResizeObserver` 重新测量占位元素，接管后用 `visibility: hidden` 保留占位。旋转期间越出 WebView 的栏会暂时隐藏。每条栏内 ID 唯一。点击后通过 `ylf:navigation` 返回 `{ kind, id }`，网页确认操作后更新选中状态。
 
 先等 `setAppNavigation` 确认当前标签，再用 `setAppPanel` 呈现对应面板。下面假设当前 `selectedTab` 为 `lights`，并且页面已提供本地的亮度更新、关闭和回退函数。
 
@@ -203,7 +205,7 @@ window.addEventListener('ylf:panel', onPanel)
 
 ### 零坐标原生浮层与能力位
 
-授信且符合 `supportsAppNavigation` 的页面在 `getEnv().capabilities` 中会返回细粒度能力位数组（当前构建返回 `native.navigation`、`native.bar.header`、`native.bar.segments`、`native.bar.tools`、`native.panel`、`native.panel.row.action`、`native.panel.row.choice`、`native.panel.row.slider`、`native.overlay.actionSheet`、`native.overlay.confirm`；未授信返回 `[]`）。
+授信且符合 `supportsAppNavigation` 的页面在 `getEnv().capabilities` 中会返回细粒度能力位数组（当前构建返回 `native.navigation`、`native.bar.placement`、`native.bar.header`、`native.bar.segments`、`native.bar.tools`、`native.panel`、`native.panel.row.action`、`native.panel.row.choice`、`native.panel.row.slider`、`native.overlay.actionSheet`、`native.overlay.confirm`；未授信返回 `[]`）。
 
 - `showActionSheet(config)`：呈现 `UIAlertController(.actionSheet)`（iPad 自动锚定底部居中）。`title` 1–32 字符、`message` 可选 1–160 字符、`cancelTitle` 可选 1–16 字符、`actions` 1–8 项（ID 唯一、`destructive`/`disabled` 必为布尔）。用户选中返回操作 ID，取消返回 `null`。
 - `showConfirm(config)`：呈现 `UIAlertController(.alert)`。`title` 1–32 字符、`message` 可选 1–240 字符、`confirmTitle` 1–16 字符、`cancelTitle` 可选 1–16 字符、`destructive` 必为布尔。确认返回 `true`，取消返回 `false`。
@@ -261,9 +263,10 @@ interface AppNavigationItem {
 }
 
 type AppBarIcon = AppNavigationItem & { selected: boolean, disabled: boolean }
-type AppBar = {
-  frame: { x: number, y: number, width: number, height: number }
-} & (
+type AppBar = (
+  | { placement: 'top' | 'bottom', frame?: never }
+  | { placement?: never, frame: { x: number, y: number, width: number, height: number } }
+) & (
   | { kind: 'header' | 'tools', items: AppBarIcon[] }
   | { kind: 'segments', items: { id: string, title: string, selected: boolean }[] }
 )

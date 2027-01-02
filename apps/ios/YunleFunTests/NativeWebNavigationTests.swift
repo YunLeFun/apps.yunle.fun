@@ -208,6 +208,99 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertEqual(mayInstall as? Bool, false, "Another trusted origin must not inherit the launch origin's controls")
     }
 
+    func testSemanticBarGeometryAdaptsToSafeAreaAndRotation() throws {
+        let actions = ["房间", "收藏", "编辑", "账号"].enumerated().map { index, title in
+            ["id": "item\(index)", "title": title, "icon": "house", "disabled": false, "selected": false] as [String: Any]
+        }
+        let header = try XCTUnwrap(CloudAppBar(["kind": "header", "placement": "top", "items": actions]))
+        let rooms = try XCTUnwrap(CloudAppBar(["kind": "segments", "placement": "top", "items": [
+            ["id": "all", "title": "全屋", "selected": true], ["id": "one", "title": "主卧", "selected": false]
+        ]]))
+        let tools = try XCTUnwrap(CloudAppBar(["kind": "tools", "placement": "bottom", "items": actions]))
+        let bars = [tools, rooms, header]
+        for (width, height, inset) in [(320, 440, 0), (393, 668, 0), (667, 238, 21), (852, 275, 59), (1024, 780, 0)] {
+            let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+            let insets = UIEdgeInsets(top: 6, left: CGFloat(inset), bottom: 12, right: CGFloat(inset))
+            let layout = CloudAppBarLayout(bars: bars, bounds: bounds, insets: insets)
+            XCTAssertTrue(layout.fits)
+            XCTAssertEqual(layout.frames, CloudAppBarLayout(bars: bars.reversed(), bounds: bounds, insets: insets).frames)
+            let title = try XCTUnwrap(layout.frames[.header])
+            let segments = try XCTUnwrap(layout.frames[.segments])
+            let toolbar = try XCTUnwrap(layout.frames[.tools])
+            for frame in [title, segments, toolbar] {
+                XCTAssertTrue(bounds.inset(by: insets).contains(frame))
+                XCTAssertGreaterThanOrEqual(frame.height, 44)
+                XCTAssertFalse(frame.intersects(layout.panelArea))
+            }
+            XCTAssertFalse(title.intersects(segments))
+            XCTAssertGreaterThan(toolbar.minY, segments.maxY)
+            if width == 852 {
+                XCTAssertEqual(title.minY, segments.minY)
+                XCTAssertLessThan(title.maxX, segments.minX)
+            } else {
+                XCTAssertLessThan(title.maxY, segments.minY)
+            }
+        }
+        XCTAssertFalse(CloudAppBarLayout(bars: bars, bounds: CGRect(x: 0, y: 0, width: 180, height: 150), insets: .zero).fits)
+    }
+
+    func testSemanticBarsAreNegotiatedHitTestedAndReused() async throws {
+        let launch = try XCTUnwrap(URL(string: "https://home.yunle.fun/"))
+        let fixture = try await Fixture(baseURL: launch)
+        defer { fixture.close() }
+        fixture.browser.url = launch
+        let web = fixture.webView
+        let result = try await web.callAsyncJavaScript("""
+            window.actions = [];
+            window.addEventListener('ylf:navigation', e => actions.push(e.detail.id));
+            window.rooms = { kind:'segments', placement:'top', items:[
+              {id:'all',title:'全屋',selected:true},{id:'main',title:'主卧',selected:false}
+            ] };
+            window.tools = {kind:'tools', placement:'bottom', items:[
+              {id:'day',title:'白天',icon:'sun.max',disabled:false,selected:false}
+            ] };
+            window.install = bar => ylf.setAppNavigation({
+              version:1, title:'云之彼端', selectedTab:'home', menu:[],
+              tabs:[{id:'home',title:'家园',icon:'house'},{id:'devices',title:'设备',icon:'switch.2'}],
+              bars:[tools, bar]
+            });
+            return [
+              (await ylf.getEnv()).capabilities.includes('native.bar.placement'),
+              await install(rooms),
+              await install({...rooms,placement:'center'}),
+              await install({...rooms,frame:{x:1,y:2,width:300,height:44}}),
+              await install({...rooms,placement:null})
+            ];
+            """, in: nil, contentWorld: .page)
+        XCTAssertEqual(result as? [Bool], [true, true, false, false, false])
+        let hosts = fixture.browser.children.compactMap { $0 as? UIHostingController<CloudAppBarView> }
+        let rooms = try XCTUnwrap(hosts.first(where: { $0.rootView.bar.kind == .segments }))
+        let tools = try XCTUnwrap(hosts.first(where: { $0.rootView.bar.kind == .tools }))
+        for host in [rooms, tools] {
+            XCTAssertTrue(web.frame.contains(host.view.frame))
+            let point = CGPoint(x: host.view.frame.midX, y: host.view.frame.midY)
+            let hit = try XCTUnwrap(fixture.browser.view.hitTest(point, with: nil))
+            XCTAssertTrue(hit === host.view || hit.isDescendant(of: host.view))
+        }
+        let middle = CGPoint(x: web.frame.midX, y: web.frame.midY)
+        let scene = try XCTUnwrap(fixture.browser.view.hitTest(middle, with: nil))
+        XCTAssertTrue(scene === web || scene.isDescendant(of: web))
+        let stale = rooms.rootView
+        _ = try await web.callAsyncJavaScript("""
+            return await install({...rooms,items:rooms.items.map(i=>({...i,selected:!i.selected}))})
+            """, in: nil, contentWorld: .page)
+        XCTAssertTrue(rooms.parent === fixture.browser && tools.parent === fixture.browser)
+        stale.select("main")
+        rooms.rootView.select("all")
+        tools.rootView.select("day")
+        let received = try await web.evaluateJavaScript("window.actions")
+        XCTAssertEqual(received as? [String], ["all", "day"])
+        capture(fixture, "semantic-bars")
+        try await fixture.load(title: "next")
+        XCTAssertNil(rooms.parent)
+        XCTAssertNil(tools.parent)
+    }
+
     func testAppBarsAreBoundedAndBelongToTheCurrentDocument() async throws {
         let launch = try XCTUnwrap(URL(string: "https://home.yunle.fun/"))
         let fixture = try await Fixture(baseURL: launch)

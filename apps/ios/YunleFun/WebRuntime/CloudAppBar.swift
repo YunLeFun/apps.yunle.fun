@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Compact controls for a space the page has already reserved in its viewport.
+/// Edge controls laid out by the host, or a legacy slot reserved by a web page.
 struct CloudAppBar: Equatable {
     enum Kind: String { case header, segments, tools }
 
@@ -13,18 +13,30 @@ struct CloudAppBar: Equatable {
         let disabled: Bool
     }
 
+    enum Position: Equatable {
+        case top, bottom
+        case frame(CGRect)
+    }
+
     let kind: Kind
-    let frame: CGRect
+    let position: Position
     let items: [Item]
 
     init?(_ payload: [String: Any]) {
         guard payload.count == 3, let name = payload["kind"] as? String, let kind = Kind(rawValue: name),
-              let rect = payload["frame"] as? [String: Any], rect.count == 4,
-              let x = CloudAppNavigation.integer(rect["x"], in: 0...2048),
-              let y = CloudAppNavigation.integer(rect["y"], in: 0...2048),
-              let width = CloudAppNavigation.integer(rect["width"], in: 44...2048),
-              let height = CloudAppNavigation.integer(rect["height"], in: 44...56),
               let entries = payload["items"] as? [[String: Any]], (1...10).contains(entries.count) else { return nil }
+        switch payload["placement"] as? String {
+        case "top": position = .top
+        case "bottom": position = .bottom
+        case nil:
+            guard let rect = payload["frame"] as? [String: Any], rect.count == 4,
+                  let x = CloudAppNavigation.integer(rect["x"], in: 0...2048),
+                  let y = CloudAppNavigation.integer(rect["y"], in: 0...2048),
+                  let width = CloudAppNavigation.integer(rect["width"], in: 44...2048),
+                  let height = CloudAppNavigation.integer(rect["height"], in: 44...56) else { return nil }
+            position = .frame(CGRect(x: x, y: y, width: width, height: height))
+        default: return nil
+        }
         var items = [Item]()
         for entry in entries {
             guard let id = CloudAppNavigation.identifier(entry["id"]), !items.contains(where: { $0.id == id }),
@@ -43,11 +55,69 @@ struct CloudAppBar: Equatable {
         if kind == .segments {
             guard items.count >= 2, items.filter(\.selected).count == 1 else { return nil }
         } else if kind == .header {
-            guard (2...4).contains(items.count), width >= 80 + 44 * (items.count - 1) else { return nil }
+            guard (2...4).contains(items.count) else { return nil }
+            if case .frame(let frame) = position, frame.width < CGFloat(80 + 44 * (items.count - 1)) { return nil }
         }
         self.kind = kind
-        self.frame = CGRect(x: x, y: y, width: width, height: height)
         self.items = items
+    }
+
+    var titleWidth: CGFloat {
+        if case .frame(let frame) = position, frame.width > 620 { return 186 }
+        return .infinity
+    }
+}
+
+/// The only coordinate space here is the WKWebView's bounds. Rotation does not call JavaScript.
+struct CloudAppBarLayout {
+    private(set) var frames = [CloudAppBar.Kind: CGRect]()
+    let panelArea: CGRect
+    let fits: Bool
+
+    init(bars: [CloudAppBar], bounds: CGRect, insets: UIEdgeInsets) {
+        let safe = bounds.inset(by: insets)
+        let edge = safe.insetBy(dx: 12, dy: 0)
+        let wide = bounds.width >= 780 && bounds.height <= 540 && edge.width >= 540
+        let rowHeight: CGFloat = 46
+        let gap: CGFloat = 8
+        var top = safe.minY + gap
+        var bottom = safe.maxY - gap
+        var hasRoom = true
+        for bar in bars {
+            if case .frame(let frame) = bar.position { frames[bar.kind] = frame }
+        }
+
+        // Stable order regardless of component mount order. Only an actual control owns touches.
+        for position in [CloudAppBar.Position.top, .bottom] {
+            let group = bars.filter { $0.position == position }
+            if group.isEmpty { continue }
+            let paired = wide && group.contains { $0.kind == .header } && group.contains { $0.kind == .segments }
+            let order: [CloudAppBar.Kind] = [.header, .segments, .tools]
+            let rows = group.count - (paired ? 1 : 0)
+            let extent = CGFloat(rows) * (rowHeight + gap)
+            var y = position == .top ? top : bottom - extent + gap
+            if position == .top { top += extent } else { bottom -= extent }
+            for kind in order {
+                guard let bar = group.first(where: { $0.kind == kind }) else { continue }
+                let headerWidth = min(340, floor(edge.width * 0.44))
+                let width: CGFloat
+                let x: CGFloat
+                if paired && kind != .tools {
+                    width = kind == .header ? headerWidth : edge.width - headerWidth - gap
+                    x = kind == .header ? edge.minX : edge.minX + headerWidth + gap
+                } else {
+                    let ideal = kind == .tools ? CGFloat(bar.items.count) * 48 + 8 : 620
+                    width = min(edge.width, ideal)
+                    x = wide && kind == .tools ? edge.minX : edge.midX - width / 2
+                }
+                let minimum = kind == .header ? CGFloat(80 + 44 * (bar.items.count - 1)) : 52
+                if width < minimum { hasRoom = false }
+                frames[kind] = CGRect(x: x, y: y, width: width, height: rowHeight)
+                if !(paired && kind == .header) { y += rowHeight + gap }
+            }
+        }
+        fits = hasRoom && top <= bottom + gap
+        panelArea = CGRect(x: safe.minX, y: top, width: safe.width, height: max(0, bottom - top))
     }
 }
 
@@ -56,6 +126,7 @@ struct CloudAppBarView: View {
     let select: (String) -> Void
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .subheadline) private var characterWidth: CGFloat = 15
     @Namespace private var selection
     @GestureState private var hovered: String?
 
@@ -73,7 +144,7 @@ struct CloudAppBarView: View {
                 .buttonStyle(.plain)
                 .disabled(primary.disabled)
                 .accessibilityIdentifier("runtime.header.\(primary.id)")
-                .frame(maxWidth: bar.frame.width > 620 ? 186 : .infinity, alignment: .leading)
+                .frame(maxWidth: bar.titleWidth, alignment: .leading)
                 Spacer(minLength: 0)
                 HStack(spacing: 0) {
                     ForEach(bar.items.dropFirst()) { item in
@@ -97,7 +168,10 @@ struct CloudAppBarView: View {
     private var strip: some View {
         GeometryReader { geometry in
             let width = max(44, (geometry.size.width - 8) / CGFloat(bar.items.count))
-            let canSlide = bar.kind == .segments && width > 44 && bar.items.allSatisfy { $0.title.count <= 3 }
+            // If labels need to scroll (including larger Dynamic Type), a pan must never also select.
+            let canSlide = bar.kind == .segments && width > 44 && bar.items.allSatisfy {
+                CGFloat($0.title.count) * characterWidth + 4 <= width
+            }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 0) {

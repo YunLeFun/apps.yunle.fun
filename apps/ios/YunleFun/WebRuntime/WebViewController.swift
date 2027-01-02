@@ -471,7 +471,7 @@ class WebViewController: UIViewController {
             removeAppPanel(animated: configuration != nil)
         }
         if let configuration, let origin, appControls?.updateSelection(configuration) == true {
-            updateAppBars(configuration.bars, origin: origin)
+            updateAppBars(configuration.bars, origin: origin, keepHandlers: true)
             return
         }
         guard configuration != nil || appControls != nil else { return }
@@ -526,7 +526,7 @@ class WebViewController: UIViewController {
         layoutAppPanel()
     }
 
-    private func updateAppBars(_ bars: [CloudAppBar], origin: String?) {
+    private func updateAppBars(_ bars: [CloudAppBar], origin: String?, keepHandlers: Bool = false) {
         for (kind, host) in appBars where !bars.contains(where: { $0.kind == kind }) {
             appBars[kind] = nil
             host.willMove(toParent: nil)
@@ -538,6 +538,8 @@ class WebViewController: UIViewController {
             return
         }
         for bar in bars {
+            // Keep focus, scroll position and active gestures on other rows. New documents need a new token.
+            if keepHandlers && appBars[bar.kind]?.rootView.bar == bar { continue }
             let content = CloudAppBarView(bar: bar) { [weak self] id in
                 guard let self, self.appControlsID == token, self.view.window != nil,
                       self.supportsAppNavigation(from: origin),
@@ -564,6 +566,11 @@ class WebViewController: UIViewController {
             }
         }
         layoutAppBars()
+        layoutAppPanel()
+    }
+
+    private func appBarLayout(_ bars: [CloudAppBar]) -> CloudAppBarLayout {
+        CloudAppBarLayout(bars: bars, bounds: webView.bounds, insets: webView.safeAreaInsets)
     }
 
     private func layoutAppBars() {
@@ -586,24 +593,32 @@ class WebViewController: UIViewController {
                 background.mask = nil
             }
         }
-        for host in appBars.values {
-            let frame = host.rootView.bar.frame
+        guard !appBars.isEmpty else { return }
+        let layout = appBarLayout(appControls?.configuration.bars ?? [])
+        for (kind, host) in appBars {
+            guard let frame = layout.frames[kind] else { continue }
             // A rotation can temporarily invalidate the old CSS slots. Never cover host navigation.
             host.view.isHidden = !webView.bounds.insetBy(dx: -1, dy: -1).contains(frame)
-            host.view.frame = webView.convert(frame, to: view)
+            let rect = webView.convert(frame, to: view)
+            if host.view.frame != rect { host.view.frame = rect }
         }
     }
 
     private func layoutAppPanel() {
         guard let panel = appPanel else { return }
-        let page = webView.frame
+        let page = webView.bounds
         let bounds = page.inset(by: webView.safeAreaInsets)
         let landscape = page.width >= 540 && page.height <= 540
         let width = landscape ? min(368, max(256, page.width * 0.43)) : max(0, bounds.width - 16)
-        let available = landscape ? max(0, bounds.height - (page.width >= 780 ? 72 : 126)) : min(bounds.height * 0.46, 390)
+        let bars = appControls?.configuration.bars ?? []
+        let semantic = bars.contains { $0.position == .top || $0.position == .bottom }
+        let region = semantic ? appBarLayout(bars).panelArea : bounds
+        let bottom = min(region.maxY, bounds.maxY - (landscape ? 10 : 12))
+        let limit = landscape ? (semantic ? region.height : max(0, bounds.height - (page.width >= 780 ? 72 : 126))) : min(bounds.height * 0.46, 390)
+        let available = max(0, min(bottom - region.minY, limit))
         let height = min(available, panel.rootView.panel.preferredHeight ?? available)
         let x = landscape ? bounds.maxX - width - 12 : bounds.midX - width / 2
-        let frame = CGRect(x: x, y: bounds.maxY - height - (landscape ? 10 : 12), width: width, height: height)
+        let frame = webView.convert(CGRect(x: x, y: bottom - height, width: width, height: height), to: view)
         panel.view.bounds = CGRect(origin: .zero, size: frame.size)
         panel.view.center = CGPoint(x: frame.midX, y: frame.midY)
     }
@@ -689,6 +704,7 @@ class WebViewController: UIViewController {
         guard trusted, supportsAppNavigation(from: sourceOrigin) else { return [] }
         return [
             "native.navigation",
+            "native.bar.placement",
             "native.bar.header",
             "native.bar.segments",
             "native.bar.tools",
@@ -2297,7 +2313,8 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
                 setAppControls(nil)
             } else {
                 guard let value = params["configuration"] as? [String: Any],
-                      let configuration = CloudAppNavigation(payload: value) else {
+                      let configuration = CloudAppNavigation(payload: value),
+                      appBarLayout(configuration.bars).fits else {
                     return reply(false, nil)
                 }
                 setAppControls(configuration, origin: sourceOrigin)

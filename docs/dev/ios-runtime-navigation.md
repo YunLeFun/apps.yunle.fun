@@ -80,6 +80,12 @@
 3. 前端封装 `YlfNative*` 组件（支持浏览器与 SSR 优雅降级、按能力位原子回退）；iOS 端实现严格校验的模型与呈现器，并在 `WebViewController.nativeCapabilities(from:trusted:)` 中按来源授信返回对应能力位。
 4. 双端使用同一批夹具通过 Vitest 与 XCTest，确认无字段漂移、无敏感数据透传且跳转时自动清理。
 
+### 语义化布局与触控边界
+
+固定在视口边缘的栏使用 `placement: 'top' | 'bottom'`，必须显式协商 `native.bar.placement` 和对应类型。原有 `frame` 仍适用于需要对齐 DOM 的栏，两者互斥。每个栏独立使用一个 `UIHostingController`。iOS 根据 WebView 的安全区排布，换行、旋转和面板避让均不需要 JS 报告位置，空白区域继续由网页处理触控。切换选中项时保留没有变化的栏和手势。
+
+`home` 把导航、默认户型的固定房间栏和分区灯光交给支持的宿主。Web 负责 3D 场景、实时热点、摇杆、图文选房、编辑和真实设备确认。新应用优先复用 `@yunlefun/vue` 的默认 Web 回退，已有独立 Web 设计时可使用 `headless` 并逐个检查组件的 `native` 回执。
+
 ### 零坐标浮层生命周期约束
 
 `CloudAppOverlayPresenter`（`apps/ios/YunleFun/WebRuntime/CloudAppOverlay.swift`）管理 `UIAlertController(.actionSheet / .alert)`：

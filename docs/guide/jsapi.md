@@ -31,12 +31,12 @@ const result = await window.ylf?.authorizeWebsite?.() ?? 'unsupported'
 - 管理后台还会返回 `account_mismatch`、`not_allowed` 或 `phone_verification_required`，
   分别表示账号不匹配、管理员未获准入或需要验证手机号。
 
-| 站点                 | 触发方式                                                                    | 认证方式                                                           |
-| -------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| 管理后台             | `/login` 确认缺少会话且收到 `login_required` 时自动请求一次，或点击授权按钮 | 系统浏览器 OIDC + PKCE，服务端核对 UID、手机号验证状态与管理员权限 |
-| 支持中心             | 在工单、管理、联系、反馈和信任安全页面点击登录                              | 确认后使用已有原生 Support 服务建立当前账号的独立站点会话          |
+| 站点                         | 触发方式                                                                    | 认证方式                                                           |
+| ---------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 管理后台                     | `/login` 确认缺少会话且收到 `login_required` 时自动请求一次，或点击授权按钮 | 系统浏览器 OIDC + PKCE，服务端核对 UID、手机号验证状态与管理员权限 |
+| 支持中心                     | 在工单、管理、联系、反馈和信任安全页面点击登录                              | 确认后使用已有原生 Support 服务建立当前账号的独立站点会话          |
 | 云乐网盘、云栈、云居、云简历 | 点击各站登录按钮                                                            | 使用下方的网页 PKCE 流程，授权范围由宿主固定                       |
-| Play                 | 沿用游戏启动时的会话交换                                                    | 独立路径，不开放此授权入口                                         |
+| Play                         | 沿用游戏启动时的会话交换                                                    | 独立路径，不开放此授权入口                                         |
 
 ### 站点 SDK 与会话边界
 
@@ -201,7 +201,7 @@ window.addEventListener('ylf:panel', onPanel)
 - 点关闭或拖动顶部手柄时收到 `{ kind: 'dismiss', panel }`，网页可回到上一级或清空面板。调用 `setAppPanel(null)` 保留导航。切换标签、清空导航、切换文档时宿主移除面板。离开页面时移除事件监听。
 - 配置只允许下述字段。非法配置会返回 `false` 并保留原界面。页面应串行更新并等待成功回执后再隐藏对应网页控件。状态或权限发生变化时，重新校验事件来源、ID、可选值和业务权限，设备凭据与授权确认留在原有流程中。
 
-> 业务应用推荐直接使用 `@yunlefun/vue` 的声明式组件（`YlfNativeNavigation` / `YlfNativeBar` / `YlfNativePanel` / `YlfNativeActionSheet` / `YlfNativeConfirm`），无需手写底层 JSAPI 胶水代码。完整指南、14 项能力位表与 Web Resume 接入样板见 [渐进式原生 UI 指南](https://design.yunle.fun/guide/native-ui)。
+> 业务应用推荐直接使用 `@yunlefun/vue` 的声明式组件（`YlfNativeNavigation` / `YlfNativeBar` / `YlfNativePanel` / `YlfNativeActionSheet` / `YlfNativeConfirm`），无需手写底层 JSAPI 胶水代码。完整指南、15 项能力位表与 Web Resume 接入样板见 [渐进式原生 UI 指南](https://design.yunle.fun/guide/native-ui)。
 
 ### 零坐标原生浮层与能力位
 
@@ -244,7 +244,7 @@ if (window.ylf?.inYunleApp) {
 | `setAppNavigation(config)` | 授信 | iOS 系统标题栏、标签与应用菜单，传入 `null` 可清除           |
 | `setAppPanel(config)`      | 授信 | iOS 原生交互面板，传入 `null` 仅清空当前面板                 |
 | `showActionSheet(config)`  | 授信 | iOS 零坐标原生底部操作表，选中返回 ID，取消返回 `null`       |
-| `showConfirm(config)`      | 授信 | iOS 零坐标原生确认弹窗，确认返回 `true`，取消返回 `false`   |
+| `showConfirm(config)`      | 授信 | iOS 零坐标原生确认弹窗，确认返回 `true`，取消返回 `false`    |
 | `hideCapsule()`            | 公开 | 隐藏胶囊（仅沉浸模式、仅当前文档生效，跳转新页面自动恢复）   |
 | `showCapsule()`            | 公开 | 恢复显示胶囊                                                 |
 | `hideTitleBar()`           | 公开 | 收起标题栏退化为沉浸姿态（仅标题栏模式，会话内持久）         |

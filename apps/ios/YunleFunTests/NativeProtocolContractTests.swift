@@ -52,6 +52,28 @@ final class NativeProtocolContractTests: XCTestCase {
         XCTAssertNil(CloudAppNavigation(payload: urlInTitle))
     }
 
+    func testBarPositionIsEitherAnEdgeOrALegacyFrame() throws {
+        let items: [[String: Any]] = [
+            ["id": "all", "title": "全屋", "selected": true],
+            ["id": "den", "title": "书房", "selected": false],
+        ]
+        func parse(_ position: [String: Any]) -> CloudAppBar? {
+            var payload = position
+            payload["kind"] = "segments"
+            payload["items"] = items
+            return CloudAppBar(payload)
+        }
+        let rect = ["x": 12, "y": 50, "width": 352, "height": 48]
+        XCTAssertEqual(parse(["placement": "top"])?.position, .top)
+        XCTAssertEqual(parse(["placement": "bottom"])?.position, .bottom)
+        XCTAssertEqual(parse(["frame": rect])?.position, .frame(CGRect(x: 12, y: 50, width: 352, height: 48)))
+        XCTAssertNil(parse([:]))
+        XCTAssertNil(parse(["placement": "middle"]))
+        XCTAssertNil(parse(["placement": true]))
+        XCTAssertNil(parse(["placement": "top", "frame": rect]))
+        XCTAssertNil(parse(["placement": "bottom", "url": "https://example.org"]))
+    }
+
     func testPanelContractMatchesSharedFixtures() throws {
         let validPanel: [String: Any] = [
             "version": 1,

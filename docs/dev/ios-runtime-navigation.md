@@ -61,3 +61,29 @@
 ## 菜单转场夹具
 
 2026-10-17 托管 CI 的既有菜单关闭计数用例在固定 650ms 等候后失败。夹具现等待 UIKit 完成应用呈现，确认菜单稳定进入窗口后才触发动作；退出后核对菜单真正离开窗口并等待关闭回调。身份失效场景保持实际动画，结束时恢复原动画设置；重复动作、失效身份与保留回调计数断言继续保留。修正后的五项菜单专项本机通过，`test_sim_2026-10-16T18-58-10-745Z_pid44279_f733d6b0.xcresult`。六条访客 UI 同轮已在远端通过，完整 CI 仍按各提交独立记录，见[执行记录](./ios-ci-and-open-source.md)。
+
+## 声明式原生 UI 协议与跨端契约 SOP
+
+云乐坊 iOS 宿主遵循「标准 Web 画布 + 按能力渐进接管原生 UIKit / SwiftUI」模型（推荐前端通过 `@yunlefun/vue` 接入，详见 [渐进式原生 UI 指南](https://design.yunle.fun/guide/native-ui)）。
+
+### 单一规范与双端校验
+
+- **权威规范**：字段上限与 `NATIVE_CAPABILITIES` 枚举统一维护于 `YunLeFun/design` 的 `packages/vue/components/native-spec.ts` 与 `native-protocol.schema.json`。
+- **共享夹具**：`YunLeFun/design/test/fixtures/native-protocol-contract.json` 定义跨端合法 / 非法输入向量；iOS 端在 `apps/ios/YunleFunTests/NativeProtocolContractTests.swift` 中使用同批向量校验 `CloudAppNavigation`、`CloudAppPanel`、`CloudAppActionSheet` 与 `CloudAppConfirmDialog`。
+
+### 新增原生 UI 原语 SOP
+
+后续新增原语（如 `SearchBar`、`Picker`、`Toast`）时按以下四步推进：
+
+1. 在 `YunLeFun/design` 更新 `native-spec.ts`（限制常量与原子能力位）和 `native-protocol.schema.json`。
+2. 在 `test/fixtures/native-protocol-contract.json` 补充合法与越界 / 非法向量。
+3. 前端封装 `YlfNative*` 组件（支持浏览器与 SSR 优雅降级、按能力位原子回退）；iOS 端实现严格校验的模型与呈现器，并在 `WebViewController.nativeCapabilities(from:trusted:)` 中按来源授信返回对应能力位。
+4. 双端使用同一批夹具通过 Vitest 与 XCTest，确认无字段漂移、无敏感数据透传且跳转时自动清理。
+
+### 零坐标浮层生命周期约束
+
+`CloudAppOverlayPresenter`（`apps/ios/YunleFun/WebRuntime/CloudAppOverlay.swift`）管理 `UIAlertController(.actionSheet / .alert)`：
+
+- **单活约束**：同一 `WebViewController` 同一时刻最多呈现一个浮层；已有弹窗时新请求返回 `"busy"`，避免叠加遮挡。
+- **iPad 兼容**：`.actionSheet` 配置 `popoverPresentationController` 底部居中锚点，防止 iPad 崩溃。
+- **一次性回调与自动取消**：无论是用户点击、系统取消，还是 `didStartProvisionalNavigation` / `didCommit` / `webViewWebContentProcessDidTerminate` / `cancelPendingAuthorizations()`，都自动关闭浮层且确保 reply 仅触发一次。

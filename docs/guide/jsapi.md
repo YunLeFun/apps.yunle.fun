@@ -199,6 +199,16 @@ window.addEventListener('ylf:panel', onPanel)
 - 点关闭或拖动顶部手柄时收到 `{ kind: 'dismiss', panel }`，网页可回到上一级或清空面板。调用 `setAppPanel(null)` 保留导航。切换标签、清空导航、切换文档时宿主移除面板。离开页面时移除事件监听。
 - 配置只允许下述字段。非法配置会返回 `false` 并保留原界面。页面应串行更新并等待成功回执后再隐藏对应网页控件。状态或权限发生变化时，重新校验事件来源、ID、可选值和业务权限，设备凭据与授权确认留在原有流程中。
 
+> 业务应用推荐直接使用 `@yunlefun/vue` 的声明式组件（`YlfNativeNavigation` / `YlfNativeBar` / `YlfNativePanel` / `YlfNativeActionSheet` / `YlfNativeConfirm`），无需手写底层 JSAPI 胶水代码。完整指南、14 项能力位表与 Web Resume 接入样板见 [渐进式原生 UI 指南](https://design.yunle.fun/guide/native-ui)。
+
+### 零坐标原生浮层与能力位
+
+授信且符合 `supportsAppNavigation` 的页面在 `getEnv().capabilities` 中会返回细粒度能力位数组（当前构建返回 `native.navigation`、`native.bar.header`、`native.bar.segments`、`native.bar.tools`、`native.panel`、`native.panel.row.action`、`native.panel.row.choice`、`native.panel.row.slider`、`native.overlay.actionSheet`、`native.overlay.confirm`；未授信返回 `[]`）。
+
+- `showActionSheet(config)`：呈现 `UIAlertController(.actionSheet)`（iPad 自动锚定底部居中）。`title` 1–32 字符、`message` 可选 1–160 字符、`cancelTitle` 可选 1–16 字符、`actions` 1–8 项（ID 唯一、`destructive`/`disabled` 必为布尔）。用户选中返回操作 ID，取消返回 `null`。
+- `showConfirm(config)`：呈现 `UIAlertController(.alert)`。`title` 1–32 字符、`message` 可选 1–240 字符、`confirmTitle` 1–16 字符、`cancelTitle` 可选 1–16 字符、`destructive` 必为布尔。确认返回 `true`，取消返回 `false`。
+- 同一容器同时仅允许一个活动浮层（忙时返回 `"busy"`），在页面导航提交、进程终止或 `cancelPendingAuthorizations()` 时自动取消且保证回调只触发一次。
+
 ## 快速上手
 
 ```js
@@ -231,6 +241,8 @@ if (window.ylf?.inYunleApp) {
 | `getEnv()`                 | 公开 | 宿主环境信息（含展示形态、`trusted` 标记、安全区、胶囊位置） |
 | `setAppNavigation(config)` | 授信 | iOS 系统标题栏、标签与应用菜单，传入 `null` 可清除           |
 | `setAppPanel(config)`      | 授信 | iOS 原生交互面板，传入 `null` 仅清空当前面板                 |
+| `showActionSheet(config)`  | 授信 | iOS 零坐标原生底部操作表，选中返回 ID，取消返回 `null`       |
+| `showConfirm(config)`      | 授信 | iOS 零坐标原生确认弹窗，确认返回 `true`，取消返回 `false`   |
 | `hideCapsule()`            | 公开 | 隐藏胶囊（仅沉浸模式、仅当前文档生效，跳转新页面自动恢复）   |
 | `showCapsule()`            | 公开 | 恢复显示胶囊                                                 |
 | `hideTitleBar()`           | 公开 | 收起标题栏退化为沉浸姿态（仅标题栏模式，会话内持久）         |
@@ -288,6 +300,21 @@ interface YlfJSAPI {
     bars?: AppBar[]
   } | null) => Promise<boolean>
   setAppPanel?: (config: AppPanel | null) => Promise<boolean>
+  showActionSheet?: (config: {
+    version: 1
+    title: string
+    message?: string
+    cancelTitle?: string
+    actions: { id: string, title: string, icon?: string, destructive: boolean, disabled: boolean }[]
+  }) => Promise<string | null>
+  showConfirm?: (config: {
+    version: 1
+    title: string
+    message?: string
+    confirmTitle: string
+    cancelTitle?: string
+    destructive: boolean
+  }) => Promise<boolean>
   getEnv: () => Promise<{
     platform: 'ios' | 'android'
     appId: string
@@ -295,6 +322,8 @@ interface YlfJSAPI {
     displayMode?: 'immersive' | 'titlebar'
     /** 当前页面来源是否授信（可调用「授信」级方法） */
     trusted: boolean
+    /** 宿主当前对本页面开放的细粒度原生 UI 能力位（未授信返回 []） */
+    capabilities?: string[]
     capsuleVisible: boolean
     /** 标题栏当前是否显示（沉浸模式恒为 false；hideTitleBar 后为 false） */
     titleBarVisible?: boolean

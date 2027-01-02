@@ -90,6 +90,8 @@ export default defineConfig({
           { text: 'TestFlight 原生内测', link: '/dev/testflight' },
           { text: 'CloudBase 安全规则', link: '/dev/cloudbase-rules' },
           { text: '错误监控（Tencent RUM）', link: '/dev/rum' },
+          { text: 'Apps 直接注册来源', link: '/dev/acquisition' },
+          { text: 'Stitch Loop 与指标总览', link: '/dev/stitch-loop' },
           { text: '隐私政策核对清单', link: '/dev/privacy-checklist' },
           { text: '依赖安全（pnpm audit）', link: '/dev/dependency-security' },
         ],

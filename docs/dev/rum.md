@@ -138,3 +138,7 @@ capacitor://localhost/tabs/home
 - 自定义性能埋点（自定义 timing）
 - 错误聚合 + 告警接入企业微信
 - Source Map 上传（让 stack trace 反编译）—— 已在 Nitro 构建产出 `.map` 文件，配合 RUM 上传工具即可
+
+## 与 Stitch Loop 联动
+
+关于 Web 端试点范围、反指标、脱敏红线及 PR Review Gate，见 [Stitch Loop 接入与指标总览](./stitch-loop.md)。由于腾讯云 RUM（`aegis.qq.com`）不在 Stitch 默认海外连接器中，后续可将脱敏后的异常聚类、Web Vitals 分位值与 `auth.native_sso.*` 阶段统计导出为结构化 JSON，通过 `stitch create context` 或自定义 MCP 投喂给 Loop。

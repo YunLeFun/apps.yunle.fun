@@ -22,6 +22,8 @@
 - [iOS 首轮性能基线](./ios-performance-baseline) — 同设备启动样本、公开旅程、测量代码与待验边界
 - [桌面构建与私有内测](./desktop-build) — 本机打包、构建记录、SHA256 与单平台 CI
 - [Electron 桌面架构](./desktop-electron-architecture) — 安全 preload、内嵌应用与产品接入范围
+- [Stitch Loop 接入与指标总览](./stitch-loop) — Web 端试点范围、RUM/归因/互动指标汇总、脱敏红线与 PR Gate
+- [Apps 直接注册来源](./acquisition) — 独立来源采集、BFF 超时重试与 delegatedSso 隔离
 - [认证](./auth) — Universal Link、微信登录配置
 - [扫码功能](./barcode-scanner) — Capacitor 扫码集成
 - [沉浸式内嵌浏览器](./in-app-browser) — 胶囊视觉规范与页面 JSAPI（window.ylf）

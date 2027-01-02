@@ -289,7 +289,9 @@ private struct QRScannerContent: View {
             guard candidates.count == 1, initialImage == nil else { return }
             switch candidates[0].result {
             case .room(let room): onRoom?(room)
-            case .route(let route): onRoute?(route)
+            case .route(let route):
+                if case .applicationLaunch = route { return }
+                onRoute?(route)
             case .destination(let destination): navigate(destination)
             default: return
             }
@@ -360,13 +362,43 @@ private struct QRScannerContent: View {
                 Label(candidate.title, systemImage: "gamecontroller")
             }.accessibilityIdentifier("scanner.result.room")
         case .route(let route):
-            Button { onRoute?(route) } label: {
-                Label(candidate.title, systemImage: "arrow.up.right")
+            if case .applicationLaunch(let intent) = route {
+                let matchedApp = NativeLink.publicApplicationForLaunch(key: intent.applicationKey, in: catalog.applications)
+                VStack(alignment: .leading, spacing: 8) {
+                    Label(matchedApp?.name ?? "云应用", systemImage: "square.grid.2x2").font(.headline)
+                    Text(intent.relativePath).font(.footnote).foregroundStyle(.secondary)
+                    if intent.fragment != nil {
+                        Label("含页面配对参数（已隐藏）", systemImage: "lock.shield")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let onRoute {
+                        Button("在云乐坊中打开「\(matchedApp?.name ?? "云应用")」") {
+                            onRoute(.applicationLaunch(intent))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("scanner.result.applicationLaunch")
+                    }
+                }
+            } else {
+                Button { onRoute?(route) } label: {
+                    Label(candidate.title, systemImage: "arrow.up.right")
+                }
             }
         case .website(let url):
             VStack(alignment: .leading, spacing: 8) {
                 Label(candidate.title, systemImage: "globe").font(.headline)
-                Text(url.absoluteString).font(.footnote).textSelection(.enabled)
+                Text(NativeLink.redactedDisplayURL(url)).font(.footnote).textSelection(.enabled)
+                if url.fragment != nil {
+                    Label("含页面配对参数（已隐藏）", systemImage: "lock.shield")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let onRoute, let matched = NativeLink.publicApplicationMatch(for: url, in: catalog.applications) {
+                    Button("在云乐坊中打开「\(matched.application.name)」") {
+                        onRoute(.applicationLaunch(matched.intent))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("scanner.result.applicationLaunch")
+                }
                 if let application = NativeLink.publicApplication(websiteURL: url, in: catalog.applications) {
                     NavigationLink(value: NativeDestination.application(application.publicKey)) {
                         Label("在云乐坊中查看 \(application.name)", systemImage: "square.grid.2x2")

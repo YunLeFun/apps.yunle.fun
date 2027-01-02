@@ -76,6 +76,7 @@ private struct HomeRouting: ViewModifier {
     let handleLink: (URL) -> Void
     let addApp: () -> Void
     let create: (String?) -> Void
+    let openCloudApplication: (CloudApplicationLaunchIntent) -> Void
     @EnvironmentObject private var games: NativeGameCatalogStore
     @EnvironmentObject private var library: HomeLibrary
     @EnvironmentObject private var accounts: AccountStore
@@ -146,6 +147,7 @@ private struct HomeRouting: ViewModifier {
         case .feature(.create): create(nil)
         case .feature(.search): SearchRequest.shared.presented = true
         case .feature(let value): feature = value
+        case .applicationLaunch(let intent): openCloudApplication(intent)
         case .link(let url): handleLink(url)
         case .game(let id, let modeID):
             guard let game = games.game(id: id) else { unavailable = true; return }
@@ -232,7 +234,8 @@ struct AppRootView: View {
                 if available == false, gameRooms.continuation == room { gameRooms.clear() }
             }
             .modifier(HomeRouting(handleLink: handleLink, addApp: { selectedTab = .workshop },
-                                  create: { requestGameLaunch(.createRoom(gameID: $0)) }))
+                                  create: { requestGameLaunch(.createRoom(gameID: $0)) },
+                                  openCloudApplication: launchCloudApplication))
             .environment(\.screenshotFeedbackCoordinator, screenshotFeedback)
             .environment(\.homeGameLaunch, { game, mode in requestGameLaunch(.game(game, mode)) })
             .environment(\.requestGameRoom, { room in requestGameLaunch(.room(room)) })
@@ -489,6 +492,10 @@ struct AppRootView: View {
         }
         // Authentication callbacks belong to ASWebAuthenticationSession, never
         // to the navigation parser. No raw callback URL is stored or logged.
+        if let intent = NativeLink.launchIntent(url) {
+            launchCloudApplication(intent)
+            return
+        }
         guard let destination = NativeLink.destination(url) else { return }
         deferredGameLaunch.cancel()
         gameLogin.cancel()
@@ -496,6 +503,47 @@ struct AppRootView: View {
         feedbackLogin.cancel()
         selectedTab = .workshop
         workshopPath.append(destination)
+    }
+
+    private func launchCloudApplication(_ intent: CloudApplicationLaunchIntent) {
+        deferredGameLaunch.cancel()
+        gameLogin.cancel()
+        screenshotFeedback.cancelPendingLogin()
+        feedbackLogin.cancel()
+
+        if let app = NativeLink.publicApplicationForLaunch(key: intent.applicationKey, in: catalog.applications) {
+            guard let targetURL = intent.resolvedTargetURL(for: app) else {
+                runtime.issue = RuntimeIssue(title: "无法打开链接", message: "目标页面不属于该应用。")
+                return
+            }
+            runtime.revealHostForNavigation {
+                runtime.open(app, targetURL: targetURL, catalog: catalog, library: library)
+            }
+            return
+        }
+
+        guard catalog.applications.isEmpty || catalog.isLoading else {
+            runtime.issue = RuntimeIssue(title: "未找到这个公开应用", message: "应用可能已停止公开，请确认链接后再试。")
+            return
+        }
+
+        let boundary = accountBoundary
+        let selection = accounts.selectionOperationGeneration
+        Task { @MainActor in
+            await catalog.load()
+            guard boundary == accountBoundary, selection == accounts.selectionOperationGeneration else { return }
+            guard let app = NativeLink.publicApplicationForLaunch(key: intent.applicationKey, in: catalog.applications) else {
+                runtime.issue = RuntimeIssue(title: "未找到这个公开应用", message: "应用可能已停止公开，请确认链接后再试。")
+                return
+            }
+            guard let targetURL = intent.resolvedTargetURL(for: app) else {
+                runtime.issue = RuntimeIssue(title: "无法打开链接", message: "目标页面不属于该应用。")
+                return
+            }
+            runtime.revealHostForNavigation {
+                runtime.open(app, targetURL: targetURL, catalog: catalog, library: library)
+            }
+        }
     }
 
     private func requestGameLaunch(_ action: NativeGameLaunchIntent) {

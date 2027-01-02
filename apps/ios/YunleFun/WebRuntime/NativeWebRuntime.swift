@@ -727,6 +727,45 @@ final class NativeWebRuntime: ObservableObject {
         present(app, url: url, catalog: catalog, library: library)
     }
 
+    func open(_ app: CloudApplication, targetURL: URL, catalog: CatalogStore, library: HomeLibrary) {
+        invalidateOpenRequest()
+        guard app.isUnavailable != true else {
+            unavailableApplication = app
+            return
+        }
+        guard !isClearingIdentity else {
+            issue = RuntimeIssue(title: "正在切换账号", message: "请稍后再打开应用。")
+            return
+        }
+        guard app.accessWorkshopID == nil,
+              app.accessOwnerID == nil,
+              app.personalMarketOwnerLogin == nil,
+              let baseURL = app.launchURL,
+              let baseParts = URLComponents(url: baseURL, resolvingAgainstBaseURL: false),
+              let targetParts = URLComponents(url: targetURL, resolvingAgainstBaseURL: false),
+              baseParts.scheme?.lowercased() == "https",
+              targetParts.scheme?.lowercased() == "https",
+              let baseHost = baseParts.host?.lowercased(), !baseHost.isEmpty,
+              targetParts.host?.lowercased() == baseHost,
+              (targetParts.port ?? 443) == (baseParts.port ?? 443),
+              targetParts.user == nil, targetParts.password == nil,
+              NativeLink.isSafeRelativePath(targetParts.path.isEmpty ? "/" : targetParts.path) else {
+            issue = RuntimeIssue(title: "无法打开链接", message: "目标页面不属于该应用。")
+            return
+        }
+        let basePath = NativeLink.normalizedBasePath(baseParts.path)
+        let targetPath = targetParts.path.isEmpty ? "/" : targetParts.path
+        if basePath != "/", targetPath != basePath, !targetPath.hasPrefix(basePath + "/") {
+            issue = RuntimeIssue(title: "无法打开链接", message: "目标页面不属于该应用。")
+            return
+        }
+        guard app.canOpenAsGuest else {
+            acquire(app, intent: .open, catalog: catalog, library: library)
+            return
+        }
+        present(app, url: targetURL, catalog: catalog, library: library)
+    }
+
     private func present(_ app: CloudApplication, url: URL, catalog: CatalogStore, library: HomeLibrary) {
         pendingOpen = PendingOpen(application: app, url: url, catalog: catalog, library: library, identity: identityReset)
         drainPendingOpen()

@@ -93,6 +93,8 @@ final class AdminWebAuthorizationTests: XCTestCase {
             XCTAssertFalse(resume.allows(document: URL(string: resume.origin + path)))
         }
         XCTAssertFalse(resume.allows(document: URL(string: "https://drive.yunle.fun/user")))
+        XCTAssertTrue(WebAuthorizationSite.home.allows(document: URL(string: "https://home.yunle.fun/ha")))
+        XCTAssertFalse(WebAuthorizationSite.home.allows(document: URL(string: "https://home.yunle.fun/other")))
     }
 
     func testOriginAndPKCE() throws {

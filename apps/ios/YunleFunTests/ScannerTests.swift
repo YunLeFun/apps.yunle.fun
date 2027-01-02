@@ -333,6 +333,61 @@ final class ScanRoutingTests: XCTestCase {
         XCTAssertEqual(publicHome.refreshingPublicMetadata(with: publicEdition).name, publicEdition.name)
         XCTAssertEqual(publicHome.refreshingPublicMetadata(with: publicEdition).homeKey, "legacy-reference")
     }
+
+    func testCloudApplicationLaunchIntentValidationAndCanonicalRouting() throws {
+        let httpsURL = try XCTUnwrap(URL(string: "https://apps.yunle.fun/app/yun-home?path=%2Fha#ha-connect=abc123"))
+        let schemeURL = try XCTUnwrap(URL(string: "yunlefun://app/yun-home?path=/ha#ha-connect=abc123"))
+        let httpsIntent = try XCTUnwrap(NativeLink.launchIntent(httpsURL))
+        let schemeIntent = try XCTUnwrap(NativeLink.launchIntent(schemeURL))
+        XCTAssertEqual(httpsIntent.applicationKey, "yun-home")
+        XCTAssertEqual(httpsIntent.relativePath, "/ha")
+        XCTAssertNil(httpsIntent.query)
+        XCTAssertEqual(httpsIntent.fragment, "ha-connect=abc123")
+        XCTAssertEqual(schemeIntent, httpsIntent)
+        XCTAssertEqual(ScanParser.parse(httpsURL.absoluteString, purpose: .general), .route(.applicationLaunch(httpsIntent)))
+        XCTAssertEqual(ScanParser.parse("https://apps.yunle.fun/app/ai-sfc", purpose: .general), .destination(.application("ai-sfc")))
+
+        let invalid = [
+            "https://apps.yunle.fun/app/yun-home?path=..%2Fsecret",
+            "https://apps.yunle.fun/app/yun-home?path=%2F..%2Fsecret",
+            "https://apps.yunle.fun/app/yun-home?path=%2F%2Fevil.test",
+            "https://apps.yunle.fun/app/yun-home?path=https%3A%2F%2Fevil.test",
+            "https://apps.yunle.fun/app/yun-home?path=%2Fha&extra=1",
+            "https://apps.yunle.fun/app/yun-home?path=",
+            "https://apps.yunle.fun/app/%2E%2E?path=%2Fha",
+        ]
+        for raw in invalid {
+            XCTAssertNil(NativeLink.launchIntent(URL(string: raw)!), raw)
+            XCTAssertEqual(ScanParser.parse(raw, purpose: .general), .unsupportedLink, raw)
+        }
+    }
+
+    func testPublicApplicationMatchLongestPrefixDisambiguationAndRedaction() throws {
+        let rootApp = CloudApplication(id: "play", name: "Play", websiteUrl: "https://play.yunle.fun/")
+        let subApp = CloudApplication(id: "gomoku", name: "五子棋", websiteUrl: "https://play.yunle.fun/games/gomoku")
+        let tieA = CloudApplication(id: "tie-a", name: "A", websiteUrl: "https://shared.example/tool")
+        let tieB = CloudApplication(id: "tie-b", name: "B", websiteUrl: "https://shared.example/tool/")
+
+        let homeURL = try XCTUnwrap(URL(string: "https://home.yunle.fun/ha#ha-connect=secretPayload"))
+        let homeMatch = try XCTUnwrap(NativeLink.publicApplicationMatch(for: homeURL, in: []))
+        XCTAssertEqual(homeMatch.application.id, "yun-home")
+        XCTAssertEqual(homeMatch.intent.relativePath, "/ha")
+        XCTAssertEqual(homeMatch.intent.fragment, "ha-connect=secretPayload")
+        XCTAssertEqual(homeMatch.intent.resolvedTargetURL(for: homeMatch.application), homeURL)
+        XCTAssertEqual(NativeLink.redactedDisplayURL(homeURL), "https://home.yunle.fun/ha")
+
+        let subURL = try XCTUnwrap(URL(string: "https://play.yunle.fun/games/gomoku/rules?lang=zh"))
+        XCTAssertEqual(NativeLink.publicApplicationMatch(for: subURL, in: [rootApp, subApp])?.application.id, "gomoku")
+
+        let tieURL = try XCTUnwrap(URL(string: "https://shared.example/tool/run"))
+        XCTAssertNil(NativeLink.publicApplicationMatch(for: tieURL, in: [tieA, tieB]))
+
+        XCTAssertNil(NativeLink.publicApplicationMatch(for: URL(string: "http://home.yunle.fun/ha")!, in: []))
+        XCTAssertNil(NativeLink.publicApplicationMatch(for: URL(string: "https://home.yunle.fun.evil.test/ha")!, in: []))
+
+        let escapeIntent = CloudApplicationLaunchIntent(applicationKey: "gomoku", relativePath: "/other", query: nil, fragment: nil)
+        XCTAssertNil(escapeIntent.resolvedTargetURL(for: subApp))
+    }
 }
 
 final class PhotoQRCodeTests: XCTestCase {

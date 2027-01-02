@@ -61,6 +61,7 @@ enum WebAuthorizationSite: String {
         case .drive, .cms, .home:
             return document.path.isEmpty || document.path == "/" || document.path == "/login"
                 || (self == .cms && ["/desktop-link", "/ios-link"].contains(document.path))
+                || (self == .home && document.path == "/ha")
         case .resume:
             return ["", "/", "/user", "/editor", "/explore", "/settings"].contains(document.path)
         case .admin: return document.path == "/login"

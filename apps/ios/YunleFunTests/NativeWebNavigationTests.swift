@@ -935,7 +935,7 @@ final class NativeWebNavigationTests: XCTestCase {
             navigation.modalPresentationStyle = .fullScreen
             window.rootViewController = root; window.makeKeyAndVisible()
             root.present(navigation, animated: false)
-            webView = try XCTUnwrap(Self.findWebView(in: browser.view))
+            webView = try XCTUnwrap(browser.view.fixtureWebViews.first)
             try await load(title: "first", baseURL: baseURL)
         }
 
@@ -1032,10 +1032,6 @@ final class NativeWebNavigationTests: XCTestCase {
         }
 
         func close() { browser.cancelPendingAuthorizations(); root.dismiss(animated: false); window.isHidden = true; window.rootViewController = nil; previous?.makeKey() }
-        private static func findWebView(in view: UIView) -> WKWebView? {
-            if let web = view as? WKWebView { return web }
-            return view.subviews.lazy.compactMap { findWebView(in: $0) }.first
-        }
     }
 
     @MainActor
@@ -1059,7 +1055,7 @@ final class NativeWebNavigationTests: XCTestCase {
             navigation.modalPresentationStyle = .fullScreen
             window.rootViewController = root; window.makeKeyAndVisible()
             root.present(navigation, animated: false)
-            webView = try XCTUnwrap(Self.find(in: browser.view) { $0 as? WKWebView })
+            webView = try XCTUnwrap(browser.view.fixtureWebViews.first)
             if !expectingNavigationFailure { _ = try await mountedDocument() }
         }
 

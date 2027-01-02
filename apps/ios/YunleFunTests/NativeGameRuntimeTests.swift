@@ -2690,7 +2690,7 @@ private final class NativeGameRuntimeFixture {
     }
 
     func web(_ browser: WebViewController) throws -> WKWebView {
-        try XCTUnwrap(browser.view.subviews.compactMap { $0 as? WKWebView }.first)
+        try XCTUnwrap(browser.view.fixtureWebViews.first)
     }
 
     func open(_ game: NativeGame, mode: NativeGameMode) async throws -> WebViewController {
@@ -3081,7 +3081,7 @@ private final class NativeGameRuntimeHostController: UIViewController {
     func stopFixturePages() {
         autoreleasepool {
             for browser in intercepted.allObjects {
-                for page in browser.viewIfLoaded?.subviews.compactMap({ $0 as? WKWebView }) ?? [] {
+                for page in browser.viewIfLoaded?.fixtureWebViews ?? [] {
                     page.stopLoading()
                 }
             }
@@ -3093,7 +3093,7 @@ private final class NativeGameRuntimeHostController: UIViewController {
     func liveFixturePageProfiles() -> [String] {
         autoreleasepool {
             intercepted.allObjects.compactMap { browser in
-                browser.viewIfLoaded?.subviews.compactMap { $0 as? WKWebView }.first?
+                browser.viewIfLoaded?.fixtureWebViews.first?
                     .configuration.websiteDataStore.identifier?.uuidString
             }
         }

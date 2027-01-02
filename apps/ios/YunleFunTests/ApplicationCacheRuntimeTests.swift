@@ -133,22 +133,17 @@ final class ApplicationCacheRuntimeTests: XCTestCase {
         while Date() < deadline {
             if let navigation = root.presentedViewController as? UINavigationController,
                let browser = navigation.topViewController as? WebViewController,
-               let web = findWeb(in: browser.view),
+               let web = browser.view.fixtureWebViews.first,
                (try? await web.evaluateJavaScript("document.title")) as? String == title { return web }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         if let navigation = root.presentedViewController as? UINavigationController,
            let browser = navigation.topViewController as? WebViewController,
-           let web = findWeb(in: browser.view) {
+           let web = browser.view.fixtureWebViews.first {
             let actualTitle = (try? await web.evaluateJavaScript("document.title")) as? String
             print("CACHE_RUNTIME_STATE", title, actualTitle ?? "no-title", web.url?.absoluteString ?? "no-url", web.isLoading)
         } else { print("CACHE_RUNTIME_STATE", title, "no browser", String(describing: root.presentedViewController)) }
         XCTFail("The native runtime did not load the saved .invalid-origin archive")
         throw URLError(.timedOut)
-    }
-
-    private func findWeb(in view: UIView) -> WKWebView? {
-        if let web = view as? WKWebView { return web }
-        return view.subviews.lazy.compactMap { self.findWeb(in: $0) }.first
     }
 }

@@ -768,7 +768,7 @@ private final class HomeStateFixture {
                let browser = navigation.topViewController as? WebViewController,
                browser.appInfo?.id == app.id, browser.viewIfLoaded?.window != nil,
                !navigation.isBeingPresented, !navigation.isBeingDismissed {
-                browser.view.subviews.compactMap { $0 as? WKWebView }.first?.stopLoading()
+                browser.view.fixtureWebViews.first?.stopLoading()
                 return browser
             }
         } while Date() < deadline

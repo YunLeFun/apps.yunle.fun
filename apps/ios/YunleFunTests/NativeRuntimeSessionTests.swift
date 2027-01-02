@@ -23,7 +23,7 @@ final class NativeRuntimeSessionTests: XCTestCase {
             XCTAssertFalse(fixture.runtime.isIdentityCleanupPending)
             fixture.runtime.open(fixture.application, catalog: fixture.catalog, library: fixture.library)
             let browser = try await fixture.waitForApplication(fixture.application)
-            let web = try XCTUnwrap(browser.view.subviews.compactMap { $0 as? WKWebView }.first)
+            let web = try XCTUnwrap(browser.view.fixtureWebViews.first)
             try await WebStoragePageFixture.load(in: web, origin: URL(string: "https://identity-storage.invalid/")!,
                                                   title: "identity-storage-probe")
             pages.append(web)
@@ -135,7 +135,7 @@ final class NativeRuntimeSessionTests: XCTestCase {
         fixture.runtime.open(fixture.application, catalog: fixture.catalog, library: fixture.library)
         let reopened = try await fixture.waitForApplication(fixture.application)
         XCTAssertFalse(reopened === old)
-        let web = try XCTUnwrap(reopened.view.subviews.compactMap { $0 as? WKWebView }.first)
+        let web = try XCTUnwrap(reopened.view.fixtureWebViews.first)
         XCTAssertEqual(web.configuration.websiteDataStore.identifier, selected.identifier)
         XCTAssertEqual(try repo.retained(for: .account("a"), application: fixture.application), [try XCTUnwrap(snapshot.profiles.active)])
     }
@@ -274,7 +274,7 @@ final class NativeRuntimeSessionTests: XCTestCase {
             let start = CACurrentMediaTime()
             fixture.runtime.open(app, catalog: fixture.catalog, library: fixture.library)
             let controller = try await fixture.waitForApplication(app)
-            let page = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? WKWebView }.first)
+            let page = try XCTUnwrap(controller.view.fixtureWebViews.first)
             let attached = elapsed(start)
             try await WebStoragePageFixture.load(in: page, origin: XCTUnwrap(app.launchURL), title: "sample-\(n)")
             let ready = elapsed(start)
@@ -507,7 +507,7 @@ final class NativeRuntimeSessionTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
             browser = try await waitForApplication(application)
-            browser.view.subviews.compactMap { $0 as? WKWebView }.first?.stopLoading()
+            browser.view.fixtureWebViews.first?.stopLoading()
             XCTAssertTrue(runtime.contains(application))
         }
 
@@ -553,7 +553,7 @@ final class NativeRuntimeSessionTests: XCTestCase {
                    !browser.isPreparingInitialContent,
                    !navigation.isBeingPresented, !navigation.isBeingDismissed, browser.viewIfLoaded?.window != nil {
                     try track(browser)
-                    browser.view.subviews.compactMap { $0 as? WKWebView }.first?.stopLoading()
+                    browser.view.fixtureWebViews.first?.stopLoading()
                     return browser
                 }
                 try await Task.sleep(nanoseconds: 50_000_000)
@@ -575,7 +575,7 @@ final class NativeRuntimeSessionTests: XCTestCase {
             guard !released else { return }
             released = true
             for reference in observedBrowsers {
-                reference.browser?.viewIfLoaded?.subviews.compactMap { $0 as? WKWebView }.forEach {
+                reference.browser?.viewIfLoaded?.fixtureWebViews.forEach {
                     $0.stopLoading(); $0.removeFromSuperview()
                 }
             }
@@ -618,7 +618,7 @@ final class NativeRuntimeSessionTests: XCTestCase {
             if !observedBrowsers.contains(where: { $0.browser === browser }) {
                 observedBrowsers.append(BrowserReference(browser))
             }
-            for web in browser.viewIfLoaded?.subviews.compactMap({ $0 as? WKWebView }) ?? [] {
+            for web in browser.viewIfLoaded?.fixtureWebViews ?? [] {
                 if !observedPages.contains(where: { $0.page === web }) {
                     observedPages.append(PageReference(web))
                 }

@@ -1,5 +1,15 @@
+import UIKit
 import WebKit
 import XCTest
+
+extension UIView {
+    /// A browser can host the page directly or inside a background extension.
+    /// Stop at each page so cleanup never traverses WebKit's own subviews.
+    var fixtureWebViews: [WKWebView] {
+        if let page = self as? WKWebView { return [page] }
+        return subviews.flatMap { $0.fixtureWebViews }
+    }
+}
 
 /// A document-owned readiness signal avoids evaluating JavaScript in the
 /// preceding about:blank document while WebKit is still creating the page.

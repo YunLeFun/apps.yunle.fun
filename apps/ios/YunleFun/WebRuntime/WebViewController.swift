@@ -1,5 +1,6 @@
 import AuthenticationServices
 import SafariServices
+import SwiftUI
 import UIKit
 import WebKit
 
@@ -57,6 +58,17 @@ struct WebGameInteractionSettings: Codable, Equatable {
     var allowsPageBounce = false
     var allowsLongPress = false
     var allowsDoubleTapZoom = false
+}
+
+/// The system background renderer is purely decorative. Preserve the WebView's hit path
+/// even when UIKit has installed an effect above the content during a bar transition.
+@available(iOS 26, *)
+private final class WebPageBackground: UIBackgroundExtensionView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !isHidden, alpha > 0.01, isUserInteractionEnabled, let contentView,
+              self.point(inside: point, with: event) else { return nil }
+        return contentView.hitTest(convert(point, to: contentView), with: event)
+    }
 }
 
 /// 自定义网页容器，按 displayMode 分两种形态：
@@ -200,8 +212,13 @@ class WebViewController: UIViewController {
     /// webView / 进度条顶部锚点（标题栏隐藏时在「贴栏底」与「贴屏顶」之间切换）
     private var webViewTopConstraint: NSLayoutConstraint!
     private var webViewBottomConstraint: NSLayoutConstraint!
+    private var pageBackground: UIView?
     private var appControls: CloudAppControls?
     private var appControlsID: UUID?
+    private var appBars = [CloudAppBar.Kind: UIHostingController<CloudAppBarView>]()
+    private var appPanel: UIHostingController<CloudAppPanelView>?
+    private var appPanelID: UUID?
+    private var panelExit: UIViewPropertyAnimator?
     private var progressTopConstraint: NSLayoutConstraint!
     private var capsuleDragStartConstant: CGFloat = 6
     private var lastOffsetY: CGFloat = 0
@@ -324,7 +341,17 @@ class WebViewController: UIViewController {
         applyGameInteractionSettings()
         webView.navigationDelegate = self
         webView.uiDelegate = self
-        view.addSubview(webView)
+        if #available(iOS 26, *), usesSystemTitleBar, appInfo != nil, !usesGameInteractionPolicy {
+            // Extend only the background. Web content and hit testing keep the original safe bounds.
+            let background = WebPageBackground(frame: view.bounds)
+            background.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            background.automaticallyPlacesContentView = false
+            view.addSubview(background)
+            background.contentView = webView
+            pageBackground = background
+        } else {
+            view.addSubview(webView)
+        }
 
         // 沉浸：顶部到屏幕最顶；标题栏：顶部从导航栏底下开始。底部都铺到屏幕最底
         webViewTopConstraint = usesSystemTitleBar
@@ -439,8 +466,15 @@ class WebViewController: UIViewController {
     // Keep the host's standard back, minimize and more commands. The document
     // supplies only its own menu and tabs, discarded on the next document commit.
     private func setAppControls(_ configuration: CloudAppNavigation?, origin: String? = nil) {
-        if let configuration, appControls?.updateSelection(configuration) == true { return }
+        if configuration?.selectedTab != appControls?.configuration.selectedTab {
+            removeAppPanel(animated: configuration != nil)
+        }
+        if let configuration, let origin, appControls?.updateSelection(configuration) == true {
+            updateAppBars(configuration.bars, origin: origin)
+            return
+        }
         guard configuration != nil || appControls != nil else { return }
+        removeAppPanel()
         appControlsID = nil
         webViewBottomConstraint.isActive = false
         appControls?.tabBar.removeFromSuperview()
@@ -482,6 +516,165 @@ class WebViewController: UIViewController {
         updateHeaderTitle()
         updateNavigationActions()
         view.layoutIfNeeded()
+        updateAppBars(configuration?.bars ?? [], origin: origin)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        layoutAppBars()
+        layoutAppPanel()
+    }
+
+    private func updateAppBars(_ bars: [CloudAppBar], origin: String?) {
+        for (kind, host) in appBars where !bars.contains(where: { $0.kind == kind }) {
+            appBars[kind] = nil
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        guard let origin, let token = appControlsID else {
+            layoutAppBars()
+            return
+        }
+        for bar in bars {
+            let content = CloudAppBarView(bar: bar) { [weak self] id in
+                guard let self, self.appControlsID == token, self.view.window != nil,
+                      self.supportsAppNavigation(from: origin),
+                      self.appControls?.configuration.bars.contains(bar) == true,
+                      bar.items.contains(where: { $0.id == id && !$0.disabled }) else { return }
+                self.webView.callAsyncJavaScript(
+                    "window.dispatchEvent(new CustomEvent('ylf:navigation', {detail: {kind, id}}))",
+                    arguments: ["kind": bar.kind.rawValue, "id": id], in: nil, in: .page, completionHandler: nil)
+            }
+            if let host = appBars[bar.kind] {
+                host.rootView = content
+            } else {
+                let host = UIHostingController(rootView: content)
+                host.view.backgroundColor = .clear
+                host.view.accessibilityIdentifier = "runtime.app-\(bar.kind.rawValue)"
+                appBars[bar.kind] = host
+                addChild(host)
+                if let panel = appPanel {
+                    view.insertSubview(host.view, belowSubview: panel.view)
+                } else {
+                    view.addSubview(host.view)
+                }
+                host.didMove(toParent: self)
+            }
+        }
+        layoutAppBars()
+    }
+
+    private func layoutAppBars() {
+        // Reflected text behind the title is distracting on a page with its own web header.
+        // Keep legacy and ordinary documents visually contained in their original viewport.
+        if let background = pageBackground {
+            if titleBarVisible && appBars[.header] == nil {
+                let mask = background.mask ?? UIView()
+                mask.backgroundColor = .black
+                mask.frame = webView.convert(webView.bounds, to: background)
+                if background.mask == nil { background.mask = mask }
+            } else {
+                background.mask = nil
+            }
+        }
+        for host in appBars.values {
+            let frame = host.rootView.bar.frame
+            // A rotation can temporarily invalidate the old CSS slots. Never cover host navigation.
+            host.view.isHidden = !webView.bounds.insetBy(dx: -1, dy: -1).contains(frame)
+            host.view.frame = webView.convert(frame, to: view)
+        }
+    }
+
+    private func layoutAppPanel() {
+        guard let panel = appPanel else { return }
+        let page = webView.frame
+        let bounds = page.inset(by: webView.safeAreaInsets)
+        let landscape = page.width >= 540 && page.height <= 540
+        let width = landscape ? min(368, max(256, page.width * 0.43)) : max(0, bounds.width - 16)
+        let available = landscape ? max(0, bounds.height - (page.width >= 780 ? 72 : 126)) : min(bounds.height * 0.46, 390)
+        let height = min(available, panel.rootView.panel.preferredHeight ?? available)
+        let x = landscape ? bounds.maxX - width - 12 : bounds.midX - width / 2
+        let frame = CGRect(x: x, y: bounds.maxY - height - (landscape ? 10 : 12), width: width, height: height)
+        panel.view.bounds = CGRect(origin: .zero, size: frame.size)
+        panel.view.center = CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    private func showAppPanel(_ panel: CloudAppPanel, origin: String) {
+        finishPanelExit()
+        let token = UUID()
+        appPanelID = token
+        let content = CloudAppPanelView(panel: panel) { [weak self] event in
+            guard let self, self.appPanelID == token, self.view.window != nil,
+                  self.appControls?.configuration.selectedTab == panel.id,
+                  self.supportsAppNavigation(from: origin) else { return }
+            self.webView.callAsyncJavaScript(
+                "window.dispatchEvent(new CustomEvent('ylf:panel', {detail}))",
+                arguments: ["detail": event], in: nil, in: .page, completionHandler: nil)
+        }
+        if let appPanel {
+            let resize = appPanel.rootView.panel.preferredHeight != panel.preferredHeight
+            appPanel.rootView = content
+            if resize && !UIAccessibility.isReduceMotionEnabled {
+                UIView.animate(withDuration: 0.34, delay: 0, usingSpringWithDamping: 0.88,
+                               initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                    self.layoutAppPanel()
+                }
+            } else {
+                layoutAppPanel()
+            }
+            return
+        }
+        let host = UIHostingController(rootView: content)
+        host.view.backgroundColor = .clear
+        host.view.accessibilityIdentifier = "runtime.app-panel"
+        appPanel = host
+        addChild(host)
+        layoutAppPanel()
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+        if !UIAccessibility.isReduceMotionEnabled {
+            host.view.alpha = 0
+            host.view.transform = CGAffineTransform(translationX: 0, y: 36).scaledBy(x: 0.94, y: 0.90)
+            UIView.animate(withDuration: 0.38, delay: 0, usingSpringWithDamping: 0.84, initialSpringVelocity: 0) {
+                host.view.alpha = 1
+                host.view.transform = .identity
+            }
+        }
+        UIAccessibility.post(notification: .layoutChanged, argument: host.view)
+    }
+
+    private func finishPanelExit() {
+        if let animator = panelExit, animator.state == .active {
+            animator.stopAnimation(false)
+            animator.finishAnimation(at: .end)
+        }
+        panelExit = nil
+    }
+
+    private func removeAppPanel(animated: Bool = false) {
+        finishPanelExit()
+        guard let host = appPanel else { return }
+        appPanelID = nil
+        appPanel = nil
+        host.willMove(toParent: nil)
+        let detach = {
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        guard animated, !UIAccessibility.isReduceMotionEnabled else { return detach() }
+        host.view.isUserInteractionEnabled = false
+        host.view.accessibilityElementsHidden = true
+        let animator = UIViewPropertyAnimator(duration: 0.19, curve: .easeOut) {
+            host.view.alpha = 0
+            host.view.transform = CGAffineTransform(translationX: 0, y: 40).scaledBy(x: 0.96, y: 0.94)
+        }
+        animator.addCompletion { [weak self] _ in
+            detach()
+            self?.panelExit = nil
+        }
+        panelExit = animator
+        animator.startAnimation()
     }
 
     private func supportsAppNavigation(from origin: String?) -> Bool {
@@ -899,7 +1092,7 @@ class WebViewController: UIViewController {
         }
 
         overlay.addSubview(stack)
-        view.insertSubview(overlay, aboveSubview: webView)
+        view.insertSubview(overlay, aboveSubview: pageBackground ?? webView)
         NSLayoutConstraint.activate([
             overlay.topAnchor.constraint(equalTo: webView.topAnchor),
             overlay.leadingAnchor.constraint(equalTo: webView.leadingAnchor),
@@ -1305,6 +1498,9 @@ class WebViewController: UIViewController {
             applyBarButtonStyles()
             navigationController?.view.layoutIfNeeded()
             view.layoutIfNeeded()
+            // The nested WebView can finish changing its frame after our layout callback.
+            // Never keep the old navigation bar's clipping mask over full-screen content.
+            layoutAppBars()
             return
         }
         guard displayMode == .titlebar, let bar = titleBar, visible != titleBarVisible else { return }
@@ -1962,6 +2158,7 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
             "canIUse": .open,
             "getEnv": .open,
             "setAppNavigation": .trusted,
+            "setAppPanel": .trusted,
             "setCapsuleVisible": .open,
             "setTitleBarVisible": .open,
             "close": .open,
@@ -2033,7 +2230,7 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
     ) {
         switch method {
         case "canIUse":
-            if params["method"] as? String == "setAppNavigation" {
+            if let name = params["method"] as? String, ["setAppNavigation", "setAppPanel"].contains(name) {
                 return reply(trusted && supportsAppNavigation(from: sourceOrigin), nil)
             }
             if let name = params["method"] as? String, ["authorizeWebsite", "authorizeWebsitePKCE"].contains(name) {
@@ -2077,6 +2274,20 @@ extension WebViewController: WKScriptMessageHandlerWithReply {
                     return reply(false, nil)
                 }
                 setAppControls(configuration, origin: sourceOrigin)
+            }
+            reply(true, nil)
+
+        case "setAppPanel":
+            guard let sourceOrigin, supportsAppNavigation(from: sourceOrigin) else {
+                return reply(false, nil)
+            }
+            if params["configuration"] is NSNull {
+                removeAppPanel(animated: true)
+            } else {
+                guard let payload = params["configuration"] as? [String: Any],
+                      let panel = CloudAppPanel(payload: payload),
+                      panel.id == appControls?.configuration.selectedTab else { return reply(false, nil) }
+                showAppPanel(panel, origin: sourceOrigin)
             }
             reply(true, nil)
 
@@ -2274,6 +2485,7 @@ private final class GameLifecycleMessageHandler: NSObject, WKScriptMessageHandle
 
 extension WebViewController: WKNavigationDelegate {
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        setAppControls(nil)
         progressView.isHidden = true
         showLoadingFailure()
     }

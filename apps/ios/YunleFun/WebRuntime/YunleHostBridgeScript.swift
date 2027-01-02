@@ -8,7 +8,7 @@ enum YunleHostBridgeScript {
         return window.webkit.messageHandlers.ylf.postMessage({ method: method, params: params || {} })
       }
       window.ylf = {
-        version: 8,
+        version: 9,
         inYunleApp: true,
         invoke: invoke,
         canIUse: function (method) { return invoke('canIUse', { method: method }) },
@@ -20,6 +20,7 @@ enum YunleHostBridgeScript {
         openAuthSession: function (params) { return invoke('openAuthSession', params) },
         getEnv: function () { return invoke('getEnv') },
         setAppNavigation: function (configuration) { return invoke('setAppNavigation', { configuration: configuration }) },
+        setAppPanel: function (configuration) { return invoke('setAppPanel', { configuration: configuration }) },
         hideCapsule: function () { return invoke('setCapsuleVisible', { visible: false }) },
         showCapsule: function () { return invoke('setCapsuleVisible', { visible: true }) },
         hideTitleBar: function () { return invoke('setTitleBarVisible', { visible: false }) },

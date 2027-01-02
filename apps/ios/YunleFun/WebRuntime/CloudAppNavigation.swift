@@ -11,11 +11,9 @@ struct CloudAppNavigation: Equatable {
 
         fileprivate init?(_ payload: [String: Any], titleLimit: Int) {
             guard payload.count == 3,
-                  let id = payload["id"] as? String, id.utf8.count <= 32,
-                  id.range(of: #"\A[A-Za-z][A-Za-z0-9_-]*\z"#, options: .regularExpression) != nil,
+                  let id = CloudAppNavigation.identifier(payload["id"]),
                   let title = CloudAppNavigation.label(payload["title"], limit: titleLimit),
-                  let icon = payload["icon"] as? String, icon.utf8.count <= 64,
-                  icon.range(of: #"\A[a-z0-9]+(?:\.[a-z0-9]+)*\z"#, options: .regularExpression) != nil else { return nil }
+                  let icon = CloudAppNavigation.symbol(payload["icon"]) else { return nil }
             self.id = id
             self.title = title
             self.icon = icon
@@ -32,6 +30,7 @@ struct CloudAppNavigation: Equatable {
     let tabs: [Item]
     let menu: [Item]
     let selectedTab: String
+    let bars: [CloudAppBar]
 
     init?(payload: [String: Any]) {
         if let value = payload["appearance"] {
@@ -40,7 +39,14 @@ struct CloudAppNavigation: Equatable {
         } else {
             appearance = nil
         }
-        guard payload.count == (appearance == nil ? 5 : 6),
+        if let value = payload["bars"] {
+            guard let entries = value as? [[String: Any]], (1...3).contains(entries.count) else { return nil }
+            bars = entries.compactMap(CloudAppBar.init)
+            guard bars.count == entries.count, Set(bars.map(\.kind)).count == entries.count else { return nil }
+        } else {
+            bars = []
+        }
+        guard payload.count == (appearance == nil ? 5 : 6) + (bars.isEmpty ? 0 : 1),
               let version = payload["version"] as? NSNumber,
               CFGetTypeID(version) != CFBooleanGetTypeID(), version == 1,
               let title = Self.label(payload["title"], limit: 32),
@@ -65,7 +71,30 @@ struct CloudAppNavigation: Equatable {
         return items
     }
 
-    private static func label(_ value: Any?, limit: Int) -> String? {
+    static func identifier(_ value: Any?) -> String? {
+        guard let id = value as? String, id.utf8.count <= 32,
+              id.range(of: #"\A[A-Za-z][A-Za-z0-9_-]*\z"#, options: .regularExpression) != nil else { return nil }
+        return id
+    }
+
+    static func integer(_ value: Any?, in range: ClosedRange<Int> = 0...100) -> Int? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let result = Int(exactly: number.doubleValue), range.contains(result) else { return nil }
+        return result
+    }
+
+    static func boolean(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+
+    static func symbol(_ value: Any?) -> String? {
+        guard let icon = value as? String, icon.utf8.count <= 64,
+              icon.range(of: #"\A[a-z0-9]+(?:\.[a-z0-9]+)*\z"#, options: .regularExpression) != nil else { return nil }
+        return icon
+    }
+
+    static func label(_ value: Any?, limit: Int) -> String? {
         guard let text = value as? String, !text.isEmpty, text.utf8.count <= limit * 4, text.count <= limit,
               text == text.trimmingCharacters(in: .whitespacesAndNewlines),
               text.rangeOfCharacter(from: .controlCharacters.union(.newlines)) == nil,

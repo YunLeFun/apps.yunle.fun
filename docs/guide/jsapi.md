@@ -143,6 +143,58 @@ async function sync(selectedTab: string) {
 - 配置不合法时返回 `false` 并保留上一次有效配置。离开适用路由、切回网页或隐藏标题栏前调用 `await host.setAppNavigation(null)`，卸载时移除监听器。新文档提交时宿主自动清除配置，恢复历史页面时重新同步。
 - 原生导航可见时 WebView 已避开上下栏，无需再给底部标签预留空间。横屏继续参考 `getEnv().safeAreaInsets`。
 
+### 原生工具栏与交互面板
+
+iOS JSAPI v9 为同一批授信应用提供可选的 `bars` 和 `setAppPanel`。网页管理路由、数据和相机，宿主只渲染已声明的控件并回传操作。系统标题栏可见、当前主文档与启动地址同源且为 HTTPS 时才可使用。游戏容器、详情弹层与子框架不可使用。
+
+在 `setAppNavigation` 中传入 `bars` 可在 WebView 内的指定位置放置最多三条原生栏，每类最多一条。只在 `host.version >= 9` 时添加此字段。旧版沿用只含标签和菜单的配置。每次更新提交完整配置，省略 `bars` 就能移除已安装的栏。
+
+| `kind` | 用途 | 项目约束 |
+| --- | --- | --- |
+| `header` | 当前位置与右侧按钮 | 2–4 项，首项显示标题，其余显示图标 |
+| `segments` | 切换并列视图 | 2–10 项，恰好一项选中，每项标题最多 12 个字符 |
+| `tools` | 场景操作 | 1–10 项，图标按钮可以独立选中或禁用 |
+
+每条栏的 `frame` 使用视口内的整数 CSS 像素，`x`、`y` 取值为 0–2048，宽度为 44–2048，高度为 44–56。标题栏还需预留 80 点文字宽度和每个图标 44 点。可通过 `ResizeObserver` 重新测量占位元素，接管后用 `visibility: hidden` 保留占位。旋转期间越出 WebView 的栏会暂时隐藏。每条栏内 ID 唯一。点击后通过 `ylf:navigation` 返回 `{ kind, id }`，网页确认操作后更新选中状态。
+
+先等 `setAppNavigation` 确认当前标签，再用 `setAppPanel` 呈现对应面板。下面假设当前 `selectedTab` 为 `lights`，并且页面已提供本地的亮度更新、关闭和回退函数。
+
+```js
+const host = window.ylf
+async function syncLights(brightness) {
+  const config = {
+    version: 1, id: 'lights', title: '分区灯光',
+    sections: [{ rows: [
+      { kind: 'slider', id: 'brightness', title: '亮度', min: 10, max: 100, step: 5, value: brightness },
+    ] }],
+  }
+  try {
+    if (host?.setAppPanel && await host.canIUse('setAppPanel') && await host.setAppPanel(config))
+      return setWebLightsVisible(false)
+  }
+  catch { /* 宿主拒绝时保留网页控件 */ }
+  await host?.setAppPanel?.(null).catch(() => {})
+  setWebLightsVisible(true)
+}
+
+function onPanel({ detail }) {
+  if (detail?.panel !== 'lights') return
+  if (detail.kind === 'dismiss') return closeLights()
+  const { id, kind, value } = detail
+  if (kind === 'slider' && id === 'brightness'
+    && Number.isInteger(value) && value >= 10 && value <= 100 && value % 5 === 0) {
+    setBrightness(value)
+    void syncLights(value)
+  }
+}
+window.addEventListener('ylf:panel', onPanel)
+```
+
+- 面板 `id` 必须与当前 `selectedTab` 一致。最多 6 个分组，合计 1–32 行，每组至少 1 行。行 ID 在整个面板内唯一。标题最多 32 个字符，副标题最多 48 个。可用 `preferredHeight` 建议 160–390 点的高度，最终由可见空间决定。
+- `action` 返回 `{ kind, panel, id }`。分段选择 `choice` 有 2–4 个不同选项，标题最多 12 个字符，未统一选中时省略 `value`。`slider` 的范围、步进和值均为 0–100 内的整数，步进为正，范围及当前值均须对齐步进。两类控件在事件中额外返回 `value`。
+- 点关闭或拖动顶部手柄时收到 `{ kind: 'dismiss', panel }`，网页可回到上一级或清空面板。调用 `setAppPanel(null)` 保留导航。切换标签、清空导航、切换文档时宿主移除面板。离开页面时移除事件监听。
+- 配置只允许下述字段。非法配置会返回 `false` 并保留原界面。页面应串行更新并等待成功回执后再隐藏对应网页控件。状态或权限发生变化时，重新校验事件来源、ID、可选值和业务权限，设备凭据与授权确认留在原有流程中。
+
 ## 快速上手
 
 ```js
@@ -174,6 +226,7 @@ if (window.ylf?.inYunleApp) {
 | `canIUse(method)`          | 公开 | 能力探测：方法存在**且当前页面有权调用**才返回 `true`        |
 | `getEnv()`                 | 公开 | 宿主环境信息（含展示形态、`trusted` 标记、安全区、胶囊位置） |
 | `setAppNavigation(config)` | 授信 | iOS 系统标题栏、标签与应用菜单，传入 `null` 可清除           |
+| `setAppPanel(config)`      | 授信 | iOS 原生交互面板，传入 `null` 仅清空当前面板                  |
 | `hideCapsule()`            | 公开 | 隐藏胶囊（仅沉浸模式、仅当前文档生效，跳转新页面自动恢复）   |
 | `showCapsule()`            | 公开 | 恢复显示胶囊                                                 |
 | `hideTitleBar()`           | 公开 | 收起标题栏退化为沉浸姿态（仅标题栏模式，会话内持久）         |
@@ -191,6 +244,29 @@ interface AppNavigationItem {
   icon: string
 }
 
+type AppBarIcon = AppNavigationItem & { selected: boolean, disabled: boolean }
+type AppBar = {
+  frame: { x: number, y: number, width: number, height: number }
+} & (
+  | { kind: 'header' | 'tools', items: AppBarIcon[] }
+  | { kind: 'segments', items: { id: string, title: string, selected: boolean }[] }
+)
+
+type AppPanelRow = { id: string, title: string } & (
+  | { kind: 'action', icon: string, selected: boolean }
+  | { kind: 'choice', options: { id: string, title: string }[], value?: string }
+  | { kind: 'slider', min: number, max: number, step: number, value: number }
+)
+
+interface AppPanel {
+  version: 1
+  id: string
+  title: string
+  subtitle?: string
+  preferredHeight?: number
+  sections: { title?: string, rows: AppPanelRow[] }[]
+}
+
 interface YlfJSAPI {
   /** 协议版本，新增能力时递增 */
   version: number
@@ -205,7 +281,9 @@ interface YlfJSAPI {
     tabs: AppNavigationItem[]
     menu: AppNavigationItem[]
     selectedTab: string
+    bars?: AppBar[]
   } | null) => Promise<boolean>
+  setAppPanel?: (config: AppPanel | null) => Promise<boolean>
   getEnv: () => Promise<{
     platform: 'ios' | 'android'
     appId: string

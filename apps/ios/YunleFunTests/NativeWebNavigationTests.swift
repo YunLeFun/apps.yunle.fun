@@ -1,5 +1,6 @@
 import Darwin
 import Network
+import SwiftUI
 import UIKit
 import WebKit
 import XCTest
@@ -196,6 +197,176 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertEqual(mayInstall as? Bool, false, "Another trusted origin must not inherit the launch origin's controls")
     }
 
+    func testAppBarsAreBoundedAndBelongToTheCurrentDocument() async throws {
+        let launch = try XCTUnwrap(URL(string: "https://home.yunle.fun/"))
+        let fixture = try await Fixture(baseURL: launch)
+        defer { fixture.close() }
+        fixture.browser.url = launch
+        let web = fixture.webView
+        let accepted = try await web.callAsyncJavaScript("""
+            window.actions = [];
+            window.addEventListener('ylf:navigation', e => actions.push(e.detail.kind + ':' + e.detail.id));
+            window.config = {
+              version: 1, title: '云之彼端', selectedTab: 'home', menu: [],
+              tabs: [{id:'home',title:'家园',icon:'house'}, {id:'devices',title:'设备',icon:'switch.2'}]
+            };
+            window.rooms = {
+              kind: 'segments', frame: {x: 12, y: 60, width: 245, height: 46},
+              items: [{id:'all',title:'全屋',selected:true}, {id:'one',title:'主卧',selected:false}]
+            };
+            window.tools = {
+              kind: 'tools', frame: {x: 12, y: 130, width: 200, height: 50},
+              items: [{id:'day',title:'白天',icon:'sun.max',selected:false,disabled:false},
+                      {id:'cloud',title:'小云',icon:'cloud',selected:false,disabled:true}]
+            };
+            const install = (...bars) => ylf.setAppNavigation({...config, bars});
+            return [
+              await install(rooms, tools),
+              await install(rooms, rooms),
+              await install({...rooms, items:[rooms.items[1],rooms.items[1]]}),
+              await install({...rooms, items:rooms.items.map(item => ({...item,selected:true}))}),
+              await install({...tools, frame:{...tools.frame,height:800}}),
+              await install({...tools, frame:{...tools.frame,y:-10}}),
+              await install({...tools, items:[{...tools.items[0],url:'https://example.org'}]})
+            ];
+            """, in: nil, contentWorld: .page)
+        XCTAssertEqual(accepted as? [Bool], [true, false, false, false, false, false, false])
+        let hosts = fixture.browser.children.compactMap { $0 as? UIHostingController<CloudAppBarView> }
+        XCTAssertEqual(hosts.count, 2)
+        let rooms = try XCTUnwrap(hosts.first(where: { $0.rootView.bar.kind == .segments }))
+        let tools = try XCTUnwrap(hosts.first(where: { $0.rootView.bar.kind == .tools }))
+        XCTAssertTrue(web.frame.contains(rooms.view.frame))
+        XCTAssertEqual(rooms.view.frame.minY - web.frame.minY, 60, accuracy: 1)
+        let scenePoint = CGPoint(x: web.frame.midX, y: web.frame.midY)
+        let sceneHit = try XCTUnwrap(fixture.browser.view.hitTest(scenePoint, with: nil))
+        XCTAssertTrue(sceneHit === web || sceneHit.isDescendant(of: web))
+        let tabPoint = CGPoint(x: rooms.view.frame.midX, y: rooms.view.frame.midY)
+        let tabHit = try XCTUnwrap(fixture.browser.view.hitTest(tabPoint, with: nil))
+        XCTAssertTrue(tabHit === rooms.view || tabHit.isDescendant(of: rooms.view))
+        rooms.rootView.select("one")
+        tools.rootView.select("cloud")
+        tools.rootView.select("day")
+        tools.rootView.select("one")
+        let received = try await web.evaluateJavaScript("window.actions")
+        XCTAssertEqual(received as? [String], ["segments:one", "tools:day"])
+        _ = try await web.callAsyncJavaScript("return await ylf.setAppNavigation({...config, bars:[rooms]})",
+                                              in: nil, contentWorld: .page)
+        XCTAssertNil(tools.parent)
+        XCTAssertTrue(rooms.parent === fixture.browser)
+        tools.rootView.select("day")
+        let count = try await web.evaluateJavaScript("window.actions.length")
+        XCTAssertEqual(count as? Int, 2)
+        try await fixture.load(title: "next", baseURL: launch)
+        XCTAssertNil(rooms.parent)
+    }
+
+    func testAppPanelAllowsOnlyBoundedControls() {
+        let choice: [String: Any] = [
+            "kind": "choice", "id": "mode", "title": "模式", "value": "auto",
+            "options": [["id": "auto", "title": "自动"], ["id": "on", "title": "开"]],
+        ]
+        let slider: [String: Any] = [
+            "kind": "slider", "id": "level", "title": "亮度", "min": 10, "max": 100, "step": 5, "value": 85,
+        ]
+        let action: [String: Any] = [
+            "kind": "action", "id": "lamp", "title": "台灯", "icon": "lightbulb", "selected": false,
+        ]
+        func parse(_ rows: [[String: Any]], version: Any = 1, height: Any? = nil) -> CloudAppPanel? {
+            var payload: [String: Any] = ["id": "lights", "version": version, "title": "分区灯光",
+                                          "sections": [["title": "全屋", "rows": rows] as [String: Any]]]
+            payload["preferredHeight"] = height
+            return CloudAppPanel(payload: payload)
+        }
+        XCTAssertNotNil(parse([choice, slider, action]))
+        XCTAssertNotNil(parse([choice.filter { $0.key != "value" }]))
+        XCTAssertEqual(parse([action], height: 198)?.preferredHeight, 198)
+        XCTAssertNil(parse([action], height: 400))
+        XCTAssertNil(parse([action], height: 50))
+        XCTAssertNil(parse([slider], version: true))
+        XCTAssertNil(parse([]))
+        XCTAssertNil(parse([choice, choice]))
+        XCTAssertNil(parse([choice.merging(["value": "missing"]) { $1 }]))
+        XCTAssertNil(parse([action.merging(["url": "https://example.com"]) { $1 }]))
+        XCTAssertNil(parse([action.merging(["icon": "bad/icon"]) { $1 }]))
+        XCTAssertNil(parse([action.merging(["selected": 1]) { $1 }]))
+        XCTAssertNil(parse([action.merging(["title": "网页\n操作"]) { $1 }]))
+        for badValue: Any in [13, 0, 70.5, false, 105, "50"] as [Any] {
+            XCTAssertNil(parse([slider.merging(["value": badValue]) { $1 }]))
+        }
+        XCTAssertNil(parse([slider.merging(["step": 0]) { $1 }]))
+        XCTAssertNil(parse((0...32).map { index in action.merging(["id": "row\(index)"]) { $1 } }))
+    }
+
+    func testAppPanelIsScopedToCurrentTabAndWebDocument() async throws {
+        let launch = try XCTUnwrap(URL(string: "https://home.yunle.fun/"))
+        let fixture = try await Fixture(baseURL: launch)
+        defer { fixture.close() }
+        fixture.browser.url = launch
+        let web = fixture.webView
+        let state = try await web.callAsyncJavaScript("""
+            window.events = [];
+            window.addEventListener('ylf:panel', e => window.events.push(e.detail));
+            window.navigationConfig = {
+              version: 1, title: '云之彼端', selectedTab: 'lights', menu: [],
+              tabs: [{id:'home', title:'家园', icon:'house'}, {id:'lights', title:'灯光', icon:'lightbulb'}]
+            };
+            window.panelConfig = {
+              version: 1, id: 'lights', title: '分区灯光', subtitle: '模拟 · 8 盏亮起',
+              sections: [{rows: [
+                {kind:'choice', id:'preset', title:'全屋', options:[{id:'auto',title:'跟随昼夜'},
+                 {id:'on',title:'全开'}, {id:'off',title:'全关'}], value:'on'},
+                {kind:'slider', id:'brightness', title:'亮度', min:10, max:100, step:5, value:85},
+                {kind:'action', id:'lamp', title:'床头灯', icon:'lightbulb', selected:false}
+              ]}]
+            };
+            return [
+              await ylf.canIUse('setAppPanel'),
+              await ylf.setAppPanel(panelConfig),
+              await ylf.setAppNavigation(navigationConfig),
+              await ylf.setAppPanel({...panelConfig, id:'home'}),
+              await ylf.setAppPanel(panelConfig),
+              await ylf.setAppPanel({...panelConfig, extra:'invalid'})
+            ];
+            """, in: nil, contentWorld: .page)
+        XCTAssertEqual(state as? [Bool], [true, false, true, false, true, false])
+        let host = try XCTUnwrap(fixture.browser.children.compactMap { $0 as? UIHostingController<CloudAppPanelView> }.first)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertTrue(web.frame.contains(host.view.frame))
+        XCTAssertGreaterThan(host.view.bounds.height, 100)
+        let first = host.rootView
+        first.send(["kind": "slider", "id": "brightness", "value": 60, "panel": "lights"])
+        let value = try await web.evaluateJavaScript("window.events[0]?.value")
+        XCTAssertEqual(value as? Int, 60)
+        capture(fixture, "cloud-app-native-panel")
+        _ = try await web.callAsyncJavaScript("""
+            panelConfig.sections[0].rows[1].value = 60;
+            return await ylf.setAppPanel(panelConfig);
+            """, in: nil, contentWorld: .page)
+        XCTAssertTrue(host.parent === fixture.browser)
+        XCTAssertNotEqual(first.panel, host.rootView.panel)
+        first.send(["kind": "dismiss", "panel": "lights"])
+        _ = try await web.callAsyncJavaScript("""
+            return await ylf.setAppNavigation({...navigationConfig, selectedTab:'home'});
+            """, in: nil, contentWorld: .page)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(host.parent)
+        host.rootView.send(["kind": "dismiss", "panel": "lights"])
+        let events = try await web.evaluateJavaScript("window.events.length")
+        XCTAssertEqual(events as? Int, 1)
+        _ = try await web.callAsyncJavaScript("""
+            await ylf.setAppNavigation(navigationConfig);
+            await ylf.setAppPanel(panelConfig);
+            return await ylf.setAppPanel(null);
+            """, in: nil, contentWorld: .page)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(fixture.browser.children.contains { $0 is UIHostingController<CloudAppPanelView> })
+        _ = try await web.callAsyncJavaScript("return await ylf.setAppPanel(panelConfig)", in: nil, contentWorld: .page)
+        try await fixture.load(title: "next", baseURL: URL(string: "https://play.yunle.fun/"))
+        XCTAssertFalse(fixture.browser.children.contains { $0 is UIHostingController<CloudAppPanelView> })
+        let supported = try await web.callAsyncJavaScript("return await ylf.canIUse('setAppPanel')", in: nil, contentWorld: .page)
+        XCTAssertEqual(supported as? Bool, false)
+    }
+
     func testSystemBarReservesViewportAndUpdatesTitle() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }
@@ -219,6 +390,9 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(fixture.browser.view.subviews.first { $0.accessibilityIdentifier == "runtime.floating-controls" }).accessibilityElementsHidden)
         XCTAssertEqual(hidden["titleBarVisible"] as? Bool, false)
         XCTAssertEqual(fixture.webView.frame.minY, 0, accuracy: 1)
+        if #available(iOS 26, *) {
+            XCTAssertNil(fixture.webView.superview?.mask, "The old title bar must not clip the full-screen page")
+        }
         let rect = try XCTUnwrap(hidden["capsuleRect"] as? [String: Double])
         XCTAssertEqual(try XCTUnwrap(rect["width"]), 44, accuracy: 1)
         XCTAssertEqual(try XCTUnwrap(rect["height"]), 44, accuracy: 1)
@@ -231,6 +405,10 @@ final class NativeWebNavigationTests: XCTestCase {
         XCTAssertEqual(shown["titleBarVisible"] as? Bool, true)
         XCTAssertFalse(fixture.navigation.isNavigationBarHidden)
         XCTAssertGreaterThan(fixture.webView.frame.minY, 0)
+        if #available(iOS 26, *) {
+            let mask = try XCTUnwrap(fixture.webView.superview?.mask)
+            XCTAssertEqual(mask.frame, fixture.webView.frame)
+        }
         let shownRect = try XCTUnwrap(shown["capsuleRect"] as? [String: Double])
         XCTAssertLessThanOrEqual(try XCTUnwrap(shownRect["y"]) + XCTUnwrap(shownRect["height"]), 1)
     }

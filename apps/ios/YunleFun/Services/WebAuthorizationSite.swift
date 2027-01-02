@@ -22,7 +22,7 @@ enum WebAuthorizationSite: String {
         case .drive: return "云乐网盘"
         case .cms: return "云栈"
         case .home: return "云居"
-        case .resume: return "云乐简历"
+        case .resume: return "云简历"
         case .admin: return "管理后台"
         case .support: return "支持中心"
         }
